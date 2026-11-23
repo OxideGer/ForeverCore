@@ -76,6 +76,33 @@ The `.bot` commands for your own bots work for every account, no GM needed; each
 Group size is capped by the map you stand in, see [Instance rules](#8-instance-rules). In a group that is full,
 `.bot add` and `.bot call` tell you why instead of silently failing.
 
+### Playing your own character as a bot (`.playerbot self`)
+
+`.playerbot self on` hands your own character to the bot logic; `.playerbot self off` takes it back (logging out does too).
+You can keep parts of the play for yourself: each feature below can be switched on or off on its own, before or while the
+self bot runs. Your choice is kept per character until the server restarts.
+
+| Feature | The bot does it while on | While off |
+|---|---|---|
+| `combat` | Damage rotation, auto attack, its pet's attack | Attacks nothing and casts no harmful spell (as the full Passive stance); heals and buffs go on |
+| `heal` | Heals (on anyone), buffs, dispels and resurrections on others | None of those; a healer's rotation goes on to its damage spells |
+| `pull` | Starts fights: attacks a mob that is not fighting yet (tank pulls, grinding) | Defensive: fights only what is already fighting you or your group |
+| `move` | Walks, follows, jumps, mounts, flies, hearths | Never moves you: you walk, the bot fights / heals where you stand |
+| `npc` | Quests (accept, hand in), vendors, repairs, trainers, bank, mail, auction house, flight masters, objects | Talks to no NPC; the errands that lead to one do not start |
+| `loot` | Loots corpses and rolls on drops | Leaves looting and rolls to you |
+
+| Command | What it does |
+|---|---|
+| `.playerbot self on [<feature> ...]` | Starts the self bot. With features named, only those are on (as `only`); without, your last choice (at first: all). |
+| `.playerbot self set <feature> on\|off [...]` | Switches single features, e.g. `.playerbot self set move off loot off`. |
+| `.playerbot self only <feature> [...]` | Those features on, every other off, e.g. `.playerbot self only heal` (a heal bot you steer yourself) or `.playerbot self only combat pull` (a tank that pulls and fights while you walk). |
+| `.playerbot self status` | Whether the self bot runs, and each feature. |
+| `.playerbot self off` | Stops it and gives you full control back. |
+
+The ForeverBots addon speaks the same thing over its channel: `SELF|set|<mask>` and `SELF|on|<mask>`, where `<mask>` is the sum of
+combat 1, heal 2, pull 4, move 8, npc 16, loot 32 (63 = all); `SELF_RESP` reports `features=<mask>`. With `move` off the addon's
+self toggle leaves your movement keys on.
+
 ## 3. The ForeverBots addon (`/fb`)
 
 Install the `ForeverBots` folder into `Interface\AddOns` (the folder name must stay `ForeverBots`; tick "Load

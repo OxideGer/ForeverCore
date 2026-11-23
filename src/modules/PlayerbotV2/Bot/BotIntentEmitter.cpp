@@ -242,6 +242,50 @@ bool BotIntentEmitter::fight_denied(uint32 spell_id, ObjectGuid target, bool pet
     return false;
 }
 
+uint8_t BotIntentEmitter::self_features_now() const
+{
+    return ai_ ? ai_->self_features() : SelfControl::kAll;
+}
+
+uint8_t BotIntentEmitter::self_spell_need(uint32 spell_id, ObjectGuid target, bool pet, bool ground) const
+{
+    SpellInfo const* si = spell_id ? sSpellMgr->GetSpellInfo(spell_id, DIFFICULTY_NONE) : nullptr;
+    if (!si)
+        return 0;
+    ObjectGuid const me = school_snap_ ? school_snap_->guid : ObjectGuid::Empty;
+    ObjectGuid const my_pet = school_snap_ ? school_snap_->pet.pet_guid : ObjectGuid::Empty;
+    bool const on_self = !target.IsEmpty() && (target == me || target == my_pet);
+    if (si->IsPositive())
+    {
+        for (SpellEffectInfo const& eff : si->GetEffects())
+            if (eff.IsEffect(SPELL_EFFECT_HEAL) || eff.IsEffect(SPELL_EFFECT_HEAL_PCT) || eff.IsEffect(SPELL_EFFECT_HEAL_MAX_HEALTH) ||
+                eff.IsAura(SPELL_AURA_PERIODIC_HEAL))
+                return SelfControl::Heal;
+        // A buff, dispel or resurrection on someone else is support too; one on the bot or its pet is part of its own play.
+        return !target.IsEmpty() && !on_self && !pet ? uint8_t(SelfControl::Heal) : uint8_t(0);
+    }
+    if (on_self)
+        return 0;   // Life Tap, Dark Pact, Bloodrage: a harmful spell on itself or its own pet hurts no mob
+    return uint8_t(SelfControl::Combat | (starts_fight(target, ground) ? SelfControl::Pull : 0));
+}
+
+bool BotIntentEmitter::starts_fight(ObjectGuid target, bool ground) const
+{
+    if (!school_snap_ || school_snap_->vitals.in_combat)
+        return false;
+    if (ground)
+        return true;
+    ObjectGuid const t = !target.IsEmpty() ? target
+                       : !school_snap_->combat.victim.IsEmpty() ? school_snap_->combat.victim : school_snap_->combat.current_target;
+    if (t.IsEmpty())
+        return true;
+    for (NearbyUnit const& u : school_snap_->combat.attackers)
+        if (u.guid == t) return !u.unit_in_combat;
+    for (NearbyUnit const& u : school_snap_->combat.nearby_enemies)
+        if (u.guid == t) return !u.unit_in_combat;
+    return true;   // not in sight of the snapshot: nothing says it is fighting already
+}
+
 bool BotIntentEmitter::aoe_denied(uint32 spell_id) const
 {
     if (!school_snap_ || !school_snap_->aoe_denied || !spell_id)
@@ -574,6 +618,10 @@ bool BotIntentEmitter::move_already_emitted(float x, float y, float z) const
 
 bool BotIntentEmitter::move_to(float x, float y, float z, bool run, bool direct, bool drop, bool follow_drop)
 {
+    // A self bot whose player walks himself (SelfControl::Move off): no move, and none of the dedup / refusal bookkeeping below,
+    // which would mark a reachable spot as refused.
+    if (ai_ && !ai_->self_allows(SelfControl::Move))
+        return false;
     // Per-bot dedup: skip if the previous move_to went to ~the same XYZ
     // within the lockout window. See BotAI::kMoveToEmitLockoutMs / the long
     // comment on note_move_to_emitted for the rationale (spline thrash,

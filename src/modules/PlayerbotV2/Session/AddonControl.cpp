@@ -1,5 +1,6 @@
 #include "AddonControl.h"
 
+#include "Bot/SelfControl.h"
 #include "Bot/BotAI.h"
 #include "Bot/BotCommandParser.h"
 #include "Bot/BotPersonality.h"
@@ -1183,6 +1184,18 @@ void HandleSelfToggle(uint32 client_seq, WorldSession* sess,
     const bool  was_bot     = Services::Lifecycle().is_bot(id);
     const bool  was_attached= Services::Registry().has(id);
 
+    // Self bot features (SelfControl.h), as `.playerbot self set/only`: SELF|set|<mask> stores the player's choice (a decimal
+    // SelfControl::Feature mask) and hands it to the running bot logic; SELF|on|<mask> does the same before attaching.
+    if ((mode == "set" || mode == "on") && fields.size() >= 2 && !fields[1].empty())
+    {
+        uint8_t const mask = uint8_t(std::strtoul(fields[1].c_str(), nullptr, 10) & SelfControl::kAll);
+        SelfControl::Prefs::Instance().Set(id, mask);
+        if (BotAI* sai = Services::Registry().ai(id))
+            sai->set_self_features(mask);
+        // Movement handed to the player or back: the client's control follows (see the on-branch below).
+        if (was_attached)
+            me->SetClientControl(me, !(mask & SelfControl::Move));
+    }
     if (mode == "on")
     {
         if (!was_attached)
@@ -1216,6 +1229,8 @@ void HandleSelfToggle(uint32 client_seq, WorldSession* sess,
                     if (BotAI* sai = Services::Registry().ai(id))
                         sai->set_archetype(RollArchetype(SeedForBot(id)));
             }
+            if (BotAI* sai = Services::Registry().ai(id))
+                sai->set_self_features(SelfControl::Prefs::Instance().Get(id));
             // Hand server-side movement control off the WoW client. Without
             // this the client keeps sending CMSG_MOVE_* every frame, which
             // overwrites every server-driven MotionMaster command, so the
@@ -1227,7 +1242,8 @@ void HandleSelfToggle(uint32 client_seq, WorldSession* sess,
             // session can't lock the character — the next login defaults
             // to client control via Player::SendInitialPacketsAfterAddToMap
             // (Player.cpp:25125 SetMovedUnit(this)).
-            me->SetClientControl(me, false);
+            // A player who keeps the walking for himself (SelfControl::Move off) keeps his keys.
+            me->SetClientControl(me, !(SelfControl::Prefs::Instance().Get(id) & SelfControl::Move));
         }
     }
     else if (mode == "off")
@@ -1262,6 +1278,7 @@ void HandleSelfToggle(uint32 client_seq, WorldSession* sess,
     std::vector<std::string> resp = {
         Escape(std::string("attached=") + (now_attached ? "1" : "0")),
         Escape(std::string("marked=")   + (now_bot      ? "1" : "0")),
+        Escape(std::string("features=") + std::to_string(unsigned(SelfControl::Prefs::Instance().Get(id)))),
     };
     SendFields(sess, client_seq, "SELF_RESP", resp);
 }

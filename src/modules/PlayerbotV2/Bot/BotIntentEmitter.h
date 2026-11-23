@@ -4,6 +4,7 @@
 #pragma once
 
 #include "BotIntent.h"
+#include "SelfControl.h"
 #include "ObjectGuid.h"
 #include "GameTime.h"
 #include <string>
@@ -49,6 +50,10 @@ public:
         { if (keep_out_denied(body.spell_id, body.target, false)) return false; }
         if constexpr (std::is_same_v<T, GroundTargetSpellIntent>)
         { float const point[2] = { body.x, body.y }; if (keep_out_denied(body.spell_id, ObjectGuid::Empty, false, point)) return false; }
+        // A self bot's player keeps this part of the play for himself (SelfControl.h): dropped like any refused emit, so the rotation
+        // falls through to its next rule. Every other bot has all features and skips this at once.
+        if (ai_ && self_denied(body))
+            return false;
         Intent i;
         i.id              = ++(*next_id_);
         i.bot_id          = bot_id_;
@@ -476,6 +481,55 @@ public:
 
 private:
     bool push(Intent i);
+
+    // ---- Self bot features (SelfControl.h) ----
+    // The features an intent needs, by its kind; casts and attacks by their spell and target (self_spell_need / starts_fight).
+    template <class T>
+    bool self_denied(T const& body) const
+    {
+        uint8_t const have = self_features_now();
+        if (have == SelfControl::kAll)
+            return false;
+        using W = std::decay_t<decltype(WrapForIntentBody(std::declval<T>()))>;
+        uint8_t need = 0;
+        if constexpr (std::is_same_v<W, MoveToIntent> || std::is_same_v<W, TeleportToIntent> || std::is_same_v<W, NearTeleportToIntent> ||
+                      std::is_same_v<W, StopMovementIntent> || std::is_same_v<W, JumpIntent> || std::is_same_v<W, MountIntent> ||
+                      std::is_same_v<W, DismountIntent> || std::is_same_v<W, HearthIntent> || std::is_same_v<W, FollowIntent> ||
+                      std::is_same_v<W, UnstuckIntent> || std::is_same_v<W, EnterVehicleIntent> || std::is_same_v<W, ExitVehicleIntent>)
+            need = SelfControl::Move;
+        else if constexpr (std::is_same_v<W, FlyToNodeIntent>)
+            need = uint8_t(SelfControl::Move | SelfControl::Npc);
+        else if constexpr (std::is_same_v<W, InteractWithNpcIntent> || std::is_same_v<W, GossipSelectIntent> ||
+                           std::is_same_v<W, UseObjectIntent> || std::is_same_v<W, QuestAcceptIntent> ||
+                           std::is_same_v<W, QuestCompleteIntent> || std::is_same_v<W, QuestAbandonIntent> ||
+                           std::is_same_v<W, QuestSharedAcceptIntent> || std::is_same_v<W, ResolveJunkQuestsIntent> ||
+                           std::is_same_v<W, TrainerBuySpellIntent> || std::is_same_v<W, TrainerBuyAllIntent> ||
+                           std::is_same_v<W, BankDepositItemIntent> || std::is_same_v<W, BankWithdrawItemIntent> ||
+                           std::is_same_v<W, BindHomebindIntent> || std::is_same_v<W, DiscoverTaxiNodeIntent> ||
+                           std::is_same_v<W, GuildBankDepositMoneyIntent> || std::is_same_v<W, GuildBankWithdrawMoneyIntent> ||
+                           std::is_same_v<W, GuildBankDepositItemIntent> || std::is_same_v<W, GuildBankWithdrawItemIntent> ||
+                           std::is_same_v<W, MailIntent> || std::is_same_v<W, AuctionIntent> || std::is_same_v<W, VendorIntent> ||
+                           std::is_same_v<W, EconomyIntent>)
+            need = SelfControl::Npc;
+        else if constexpr (std::is_same_v<W, LootIntent> || std::is_same_v<W, LootRollIntent>)
+            need = SelfControl::Loot;
+        else if constexpr (std::is_same_v<W, StartAttackIntent> || std::is_same_v<W, PetAttackIntent>)
+            need = uint8_t(SelfControl::Combat | (starts_fight(body.target, false) ? SelfControl::Pull : 0));
+        else if constexpr (std::is_same_v<W, CastSpellIntent>)
+            need = self_spell_need(body.spell_id, body.target, false, false);
+        else if constexpr (std::is_same_v<W, PetCastSpellIntent>)
+            need = self_spell_need(body.spell_id, body.target, true, false);
+        else if constexpr (std::is_same_v<W, GroundTargetSpellIntent>)
+            need = self_spell_need(body.spell_id, ObjectGuid::Empty, false, true);
+        return (need & have) != need;
+    }
+    uint8_t self_features_now() const;
+    // Combat for a harmful spell (plus Pull when it would start a fight), Heal for a heal on anyone or a friendly spell on another
+    // unit, nothing for a friendly spell on the bot itself or its pet (forms, self buffs) or an unknown spell.
+    uint8_t self_spell_need(uint32 spell_id, ObjectGuid target, bool pet, bool ground) const;
+    // The attack would start a fight: neither the bot nor the target (its victim or selection when none is named; anything for a
+    // ground spell) is in combat yet.
+    bool starts_fight(ObjectGuid target, bool ground) const;
     // Raid school rule gate for cast()/cast_rank(); see set_school_source.
     bool school_blocked(uint32 spell_id, ObjectGuid target);
     // The owner's crowd-control orders ("@warlock no fear", "off cc"; CcDeny.h): a spell of a kind the snapshot's cc_deny holds is

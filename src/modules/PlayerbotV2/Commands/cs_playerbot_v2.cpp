@@ -55,6 +55,7 @@
 #include "RBAC.h"
 #include "SpellHistory.h"
 #include "World.h"
+#include "Bot/SelfControl.h"
 #include "Bot/Battleground/BgTeamCoordinator.h"
 #include "Bot/Dungeon/PveGroupCoordinator.h"
 #include "LFGMgr.h"
@@ -8781,21 +8782,118 @@ public:
         const bool is_bot      = Playerbot::Services::Lifecycle().is_bot(id);
         const bool is_attached = Playerbot::Services::Registry().has(id);
 
-        std::string mode = arg;
-        for (char& c : mode) if (c >= 'A' && c <= 'Z') c = char(c + 32);
+        // Words, lower case: `<mode> [feature ...]`. Features (SelfControl.h): combat heal pull move npc loot, or all.
+        std::vector<std::string> words;
+        {
+            std::string w;
+            for (char c : arg + ' ')
+            {
+                if (c == ' ' || c == ',' || c == '\t')
+                {
+                    if (!w.empty()) words.push_back(std::move(w));
+                    w.clear();
+                }
+                else
+                    w += (c >= 'A' && c <= 'Z') ? char(c + 32) : c;
+            }
+        }
+        std::string const mode = words.empty() ? std::string() : words[0];
+        namespace SC = Playerbot::SelfControl;
+        // The features named after the mode word; `bad` gets the first word that names none.
+        auto const parse_features = [&words](size_t from, uint8_t& mask, std::string& bad)
+        {
+            mask = 0;
+            for (size_t i = from; i < words.size(); ++i)
+            {
+                uint8_t const f = SC::ParseFeature(words[i]);
+                if (!f) { bad = words[i]; return false; }
+                mask |= f;
+            }
+            return true;
+        };
+        // Stores the player's choice and hands it to the running bot logic at once.
+        auto const apply_features = [id](uint8_t mask)
+        {
+            SC::Prefs::Instance().Set(id, mask);
+            if (Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(id))
+                ai->set_self_features(mask);
+        };
+        auto const feature_help = [handler]()
+        {
+            handler->SendSysMessage("Features: combat (rotation), heal (heals, buffs), pull (starting fights), move (walking), "
+                                    "npc (NPCs, quests, vendors), loot, all.");
+        };
+
         if (mode.empty() || mode == "status")
         {
             handler->PSendSysMessage(
                 "Self-bot: marked=%s attached=%s (use `on`/`off` to toggle).",
                 is_bot ? "yes" : "no",
                 is_attached ? "yes" : "no");
+            handler->PSendSysMessage("Self-bot features: %s", SC::Describe(SC::Prefs::Instance().Get(id)).c_str());
+            return true;
+        }
+        if (mode == "set")
+        {
+            // set <feature> on|off [<feature> on|off ...]
+            if (words.size() < 3 || (words.size() - 1) % 2 != 0)
+            {
+                handler->SendSysMessage("Usage: .playerbot self set <feature> on|off [<feature> on|off ...]");
+                feature_help();
+                return false;
+            }
+            uint8_t mask = SC::Prefs::Instance().Get(id);
+            for (size_t i = 1; i + 1 < words.size(); i += 2)
+            {
+                uint8_t const f = SC::ParseFeature(words[i]);
+                std::string const& v = words[i + 1];
+                if (!f || (v != "on" && v != "off"))
+                {
+                    handler->PSendSysMessage("Self-bot: '%s %s' is not a feature and on/off.", words[i].c_str(), v.c_str());
+                    feature_help();
+                    return false;
+                }
+                mask = v == "on" ? uint8_t(mask | f) : uint8_t(mask & ~f);
+            }
+            apply_features(mask);
+            handler->PSendSysMessage("Self-bot features: %s", SC::Describe(mask).c_str());
+            return true;
+        }
+        if (mode == "only")
+        {
+            // only <feature> [<feature> ...]: those on, every other off.
+            uint8_t mask = 0;
+            std::string bad;
+            if (words.size() < 2 || !parse_features(1, mask, bad))
+            {
+                if (!bad.empty()) handler->PSendSysMessage("Self-bot: unknown feature '%s'.", bad.c_str());
+                handler->SendSysMessage("Usage: .playerbot self only <feature> [<feature> ...]");
+                feature_help();
+                return false;
+            }
+            apply_features(mask);
+            handler->PSendSysMessage("Self-bot features: %s", SC::Describe(mask).c_str());
             return true;
         }
         if (mode == "on")
         {
+            // on [<feature> ...]: with features named, only those (as `only`); without, the last choice (all at first).
+            if (words.size() > 1)
+            {
+                uint8_t mask = 0;
+                std::string bad;
+                if (!parse_features(1, mask, bad))
+                {
+                    handler->PSendSysMessage("Self-bot: unknown feature '%s'.", bad.c_str());
+                    feature_help();
+                    return false;
+                }
+                apply_features(mask);
+            }
             if (is_attached)
             {
                 handler->SendSysMessage("Self-bot is already attached.");
+                handler->PSendSysMessage("Self-bot features: %s", SC::Describe(SC::Prefs::Instance().Get(id)).c_str());
                 return true;
             }
             // Mark + adopt to self (account-bound) for this session only. A transient mark, as the add-on's self toggle does: the
@@ -8816,10 +8914,14 @@ public:
                 Playerbot::Services::Scheduler().register_bot(
                     id, Playerbot::ActivityTier::Idle);
             }
+            if (Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(id))
+                ai->set_self_features(SC::Prefs::Instance().Get(id));
             handler->SendSysMessage(
                 "Self-bot: ON. Bot logic now drives your character. Your client "
                 "input still works â pressing movement keys interrupts the "
                 "Bot logic's move intents. Use `.playerbot self off` to detach; it also ends when you log out.");
+            handler->PSendSysMessage("Self-bot features: %s (`.playerbot self set <feature> on|off` to change)",
+                SC::Describe(SC::Prefs::Instance().Get(id)).c_str());
             return true;
         }
         if (mode == "off")
@@ -8856,7 +8958,8 @@ public:
                 "Self-bot: OFF. Bot logic detached. You are back to manual control.");
             return true;
         }
-        handler->PSendSysMessage("Usage: .playerbot self on | off | status");
+        handler->PSendSysMessage("Usage: .playerbot self on [<feature> ...] | off | status | set <feature> on|off | only <feature> ...");
+        feature_help();
         return false;
     }
 
