@@ -14,6 +14,7 @@ LangData const* DataFor(uint8_t lang)
         case Locale::Lang::PtBR: return &Brazilian();
         case Locale::Lang::Ko:   return &Korean();
         case Locale::Lang::ZhCN: return &SimplifiedChinese();
+        case Locale::Lang::ZhTW: return &TraditionalChinese();
         default:               return nullptr;
     }
 }
@@ -21,7 +22,7 @@ LangData const* DataFor(uint8_t lang)
 std::vector<LangData const*> const& AllData()
 {
     static std::vector<LangData const*> const all = { &French(), &SpanishSpain(), &SpanishMexico(), &Brazilian(), &Korean(),
-                                                       &SimplifiedChinese() };
+                                                       &SimplifiedChinese(), &TraditionalChinese() };
     return all;
 }
 

@@ -91,6 +91,7 @@ LangData const& SpanishMexico();
 LangData const& Brazilian();
 LangData const& Korean();
 LangData const& SimplifiedChinese();
+LangData const& TraditionalChinese();
 
 // The data of a Locale::Lang number, or nullptr (English, Russian, German, or a language without data yet).
 LangData const* DataFor(uint8_t lang);

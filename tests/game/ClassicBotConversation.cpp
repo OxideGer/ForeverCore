@@ -688,3 +688,35 @@ TEST_CASE("BotConversation: a Simplified Chinese player gets Simplified Chinese"
     // Chinese keywords never fire inside English lines.
     CHECK(Cls("which way is this") != ConvIntent::Greeting);
 }
+
+TEST_CASE("BotConversation: a Taiwanese player gets Traditional Chinese", "[botconversation]")
+{
+    ConversationContext c = Ctx();
+    c.lang = 9;   // Locale::Lang::ZhTW
+    c.duel = DuelAnswer::Yes;
+    char const* lines[] = { "你最近好嗎？", "你在幹嘛？", "你幾等？", "要不要一起揪團打副本？", "單挑嗎？", "感恩", "你是機器人嗎？",
+                            "暴風城怎麼走？", "死亡礦坑在哪？", "你覺得好玩嗎？", "你叫什麼？", "講個笑話", "掰掰" };
+    ConvIntent const want[] = { ConvIntent::HowAreYou, ConvIntent::WhatDoing, ConvIntent::Level, ConvIntent::GroupInvite, ConvIntent::Duel,
+                                ConvIntent::Thanks, ConvIntent::AreYouBot, ConvIntent::Directions, ConvIntent::Directions, ConvIntent::LikeIt,
+                                ConvIntent::Name, ConvIntent::Joke, ConvIntent::Goodbye };
+    auto han = [](std::string const& s) { for (char ch : s) { unsigned const b = static_cast<unsigned char>(ch); if (b >= 0xE4 && b <= 0xE9) return true; } return false; };
+    for (size_t i = 0; i < std::size(lines); ++i)
+    {
+        INFO(lines[i]);
+        CHECK(Cls(lines[i]) == want[i]);
+        for (uint32_t sel = 0; sel < 8; ++sel)
+        {
+            std::string const s = Say(c, lines[i], sel);
+            INFO(s);
+            CHECK(s.find('{') == std::string::npos);
+            CHECK(han(s));
+            // Written in Traditional characters: none of these Simplified forms.
+            for (char const* w : { "们", "这", "说", "么", "还", "风", "为", "级" })
+                CHECK(s.find(w) == std::string::npos);
+        }
+    }
+    bool stormwind = false;
+    for (uint32_t sel = 0; sel < 32; ++sel)
+        stormwind = stormwind || Say(c, "暴風城怎麼走？", sel).find("暴風城") != std::string::npos;
+    CHECK(stormwind);
+}

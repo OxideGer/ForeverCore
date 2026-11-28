@@ -2,7 +2,7 @@
 // lines, written for mainland players in Simplified characters (mainland WoW slang: 奶妈, 灭团, 跑尸, 大佬, 666, 稳), not word for word. Several
 // entries with the same English line are variants: one is picked at random each time the line is said.
 //
-// Generated from a plain list (one German line per English line of each text key, variants with " || ") by the
+// Generated from a plain list (one Chinese line per English line of each text key, variants with " || ") by the
 // localization tooling; edit the entries here directly. Text keys the code never says (ike3 leftovers such as quest_status_*,
 // cast_spell_command_*) are left out, as in the Russian catalog.
 

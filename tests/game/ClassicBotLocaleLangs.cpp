@@ -347,4 +347,20 @@ TEST_CASE("BotLocaleLangs: Latin American Spanish is not the Spanish of Spain", 
     CHECK(Translate(Lang::Fr, "wipe, run back to the entrance") == "wipe, retournez à l'entrée");
 }
 
+TEST_CASE("BotLocaleLangs: Taiwanese Chinese is not the mainland's", "[BotLocale]")
+{
+    CHECK(Translate(Lang::ZhCN, "Rento: following you") == "Rento: 跟随你");
+    CHECK(Translate(Lang::ZhTW, "Rento: following you") == "Rento: 跟著你");
+    CHECK(Translate(Lang::ZhCN, "wipe, run back to the entrance") == "灭团了，跑回门口");
+    CHECK(Translate(Lang::ZhTW, "wipe, run back to the entrance") == "團滅了，跑回門口");
+    // The Taiwanese text is written on its own: only short lines both scripts share ("gg", 月亮, 嗯) read the same.
+    std::set<std::string> mainland;
+    for (auto const& e : Entries(Lang::ZhCN))
+        mainland.insert(e.tr);
+    size_t same = 0;
+    for (auto const& e : Entries(Lang::ZhTW))
+        same += mainland.count(e.tr);
+    CHECK(same * 4 < Entries(Lang::ZhTW).size());
+}
+
 #endif
