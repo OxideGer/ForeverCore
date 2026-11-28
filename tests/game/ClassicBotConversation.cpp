@@ -565,3 +565,42 @@ TEST_CASE("BotConversation: a French player gets French answers", "[botconversat
     // English lines with French-looking words keep their English meaning.
     CHECK(Cls("a ton of ore, where is the vendor") != ConvIntent::WhereAreYou);
 }
+
+TEST_CASE("BotConversation: Spanish and Mexican players get their own Spanish", "[botconversation]")
+{
+    char const* lines[] = { "¿Qué tal?", "¿qué haces?", "¿qué nivel eres?", "¿quieres hacer una mazmorra? te invito", "¿un duelo?",
+                            "gracias", "¿eres un bot?", "¿cómo llego a ventormenta?", "¿dónde está minas de la muerte?", "¿te gusta el juego?",
+                            "¿cómo te llamas?", "cuéntame un chiste", "adiós" };
+    ConvIntent const want[] = { ConvIntent::HowAreYou, ConvIntent::WhatDoing, ConvIntent::Level, ConvIntent::GroupInvite, ConvIntent::Duel,
+                                ConvIntent::Thanks, ConvIntent::AreYouBot, ConvIntent::Directions, ConvIntent::Directions, ConvIntent::LikeIt,
+                                ConvIntent::Name, ConvIntent::Joke, ConvIntent::Goodbye };
+    for (uint8_t lang : { uint8_t(4), uint8_t(5) })   // Locale::Lang::EsES, EsMX
+    {
+        INFO("lang " << int(lang));
+        ConversationContext c = Ctx();
+        c.lang = lang;
+        c.duel = DuelAnswer::Yes;
+        for (size_t i = 0; i < std::size(lines); ++i)
+        {
+            INFO(lines[i]);
+            CHECK(Cls(lines[i]) == want[i]);
+            for (uint32_t sel = 0; sel < 8; ++sel)
+            {
+                std::string const s = Lower(Say(c, lines[i], sel));
+                INFO(s);
+                CHECK(s.find('{') == std::string::npos);
+                for (char const* w : { " you ", " sure ", " doing ", " thanks " })
+                    CHECK(s.find(w) == std::string::npos);
+                if (lang == 5)
+                    for (char const* w : { "vale", "vosotros", "coger", "coge ", "tío", "mola" })
+                        CHECK(s.find(w) == std::string::npos);
+            }
+        }
+        bool ventormenta = false;
+        for (uint32_t sel = 0; sel < 32; ++sel)
+            ventormenta = ventormenta || Lower(Say(c, "¿cómo llego a ventormenta?", sel)).find("ventormenta") != std::string::npos;
+        CHECK(ventormenta);
+    }
+    CHECK(Cls("¿qué onda?") == ConvIntent::HowAreYou);
+    CHECK(Cls("nos vidrios") == ConvIntent::Goodbye);
+}

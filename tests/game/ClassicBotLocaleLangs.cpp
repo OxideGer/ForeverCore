@@ -231,8 +231,7 @@ TEST_CASE("BotLocaleLangs: Mexican Spanish falls back on the Spanish of Spain", 
     {
         if (std::string(e.en).find('{') != std::string::npos) continue;
         INFO(e.en);
-        CHECK(Knows(Lang::EsMX, e.en));
-        CHECK(Translate(Lang::EsMX, e.en) != e.en);
+        CHECK(Knows(Lang::EsMX, e.en));   // a word may read the same in both (Gadgetzan, o/)
     }
     for (Catalog::Entry const& e : MexicanEntries())
     {
@@ -330,6 +329,22 @@ TEST_CASE("BotLocaleLangs: German replies", "[BotLocale]")
         INFO(en);
         CHECK(Knows(Lang::De, en));
     }
+}
+
+TEST_CASE("BotLocaleLangs: Latin American Spanish is not the Spanish of Spain", "[BotLocale]")
+{
+    // A Mexican reader never gets "vosotros" forms or "coger" (rude in Mexico) from the code lines or the chatter.
+    for (auto const* table : { &MexicanEntries(), &MexicanChatterEntries() })
+        for (Catalog::Entry const& e : *table)
+        {
+            std::string const tr = e.tr;
+            INFO(tr);
+            for (char const* w : { "vosotros", "coger", "cogedl", "cojo", "habéis", "estáis", "tenéis", "queréis", "volved", "salid" })
+                CHECK(tr.find(w) == std::string::npos);
+        }
+    CHECK(Translate(Lang::EsMX, "wipe, run back to the entrance") == "wipe, regresen a la entrada");
+    CHECK(Translate(Lang::EsES, "wipe, run back to the entrance") == "wipe, volved a la entrada");
+    CHECK(Translate(Lang::Fr, "wipe, run back to the entrance") == "wipe, retournez à l'entrée");
 }
 
 #endif

@@ -246,6 +246,16 @@ std::string ConvNormalize(std::string const& in)
     }
     while (!out.empty() && out.back() == ' ')
         out.pop_back();
+    // Spanish opening marks ¿ (C2 BF) and ¡ (C2 A1) are punctuation like ? and !: "¿qué tal?" reads as "qué tal".
+    for (size_t i = 0; i + 1 < out.size(); ++i)
+        if (static_cast<unsigned char>(out[i]) == 0xC2 &&
+            (static_cast<unsigned char>(out[i + 1]) == 0xBF || static_cast<unsigned char>(out[i + 1]) == 0xA1))
+        {
+            out.erase(i, 2);
+            --i;
+        }
+    while (!out.empty() && out.front() == ' ')
+        out.erase(0, 1);
     // Accented Latin capitals (UTF-8 C3 80..C3 9E, not the multiplication sign C3 97) to lower case: "Ça va" reads as "ça va".
     for (size_t i = 0; i + 1 < out.size(); ++i)
         if (static_cast<unsigned char>(out[i]) == 0xC3)
