@@ -44,7 +44,7 @@ bool AnyLang(std::string const& hay, std::vector<char const*> ConvData::Keywords
 {
     for (ConvData::LangData const* d : ConvData::AllData())
         for (char const* w : d->keys.*field)
-            if (HasWord(hay, w))
+            if (d->substring ? hay.find(w) != std::string::npos : HasWord(hay, w))
                 return true;
     return false;
 }
@@ -193,7 +193,7 @@ Destination const* FindDestination(std::string const& norm)
     for (ConvData::LangData const* l : ConvData::AllData())
         for (ConvData::Dest const& ld : l->dests)
             for (char const* k : ld.keys)
-                if (k && HasWord(norm, k))
+                if (k && (l->substring ? norm.find(k) != std::string::npos : HasWord(norm, k)))
                     for (Destination const& d : kDestinations)
                         if (std::string(d.name) == ld.en)
                             return &d;
@@ -1149,7 +1149,7 @@ bool LooksLikeQuestion(std::string const& message, std::string const& norm)
             return true;
     for (ConvData::LangData const* d : ConvData::AllData())
         for (char const* w : d->keys.question)
-            if (first == w)
+            if (first == w || (d->substring && norm.rfind(w, 0) == 0))
                 return true;
     return false;
 }

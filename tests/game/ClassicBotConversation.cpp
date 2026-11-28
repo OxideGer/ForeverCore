@@ -634,3 +634,29 @@ TEST_CASE("BotConversation: a Brazilian player gets Brazilian Portuguese", "[bot
         ventobravo = ventobravo || Lower(Say(c, "como chego em ventobravo?", sel)).find("ventobravo") != std::string::npos;
     CHECK(ventobravo);
 }
+
+TEST_CASE("BotConversation: a Korean player gets Korean", "[botconversation]")
+{
+    ConversationContext c = Ctx();
+    c.lang = 7;   // Locale::Lang::Ko
+    c.duel = DuelAnswer::Yes;
+    char const* lines[] = { "잘 지내요?", "뭐해?", "몇렙이야?", "던전 같이 갈래?", "결투할래?", "고마워", "님 봇이야?",
+                            "스톰윈드 어떻게 가?", "죽음의 폐광 어디 있어?", "재밌어?", "이름이 뭐야?", "웃긴 얘기 해줘", "ㅂㅂ" };
+    ConvIntent const want[] = { ConvIntent::HowAreYou, ConvIntent::WhatDoing, ConvIntent::Level, ConvIntent::GroupInvite, ConvIntent::Duel,
+                                ConvIntent::Thanks, ConvIntent::AreYouBot, ConvIntent::Directions, ConvIntent::Directions, ConvIntent::LikeIt,
+                                ConvIntent::Name, ConvIntent::Joke, ConvIntent::Goodbye };
+    // A Hangul syllable starts with a UTF-8 lead byte 0xEA..0xED.
+    auto hangul = [](std::string const& s) { for (char ch : s) { unsigned const b = static_cast<unsigned char>(ch); if (b >= 0xEA && b <= 0xED) return true; } return false; };
+    for (size_t i = 0; i < std::size(lines); ++i)
+    {
+        INFO(lines[i]);
+        CHECK(Cls(lines[i]) == want[i]);
+        for (uint32_t sel = 0; sel < 8; ++sel)
+        {
+            std::string const s = Say(c, lines[i], sel);
+            INFO(s);
+            CHECK(s.find('{') == std::string::npos);
+            CHECK(hangul(s));
+        }
+    }
+}

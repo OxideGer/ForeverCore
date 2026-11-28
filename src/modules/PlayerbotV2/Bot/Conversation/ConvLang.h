@@ -80,12 +80,16 @@ struct LangData
     char const* zone_fallback;             // "around here"
     std::vector<Dest> dests;
     Keywords keys;
+    // Keywords match anywhere in the line, not only as whole words: Korean and Chinese put endings and particles right after a
+    // word ("몇렙이야", "你在哪里"), so a whole-word match would miss them.
+    bool substring = false;
 };
 
 LangData const& French();
 LangData const& SpanishSpain();
 LangData const& SpanishMexico();
 LangData const& Brazilian();
+LangData const& Korean();
 
 // The data of a Locale::Lang number, or nullptr (English, Russian, German, or a language without data yet).
 LangData const* DataFor(uint8_t lang);
