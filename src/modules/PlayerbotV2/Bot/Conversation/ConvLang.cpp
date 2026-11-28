@@ -11,13 +11,14 @@ LangData const* DataFor(uint8_t lang)
         case Locale::Lang::Fr:   return &French();
         case Locale::Lang::EsES: return &SpanishSpain();
         case Locale::Lang::EsMX: return &SpanishMexico();
+        case Locale::Lang::PtBR: return &Brazilian();
         default:               return nullptr;
     }
 }
 
 std::vector<LangData const*> const& AllData()
 {
-    static std::vector<LangData const*> const all = { &French(), &SpanishSpain(), &SpanishMexico() };
+    static std::vector<LangData const*> const all = { &French(), &SpanishSpain(), &SpanishMexico(), &Brazilian() };
     return all;
 }
 

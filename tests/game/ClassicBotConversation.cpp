@@ -604,3 +604,33 @@ TEST_CASE("BotConversation: Spanish and Mexican players get their own Spanish", 
     CHECK(Cls("¿qué onda?") == ConvIntent::HowAreYou);
     CHECK(Cls("nos vidrios") == ConvIntent::Goodbye);
 }
+
+TEST_CASE("BotConversation: a Brazilian player gets Brazilian Portuguese", "[botconversation]")
+{
+    ConversationContext c = Ctx();
+    c.lang = 6;   // Locale::Lang::PtBR
+    c.duel = DuelAnswer::Yes;
+    char const* lines[] = { "tudo bem?", "tá fazendo o quê?", "qual seu nível?", "bora fazer uma masmorra? te convido", "x1?",
+                            "valeu", "você é um bot?", "como chego em ventobravo?", "onde fica minas mortas?", "você curte o jogo?",
+                            "qual seu nome?", "conta uma piada", "tchau" };
+    ConvIntent const want[] = { ConvIntent::HowAreYou, ConvIntent::WhatDoing, ConvIntent::Level, ConvIntent::GroupInvite, ConvIntent::Duel,
+                                ConvIntent::Thanks, ConvIntent::AreYouBot, ConvIntent::Directions, ConvIntent::Directions, ConvIntent::LikeIt,
+                                ConvIntent::Name, ConvIntent::Joke, ConvIntent::Goodbye };
+    for (size_t i = 0; i < std::size(lines); ++i)
+    {
+        INFO(lines[i]);
+        CHECK(Cls(lines[i]) == want[i]);
+        for (uint32_t sel = 0; sel < 8; ++sel)
+        {
+            std::string const s = Lower(Say(c, lines[i], sel));
+            INFO(s);
+            CHECK(s.find('{') == std::string::npos);
+            for (char const* w : { " you ", " sure ", " doing ", " thanks " })
+                CHECK(s.find(w) == std::string::npos);
+        }
+    }
+    bool ventobravo = false;
+    for (uint32_t sel = 0; sel < 32; ++sel)
+        ventobravo = ventobravo || Lower(Say(c, "como chego em ventobravo?", sel)).find("ventobravo") != std::string::npos;
+    CHECK(ventobravo);
+}
