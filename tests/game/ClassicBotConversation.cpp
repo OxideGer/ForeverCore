@@ -660,3 +660,31 @@ TEST_CASE("BotConversation: a Korean player gets Korean", "[botconversation]")
         }
     }
 }
+
+TEST_CASE("BotConversation: a Simplified Chinese player gets Simplified Chinese", "[botconversation]")
+{
+    ConversationContext c = Ctx();
+    c.lang = 8;   // Locale::Lang::ZhCN
+    c.duel = DuelAnswer::Yes;
+    char const* lines[] = { "你最近怎么样？", "你在干嘛？", "你几级？", "一起组队打副本吗？", "决斗吗？", "谢谢", "你是机器人吗？",
+                            "暴风城怎么走？", "死亡矿井在哪？", "你觉得好玩吗？", "你叫什么？", "讲个笑话", "拜拜" };
+    ConvIntent const want[] = { ConvIntent::HowAreYou, ConvIntent::WhatDoing, ConvIntent::Level, ConvIntent::GroupInvite, ConvIntent::Duel,
+                                ConvIntent::Thanks, ConvIntent::AreYouBot, ConvIntent::Directions, ConvIntent::Directions, ConvIntent::LikeIt,
+                                ConvIntent::Name, ConvIntent::Joke, ConvIntent::Goodbye };
+    // A CJK ideograph starts with a UTF-8 lead byte 0xE4..0xE9.
+    auto han = [](std::string const& s) { for (char ch : s) { unsigned const b = static_cast<unsigned char>(ch); if (b >= 0xE4 && b <= 0xE9) return true; } return false; };
+    for (size_t i = 0; i < std::size(lines); ++i)
+    {
+        INFO(lines[i]);
+        CHECK(Cls(lines[i]) == want[i]);
+        for (uint32_t sel = 0; sel < 8; ++sel)
+        {
+            std::string const s = Say(c, lines[i], sel);
+            INFO(s);
+            CHECK(s.find('{') == std::string::npos);
+            CHECK(han(s));
+        }
+    }
+    // Chinese keywords never fire inside English lines.
+    CHECK(Cls("which way is this") != ConvIntent::Greeting);
+}
