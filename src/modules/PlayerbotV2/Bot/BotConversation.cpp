@@ -3,6 +3,7 @@
 #include "BotConversation.h"
 #include "TradeTalk.h"
 #include "../Util/BotLocaleText.h"
+#include "Conversation/ConvLang.h"
 
 #include <algorithm>
 #include <cctype>
@@ -35,6 +36,16 @@ bool HasAny(std::string const& hay, std::initializer_list<char const*> words)
     for (char const* w : words)
         if (HasWord(hay, w))
             return true;
+    return false;
+}
+
+// True when `norm` holds one of the words of `field` in any language with conversation data (Bot/Conversation/ConvLang.h).
+bool AnyLang(std::string const& hay, std::vector<char const*> ConvData::Keywords::*field)
+{
+    for (ConvData::LangData const* d : ConvData::AllData())
+        for (char const* w : d->keys.*field)
+            if (HasWord(hay, w))
+                return true;
     return false;
 }
 
@@ -179,6 +190,22 @@ Destination const* FindDestination(std::string const& norm)
             if (k && HasWord(norm, k))
                 return &d;
     }
+    for (ConvData::LangData const* l : ConvData::AllData())
+        for (ConvData::Dest const& ld : l->dests)
+            for (char const* k : ld.keys)
+                if (k && HasWord(norm, k))
+                    for (Destination const& d : kDestinations)
+                        if (std::string(d.name) == ld.en)
+                            return &d;
+    return nullptr;
+}
+
+// The client's name and route of `d` in a language with conversation data, or nullptr.
+ConvData::Dest const* LocalDest(ConvData::LangData const& l, Destination const& d)
+{
+    for (ConvData::Dest const& ld : l.dests)
+        if (std::string(d.name) == ld.en)
+            return &ld;
     return nullptr;
 }
 
@@ -186,7 +213,8 @@ Destination const* FindDestination(std::string const& norm)
 
 bool IsYouWord(std::string const& norm)
 {
-    return HasAny(norm, { "you", "u", "ya", "yourself", "your", "ur", "du", "dich", "dir", "dein", "deine", "bist" });
+    return HasAny(norm, { "you", "u", "ya", "yourself", "your", "ur", "du", "dich", "dir", "dein", "deine", "bist" }) ||
+           AnyLang(norm, &ConvData::Keywords::you);
 }
 
 } // namespace
@@ -218,6 +246,15 @@ std::string ConvNormalize(std::string const& in)
     }
     while (!out.empty() && out.back() == ' ')
         out.pop_back();
+    // Accented Latin capitals (UTF-8 C3 80..C3 9E, not the multiplication sign C3 97) to lower case: "Ça va" reads as "ça va".
+    for (size_t i = 0; i + 1 < out.size(); ++i)
+        if (static_cast<unsigned char>(out[i]) == 0xC3)
+        {
+            unsigned char const b = static_cast<unsigned char>(out[i + 1]);
+            if (b >= 0x80 && b <= 0x9E && b != 0x97)
+                out[i + 1] = char(b + 0x20);
+            ++i;
+        }
     return TradeTalk::FoldRussian(out);
 }
 
@@ -235,36 +272,37 @@ ConvIntent ConvClassify(std::string const& norm, std::string* slot)
         HasWord(norm, "shut up") || HasWord(norm, "fuck you") || HasWord(norm, "f you") ||
         HasAny(norm, { "тупой", "тупая", "дурак", "дура", "идиот", "нуб", "лох", "лошара", "отстой", "бесполезный", "бесполезная",
                        "заткнись", "дебил", "урод", "криворукий" }) ||
-        HasAny(norm, { "blöd", "bloed", "doof", "dumm", "depp", "trottel", "vollidiot", "nervst", "lappen", "halt die klappe", "klappe" }))
+        HasAny(norm, { "blöd", "bloed", "doof", "dumm", "depp", "trottel", "vollidiot", "nervst", "lappen", "halt die klappe", "klappe" }) || AnyLang(norm, &ConvData::Keywords::insult))
         return ConvIntent::Insult;
 
     // "are you a bot?" before the rest: "are you a bot or a real player" is not a group question.
     if ((you && HasAny(norm, { "bot", "bots", "ai", "robot", "npc", "human", "program", "script", "scripted" })) ||
         HasWord(norm, "real person") || HasWord(norm, "real player") ||
         (HasAny(norm, { "бот", "боты", "робот", "нейросеть", "нейронка", "ии", "нпс", "живой", "человек", "скрипт" }) && you) ||
-        (HasAny(norm, { "ki", "mensch", "echter spieler", "programm", "skript" }) && you))
+        (HasAny(norm, { "ki", "mensch", "echter spieler", "programm", "skript" }) && you) ||
+        (AnyLang(norm, &ConvData::Keywords::bot) && you))
         return ConvIntent::AreYouBot;
 
     if (HasAny(norm, { "bye", "cya", "goodbye", "gn", "goodnight", "gtg", "g2g", "later", "laters", "farewell", "ttyl", "see you", "see ya" }) ||
         HasWord(norm, "good night") || HasWord(norm, "got to go") || HasWord(norm, "have to go") ||
         HasAny(norm, { "пока", "бб", "бай", "увидимся", "споки", "до встречи", "спокойной ночи", "мне пора", "до свидания" }) ||
         HasAny(norm, { "tschüss", "tschüs", "tschuess", "tschö", "ciao", "bis dann", "bis später", "bis spaeter", "bis bald", "gute nacht",
-                       "muss los", "bin weg", "man sieht sich" }))
+                       "muss los", "bin weg", "man sieht sich" }) || AnyLang(norm, &ConvData::Keywords::bye))
         return ConvIntent::Goodbye;
 
     if (HasAny(norm, { "thanks", "thank", "thx", "ty", "tyvm", "tysm", "thnx" }) || HasWord(norm, "appreciate it") ||
         HasAny(norm, { "спасибо", "спс", "пасиб", "пасибо", "благодарю", "сенкс", "спасибки" }) ||
-        HasAny(norm, { "danke", "dankeschön", "danke schön", "merci", "dankö", "vielen dank" }))
+        HasAny(norm, { "danke", "dankeschön", "danke schön", "merci", "dankö", "vielen dank" }) || AnyLang(norm, &ConvData::Keywords::thanks))
         return ConvIntent::Thanks;
 
     if (HasWord(norm, "joke") || HasWord(norm, "funny") || HasWord(norm, "make me laugh") ||
         HasAny(norm, { "анекдот", "шутку", "пошути", "рассмеши", "шутка" }) ||
-        HasAny(norm, { "witz", "erzähl was lustiges", "mach mal einen witz" }))
+        HasAny(norm, { "witz", "erzähl was lustiges", "mach mal einen witz" }) || AnyLang(norm, &ConvData::Keywords::joke))
         return ConvIntent::Joke;
 
     if (HasAny(norm, { "duel", "duels", "dueling", "1v1", "spar" }) ||
         HasAny(norm, { "дуэль", "дуэли", "дуэльку", "подуэлимся", "дуэлимся", "дуэлька" }) ||
-        HasAny(norm, { "duell", "duellieren", "duellchen" }))
+        HasAny(norm, { "duell", "duellieren", "duellchen" }) || AnyLang(norm, &ConvData::Keywords::duel))
         return ConvIntent::Duel;
 
     // Directions: "how do i get to X", "where is X", "way to X", "path to X", "how to get to X" (Russian: "как пройти в X", "где X").
@@ -275,7 +313,7 @@ ConvIntent ConvClassify(std::string const& norm, std::string* slot)
                           HasAny(norm, { "как пройти", "как добраться", "как попасть", "как дойти", "где находится", "дорогу" }) ||
                           ((HasWord(norm, "где") || HasWord(norm, "куда")) && !you) ||
                           HasAny(norm, { "wie komme ich", "wie komm ich", "wie kommt man", "wo ist", "wo liegt", "wo geht es", "wo gehts",
-                                         "wie finde ich", "weg nach", "weg zu" });
+                                         "wie finde ich", "weg nach", "weg zu" }) || AnyLang(norm, &ConvData::Keywords::way);
     if (asks_way)
     {
         if (Destination const* d = FindDestination(norm))
@@ -316,7 +354,17 @@ ConvIntent ConvClassify(std::string const& norm, std::string* slot)
             return ConvIntent::QuestHelp;
     }
 
+    if (AnyLang(norm, &ConvData::Keywords::quest))
+    {
+        bool const plea = AnyLang(norm, &ConvData::Keywords::quest_plea);
+        if (!plea && (AnyLang(norm, &ConvData::Keywords::quest_join) || AnyLang(norm, &ConvData::Keywords::group_ask)))
+            return ConvIntent::GroupInvite;
+        if (plea || you)
+            return ConvIntent::QuestHelp;
+    }
+
     if (HasAny(norm, { "guild", "guilds" }) || HasAny(norm, { "гильдия", "гильдию", "гильдии", "гильда", "гильду", "ги" }) ||
+        AnyLang(norm, &ConvData::Keywords::guild) ||
         HasAny(norm, { "gilde", "gilden" }))
         return ConvIntent::Guild;
 
@@ -325,41 +373,41 @@ ConvIntent ConvClassify(std::string const& norm, std::string* slot)
         HasWord(norm, "make me") || HasWord(norm, "can you make") ||
         HasAny(norm, { "профессия", "профессии", "профу", "профа", "крафт", "скрафтить", "скрафтишь", "скрафти", "рецепт", "рецепты" }) ||
         HasAny(norm, { "beruf", "berufe", "herstellen", "craften", "rezept", "rezepte", "bergbau", "kräuterkunde", "kürschnerei", "schneiderei",
-                       "alchemie", "schmiedekunst", "ingenieurskunst", "lederverarbeitung", "verzauberkunst", "kochkunst", "angeln" }))
+                       "alchemie", "schmiedekunst", "ingenieurskunst", "lederverarbeitung", "verzauberkunst", "kochkunst", "angeln" }) || AnyLang(norm, &ConvData::Keywords::trade))
         return ConvIntent::Trade;
 
     if (HasAny(norm, { "wtt" }) ||
         (HasWord(norm, "trade") && (HasAny(norm, { "wanna", "want", "can", "lets", "do", "u", "you" }) || norm == "trade")) ||
         HasAny(norm, { "трейд", "обмен", "обменяемся", "обменяться", "поторгуем", "поторговать", "торговать" }) ||
-        HasAny(norm, { "handeln", "tauschen", "handel" }))
+        HasAny(norm, { "handeln", "tauschen", "handel" }) || AnyLang(norm, &ConvData::Keywords::want_trade))
         return ConvIntent::WantTrade;
 
-    if ((HasWord(norm, "where") && HasAny(norm, { "from", "come from", "born" })) || HasWord(norm, "откуда") || HasWord(norm, "woher"))
+    if ((HasWord(norm, "where") && HasAny(norm, { "from", "come from", "born" })) || HasWord(norm, "откуда") || HasWord(norm, "woher") || AnyLang(norm, &ConvData::Keywords::where_from))
         return ConvIntent::WhereFrom;
 
     if ((HasAny(norm, { "name", "called" }) && !HasAny(norm, { "quest", "quests" }) && (you || HasWord(norm, "whats") || HasWord(norm, "what"))) || HasWord(norm, "who are you") ||
         HasWord(norm, "who r u") || HasWord(norm, "who is this") ||
         HasAny(norm, { "как тебя зовут", "как зовут", "твое имя", "кто ты", "ты кто" }) ||
-        HasAny(norm, { "wie heißt du", "wie heisst du", "dein name", "wer bist du" }))
+        HasAny(norm, { "wie heißt du", "wie heisst du", "dein name", "wer bist du" }) || AnyLang(norm, &ConvData::Keywords::name))
         return ConvIntent::Name;
 
     if ((HasWord(norm, "where") && you) || ((HasWord(norm, "где") || HasWord(norm, "куда")) && you))
         return ConvIntent::WhereAreYou;
-    if (HasWord(norm, "wherer") || HasWord(norm, "wo bist du") || HasWord(norm, "wo steckst du") || HasWord(norm, "wo treibst du dich rum"))
+    if (HasWord(norm, "wherer") || HasWord(norm, "wo bist du") || HasWord(norm, "wo steckst du") || HasWord(norm, "wo treibst du dich rum") || AnyLang(norm, &ConvData::Keywords::where_you))
         return ConvIntent::WhereAreYou;
 
     if ((HasAny(norm, { "level", "lvl", "lv" }) && !HasWord(norm, "how to level")) || HasAny(norm, { "уровень", "лвл", "лвл?", "уровня", "левел" }) ||
-        HasAny(norm, { "welches level", "welche stufe", "stufe" }))
+        HasAny(norm, { "welches level", "welche stufe", "stufe" }) || AnyLang(norm, &ConvData::Keywords::level))
         return ConvIntent::Level;
 
     if (((HasWord(norm, "class") || HasWord(norm, "spec") || HasWord(norm, "talents")) && (you || HasWord(norm, "what") || HasWord(norm, "which"))) ||
         HasAny(norm, { "какой класс", "кем играешь", "спек", "какой спек", "за кого играешь" }) ||
-        HasAny(norm, { "welche klasse", "was spielst du", "skillung", "was für eine klasse" }))
+        HasAny(norm, { "welche klasse", "was spielst du", "skillung", "was für eine klasse" }) || AnyLang(norm, &ConvData::Keywords::cls))
         return ConvIntent::ClassSpec;
 
     if (((HasWord(norm, "how") || HasWord(norm, "hows")) && ((HasAny(norm, { "are", "r", "re" }) && you) || HasAny(norm, { "going", "doing", "things", "been", "life" }))) ||
         HasAny(norm, { "как дела", "как ты", "как жизнь", "как сам", "как оно", "как поживаешь", "как настроение" }) ||
-        HasAny(norm, { "wie gehts", "wie geht es dir", "wie geht es", "wie läufts", "wie laeufts", "alles klar bei dir", "alles gut bei dir", "na wie gehts" }))
+        HasAny(norm, { "wie gehts", "wie geht es dir", "wie geht es", "wie läufts", "wie laeufts", "alles klar bei dir", "alles gut bei dir", "na wie gehts" }) || AnyLang(norm, &ConvData::Keywords::how))
         return ConvIntent::HowAreYou;
     if (HasAny(norm, { "hbu", "wbu", "whats up", "wassup", "wazzup" }) && !HasWord(norm, "doing"))
         return ConvIntent::HowAreYou;
@@ -367,7 +415,7 @@ ConvIntent ConvClassify(std::string const& norm, std::string* slot)
     if ((HasWord(norm, "what") && (HasWord(norm, "doing") || HasWord(norm, "up to"))) || HasWord(norm, "wyd") ||
         (HasWord(norm, "sup") && HasWord(norm, "doing")) || HasWord(norm, "busy") ||
         HasAny(norm, { "что делаешь", "че делаешь", "чо делаешь", "чем занят", "чем занимаешься", "что творишь", "занят" }) ||
-        HasAny(norm, { "was machst du", "was treibst du", "was machste", "beschäftigt" }))
+        HasAny(norm, { "was machst du", "was treibst du", "was machste", "beschäftigt" }) || AnyLang(norm, &ConvData::Keywords::doing))
         return ConvIntent::WhatDoing;
 
     if (HasAny(norm, { "group", "party", "team", "invite", "lfg", "lfm", "dungeon", "dungeons", "run", "join" }))
@@ -382,24 +430,27 @@ ConvIntent ConvClassify(std::string const& norm, std::string* slot)
     if (HasAny(norm, { "gruppe", "inv", "einladen", "lad mich ein", "dungeon", "instanz", "raid" }) &&
         HasAny(norm, { "willst", "lust", "kommst", "mitkommen", "brauchst", "komm", "suchst", "mit", "lad", "inv" }))
         return ConvIntent::GroupInvite;
+    if (AnyLang(norm, &ConvData::Keywords::group) && AnyLang(norm, &ConvData::Keywords::group_ask))
+        return ConvIntent::GroupInvite;
 
     if (HasWord(norm, "do you like") || HasWord(norm, "do u like") || HasWord(norm, "you like") || HasWord(norm, "u like") ||
         HasWord(norm, "like it") || HasWord(norm, "enjoying") || HasWord(norm, "is it fun") || HasWord(norm, "having fun") ||
         HasAny(norm, { "нравится", "нравятся", "любишь", "по кайфу", "интересно играть" }) ||
-        HasAny(norm, { "gefällt", "gefaellt", "macht spaß", "macht spass", "magst du" }))
+        HasAny(norm, { "gefällt", "gefaellt", "macht spaß", "macht spass", "magst du" }) || AnyLang(norm, &ConvData::Keywords::like))
         return ConvIntent::LikeIt;
 
     if (HasWord(norm, "help me") || HasWord(norm, "can you help") || HasWord(norm, "can u help") || HasWord(norm, "need help") ||
         HasWord(norm, "help pls") || HasWord(norm, "help plz") || norm == "help" ||
         HasAny(norm, { "помоги", "помогите", "помочь", "нужна помощь", "поможешь" }) ||
-        HasAny(norm, { "hilf mir", "kannst du helfen", "brauche hilfe", "brauch hilfe", "hilfe" }))
+        HasAny(norm, { "hilf mir", "kannst du helfen", "brauche hilfe", "brauch hilfe", "hilfe" }) || AnyLang(norm, &ConvData::Keywords::help))
         return ConvIntent::Help;
 
     if (HasAny(norm, { "awesome", "amazing", "nice", "cool", "great", "love", "best", "rock", "rocks", "legend" }) &&
         (you || HasAny(norm, { "job", "bot", "player" })))
         return ConvIntent::Compliment;
     if (HasAny(norm, { "молодец", "красава", "красавчик", "крутой", "крут", "лучший", "респект", "уважаю" }) ||
-        (HasAny(norm, { "super", "toll", "klasse", "stark", "ehrenmann", "bester", "beste", "geil" }) && (you || HasAny(norm, { "gemacht", "bot", "spieler" }))))
+        (HasAny(norm, { "super", "toll", "klasse", "stark", "ehrenmann", "bester", "beste", "geil" }) && (you || HasAny(norm, { "gemacht", "bot", "spieler" }))) ||
+        (AnyLang(norm, &ConvData::Keywords::compliment) && you))
         return ConvIntent::Compliment;
 
     // A short line that opens with a greeting ("hi", "hey Aron", "hello there"); a longer line is something else.
@@ -407,7 +458,7 @@ ConvIntent ConvClassify(std::string const& norm, std::string* slot)
         (HasAny(norm, { "hi", "hey", "hello", "heya", "hiya", "howdy", "yo", "sup", "hallo", "moin", "hola", "bonjour", "morning" }) ||
          HasAny(norm, { "привет", "прив", "приветик", "здарова", "здорова", "здравствуй", "здравствуйте", "хай", "ку", "салам", "доброе утро",
                         "добрый вечер", "добрый день", "приветствую" }) ||
-         HasAny(norm, { "servus", "tach", "moinsen", "grüß dich", "gruess dich", "guten morgen", "guten abend", "guten tag", "nabend", "hallöchen", "huhu" })))
+         HasAny(norm, { "servus", "tach", "moinsen", "grüß dich", "gruess dich", "guten morgen", "guten abend", "guten tag", "nabend", "hallöchen", "huhu" }) || AnyLang(norm, &ConvData::Keywords::greet)))
         return ConvIntent::Greeting;
 
     return ConvIntent::Unknown;
@@ -422,12 +473,7 @@ namespace {
 
 // ---- phrasing -----------------------------------------------------------------------------------------------------------
 
-struct Pools
-{
-    std::vector<std::string> rude;
-    std::vector<std::string> neutral;
-    std::vector<std::string> polite;
-};
+using ConvData::Pools;
 
 // Each pool is ordered short to long: Terse bots draw from the first half only.
 Pools const& PoolsForEn(ConvIntent intent, int variant)
@@ -934,19 +980,27 @@ Pools const& PoolsForDe(ConvIntent intent, int variant)
 
 // The language the answer is written in: Russian and German have their own pools; any other reader gets the English answer,
 // which the send point translates with that reader's catalog.
-enum class ConvLang : uint8_t { En, Ru, De };
+enum class ConvLang : uint8_t { En, Ru, De, Data };
 
 ConvLang LangOf(ConversationContext const& ctx)
 {
     if (ctx.russian) return ConvLang::Ru;
     if (ctx.lang == uint8_t(Locale::Lang::De)) return ConvLang::De;
+    if (ConvData::DataFor(ctx.lang)) return ConvLang::Data;
     return ConvLang::En;
 }
 
-Pools const& PoolsFor(ConvIntent intent, int variant, ConvLang lang)
+// The conversation data of the reader's language (ConvLang::Data only).
+ConvData::LangData const& DataOf(ConversationContext const& ctx)
+{
+    return *ConvData::DataFor(ctx.lang);
+}
+
+Pools const& PoolsFor(ConvIntent intent, int variant, ConvLang lang, ConversationContext const& ctx)
 {
     switch (lang)
     {
+        case ConvLang::Data: return DataOf(ctx).pools(intent, variant);
         case ConvLang::Ru: return PoolsForRu(intent, variant);
         case ConvLang::De: return PoolsForDe(intent, variant);
         default:           return PoolsForEn(intent, variant);
@@ -955,8 +1009,10 @@ Pools const& PoolsFor(ConvIntent intent, int variant, ConvLang lang)
 
 // A question the rules did not understand, asked of this bot by name or in a whisper, with no AI to answer it: ask back, the way
 // a player does, instead of the old build's "dunno" / "how should i know" (GitHub #12: every whisper got those).
-Pools const& AskBackPools(ConvLang lang)
+Pools const& AskBackPools(ConvLang lang, ConversationContext const& ctx)
 {
+    if (lang == ConvLang::Data)
+        return DataOf(ctx).ask_back;
     static Pools const en = {
         { "what?", "huh", "say what" },
         { "what do you mean?", "hm, not sure what you mean", "say that again?", "huh? what do you mean" },
@@ -1021,8 +1077,10 @@ std::vector<std::string> const& Jokes()
     return j;
 }
 
-std::vector<std::string> const& FollowUps(ConvLang lang)
+std::vector<std::string> const& FollowUps(ConvLang lang, ConversationContext const& ctx)
 {
+    if (lang == ConvLang::Data)
+        return DataOf(ctx).follow_ups;
     static std::vector<std::string> const f = { "you?", "and you?", "what about you?", "how about yourself?" };
     static std::vector<std::string> const ru = { "а ты?", "а у тебя?", "а сам?", "а ты как?" };
     static std::vector<std::string> const de = { "und du?", "und bei dir?", "und selbst?", "und wie läuft's bei dir?" };
@@ -1079,6 +1137,10 @@ bool LooksLikeQuestion(std::string const& message, std::string const& norm)
                            "warum", "wieso", "weshalb", "wie", "wo", "wer", "wann", "kannst", "bist", "hast", "willst", "machst", "gibt" })
         if (first == w)
             return true;
+    for (ConvData::LangData const* d : ConvData::AllData())
+        for (char const* w : d->keys.question)
+            if (first == w)
+                return true;
     return false;
 }
 
@@ -1235,7 +1297,8 @@ std::string ConvRepeatReply(ConversationContext const& ctx, uint32_t sel, uint32
         { "ja ja, bin ja da", "du sagst das ständig, was brauchst du?", "ich lauf nicht weg, frag ruhig" },
         { "ich bin doch hier, sag einfach, was du brauchst :)", "quatsch gern, worüber willst du reden?" } };
     ConvLang const lang = LangOf(ctx);
-    Pools const& p = lang == ConvLang::Ru ? (repeat >= 3 ? insistent_ru : again_ru)
+    Pools const& p = lang == ConvLang::Data ? (repeat >= 3 ? DataOf(ctx).insistent : DataOf(ctx).again)
+                   : lang == ConvLang::Ru ? (repeat >= 3 ? insistent_ru : again_ru)
                    : lang == ConvLang::De ? (repeat >= 3 ? insistent_de : again_de)
                    : repeat >= 3 ? insistent : again;
     std::vector<std::string> const& pool = ctx.tone == ConvTone::Rude ? p.rude : ctx.tone == ConvTone::Polite ? p.polite : p.neutral;
@@ -1271,7 +1334,7 @@ bool ConvReply(ConversationContext const& ctx, std::string const& norm, std::str
         }
         if (!LooksLikeQuestion(message, norm))
             return false;
-        Pools const& ask = AskBackPools(LangOf(ctx));
+        Pools const& ask = AskBackPools(LangOf(ctx), ctx);
         std::vector<std::string> const& pool = ctx.tone == ConvTone::Rude ? ask.rude : ctx.tone == ConvTone::Polite ? ask.polite : ask.neutral;
         out = ApplyStyle(Pick(pool, Mix(sel, ctx.bot_seed) >> 4, pool.size()), ctx);
         return !out.empty();
@@ -1288,7 +1351,8 @@ bool ConvReply(ConversationContext const& ctx, std::string const& norm, std::str
     ConvLang const lang = LangOf(ctx);
     if (intent == ConvIntent::Joke)
     {
-        std::vector<std::string> const& jokes = lang == ConvLang::Ru ? JokesRu() : lang == ConvLang::De ? JokesDe() : Jokes();
+        std::vector<std::string> const& jokes = lang == ConvLang::Data ? DataOf(ctx).jokes
+                                              : lang == ConvLang::Ru ? JokesRu() : lang == ConvLang::De ? JokesDe() : Jokes();
         text = jokes[s % jokes.size()];
     }
     else
@@ -1309,7 +1373,7 @@ bool ConvReply(ConversationContext const& ctx, std::string const& norm, std::str
             }
             default: break;
         }
-        Pools const& pools = PoolsFor(intent, variant, lang);
+        Pools const& pools = PoolsFor(intent, variant, lang, ctx);
         std::vector<std::string> const* pool = &pools.neutral;
         if (ctx.tone == ConvTone::Rude && !pools.rude.empty())
             pool = &pools.rude;
@@ -1320,7 +1384,8 @@ bool ConvReply(ConversationContext const& ctx, std::string const& norm, std::str
         size_t const limit = ctx.length == ConvLength::Terse ? (pool->size() + 1) / 2 : pool->size();
         text = Pick(*pool, s >> 4, limit);
 
-        std::string const zone = ctx.zone.empty() ? (lang == ConvLang::Ru ? "тут" : lang == ConvLang::De ? "hier in der Gegend" : "around here")
+        std::string const zone = ctx.zone.empty() ? (lang == ConvLang::Data ? std::string(DataOf(ctx).zone_fallback)
+                                                   : lang == ConvLang::Ru ? "тут" : lang == ConvLang::De ? "hier in der Gegend" : "around here")
                                                   : ctx.zone;
         std::string doing = ctx.activity.empty() ? "just hanging around" : ctx.activity;
         std::string cls = ctx.class_name.empty() ? "adventurer" : ctx.class_name;
@@ -1339,13 +1404,22 @@ bool ConvReply(ConversationContext const& ctx, std::string const& norm, std::str
             for (std::string& pr : profs)
                 pr = ToGerman(pr);
         }
+        else if (lang == ConvLang::Data)
+        {
+            doing = ConvData::Word(DataOf(ctx), doing);
+            cls = ConvData::Word(DataOf(ctx), cls);
+            for (std::string& pr : profs)
+                pr = ConvData::Word(DataOf(ctx), pr);
+        }
         Replace(text, "{zone}", zone);
         Replace(text, "{doing}", doing);
         Replace(text, "{cls}", cls);
         Replace(text, "{lvl}", std::to_string(ctx.level));
         Replace(text, "{quest}", ctx.quest_title);
         Replace(text, "{prof}", lang == ConvLang::Ru && profs.size() > 1 ? profs[0] + " и " + profs[1]
-                              : lang == ConvLang::De && profs.size() > 1 ? profs[0] + " und " + profs[1] : JoinProfessions(profs));
+                              : lang == ConvLang::De && profs.size() > 1 ? profs[0] + " und " + profs[1]
+                              : lang == ConvLang::Data && profs.size() > 1 ? profs[0] + " " + DataOf(ctx).and_word + " " + profs[1]
+                              : JoinProfessions(profs));
         Replace(text, "{guild}", ctx.guild_name);
         Replace(text, "{self}", ctx.self_name);
         Replace(text, "{sender}", ctx.sender_name);
@@ -1353,8 +1427,9 @@ bool ConvReply(ConversationContext const& ctx, std::string const& norm, std::str
         {
             if (Destination const* d = FindDestination(norm))
             {
-                Replace(text, "{dest}", lang == ConvLang::Ru ? d->ru_name : lang == ConvLang::De ? d->de_name : d->name);
-                Replace(text, "{route}", lang == ConvLang::Ru ? d->ru_route : lang == ConvLang::De ? d->de_route : d->route);
+                ConvData::Dest const* local = lang == ConvLang::Data ? LocalDest(DataOf(ctx), *d) : nullptr;
+                Replace(text, "{dest}", local ? local->name : lang == ConvLang::Ru ? d->ru_name : lang == ConvLang::De ? d->de_name : d->name);
+                Replace(text, "{route}", local ? local->route : lang == ConvLang::Ru ? d->ru_route : lang == ConvLang::De ? d->de_route : d->route);
             }
         }
 
@@ -1366,7 +1441,7 @@ bool ConvReply(ConversationContext const& ctx, std::string const& norm, std::str
         {
             while (!text.empty() && (text.back() == '!' || text.back() == '.'))
                 text.pop_back();
-            text += ", " + Pick(FollowUps(lang), Mix(s, 8), FollowUps(lang).size());
+            text += ", " + Pick(FollowUps(lang, ctx), Mix(s, 8), FollowUps(lang, ctx).size());
         }
     }
 

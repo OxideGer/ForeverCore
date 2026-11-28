@@ -526,3 +526,42 @@ TEST_CASE("BotConversation: German words do not change English classification", 
     CHECK(Cls("thanks") == ConvIntent::Thanks);
     CHECK(Cls("how are you") == ConvIntent::HowAreYou);
 }
+
+TEST_CASE("BotConversation: a French player gets French answers", "[botconversation]")
+{
+    ConversationContext c = Ctx();
+    c.lang = 3;   // Locale::Lang::Fr
+    c.duel = DuelAnswer::Yes;
+    char const* lines[] = { "Ça va ?", "tu fais quoi ?", "t'es quel niveau ?", "tu veux faire un donjon ? je t'invite", "un duel ?",
+                            "merci", "t'es un bot ?", "comment aller à hurlevent ?", "où est les mortemines ?", "tu aimes le jeu ?",
+                            "comment tu t'appelles ?", "raconte une blague", "au revoir" };
+    ConvIntent const want[] = { ConvIntent::HowAreYou, ConvIntent::WhatDoing, ConvIntent::Level, ConvIntent::GroupInvite, ConvIntent::Duel,
+                                ConvIntent::Thanks, ConvIntent::AreYouBot, ConvIntent::Directions, ConvIntent::Directions, ConvIntent::LikeIt,
+                                ConvIntent::Name, ConvIntent::Joke, ConvIntent::Goodbye };
+    char const* english[] = { "you", "good", "sure", "doing", "thanks", "around here", "invite me", "playing" };
+    for (size_t i = 0; i < std::size(lines); ++i)
+    {
+        INFO(lines[i]);
+        CHECK(Cls(lines[i]) == want[i]);
+        for (uint32_t sel = 0; sel < 8; ++sel)
+        {
+            std::string const s = Lower(Say(c, lines[i], sel));
+            INFO(s);
+            CHECK(s.find('{') == std::string::npos);
+            for (char const* w : english)
+                CHECK(s.find(std::string(" ") + w + " ") == std::string::npos);
+        }
+    }
+    bool hurlevent = false, mage = false;
+    for (uint32_t sel = 0; sel < 32; ++sel)
+    {
+        hurlevent = hurlevent || Lower(Say(c, "comment aller à hurlevent ?", sel)).find("hurlevent") != std::string::npos;
+        std::string const lvl = Lower(Say(c, "t'es quel niveau ?", sel));
+        mage = mage || lvl.find("mage") != std::string::npos;
+        CHECK(lvl.find("out questing") == std::string::npos);
+    }
+    CHECK(hurlevent);
+    CHECK(mage);
+    // English lines with French-looking words keep their English meaning.
+    CHECK(Cls("a ton of ore, where is the vendor") != ConvIntent::WhereAreYou);
+}
