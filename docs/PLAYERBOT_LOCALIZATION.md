@@ -207,8 +207,8 @@ for both genders, each list in its script). They build with
 | zhCN | 240 | 1,062 (Simplified) | 763 | own (`ConvLangZhCN`, substring keywords) | own |
 | zhTW | 230 | 1,062 (Traditional, written on its own, not converted from zhCN) | 763 | own (`ConvLangZhTW`) | own |
 
-Every client language is complete for every text the server sends. Still English: the add-on's own interface outside ruRU
-(`Addon/ForeverBots/Locale_<code>.lua`) and bot guild names.
+Every client language is complete for every text the server sends. Still English: bot guild names. The ForeverBots add-on's
+interface stays as it is (ruRU plus English): the server owner uses their own bot panel, so the add-on is not translated further.
 
 ## Known limitations
 
@@ -217,5 +217,5 @@ Every client language is complete for every text the server sends. Still English
 * A name handed out for a creation that then failed stays blocked until the next server start.
 * Korean and Chinese player chat is understood by keyword parts, not by a word tokenizer: an unusual wording falls back to the
   English classifier (usually "I don't understand" in the reader's language).
-* The ForeverBots add-on is translated for ruRU only; other clients see its interface in English.
+* The ForeverBots add-on is translated for ruRU only, by decision (the server uses its own bot panel).
 * GM and diagnostic commands stay English.
