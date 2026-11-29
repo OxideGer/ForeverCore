@@ -84,13 +84,18 @@ the reader's chat frame
 * **Stock chatter** (`Util/BotLocale<Xx>Chatter.cpp`, `ChatterEntries`): the 100 text keys of the database (`playerbot_v2_bot_text`)
   the code actually says: loot, quests, kills, level-ups, LFG / trade / faction posts, random chatter, greetings, the
   reply pools, taunts, low health / mana, AoE and loot calls, question answers, emote answers. Keyed by the database line; a
-  German line may say it its own way (several variants, a placeholder left out where it reads better), never adds one.
+  translated line may say it its own way (several variants, a placeholder left out where it reads better), never adds one.
   The 87 keys the code never says (ike3 leftovers: `quest_status_*`, `cast_spell_command_*`, `use_command_*`, ...) are left out.
-* **Conversation** (`Bot/BotConversation.cpp`): intent classification and answers. English, Russian and German have their own
-  answer pools (`PoolsForEn/Ru/De`), jokes, ask-backs, repeat answers, destination names and routes; the words a player types
-  are recognized in all three.
+* **Conversation** (`Bot/BotConversation.cpp`, `Bot/Conversation/ConvLang*.cpp`): intent classification and answers. English,
+  Russian and German live in `BotConversation.cpp` (`PoolsForEn/Ru/De`); every other language has a `ConvData::LangData` table
+  (`ConvLangFr`, `ConvLangEsES`, `ConvLangEsMX`, `ConvLangPtBR`, `ConvLangKo`, `ConvLangZhCN`, `ConvLangZhTW`): answer pools,
+  jokes, ask-backs, repeat answers, class / activity / profession words, destination names and routes in the client's own
+  place names, and the keywords a player types. Keywords of all languages are checked on every line, so a French player on an
+  English realm is understood too. Korean and Chinese keywords match anywhere in the line (`LangData::substring`: no spaces
+  between words) and contain no Latin letters, so they never fire inside English.
 * **Player chat words** (`Bot/PartyTalk.h`, `Bot/GuildAskText.cpp`): thanks, grats, laugh, wait / go / back / drink cues,
-  ready, greetings, guild invite asks: English, Russian and German.
+  ready, greetings, guild invite asks and short yes: all ten languages. Korean and Chinese cue parts match anywhere in the line
+  (`ContainsAnyPart` / `AnyPart`).
 
 ## Fallback behaviour
 
@@ -193,15 +198,24 @@ for both genders, each list in its script). They build with
 |---|---|---|---|---|---|
 | enUS | 250 | source text | source text | own | own |
 | ruRU | 265 | 1,062 | 723 | own | own |
-| deDE | 271 | 1,062 lines (1,079 with variants) | 763 lines (829 with variants) | own (`PoolsForDe`) | party chat, conversation, guild asks |
-| frFR, esES, esMX, ptBR, koKR, zhCN, zhTW | 230–255 each | empty (English) | empty (English) | English, translated per catalog | English and Russian only |
+| deDE | 271 | 1,062 lines (1,079 with variants) | 763 lines (829 with variants) | own (`PoolsForDe`) | own |
+| frFR | 255 | 1,062 | 763 | own (`ConvLangFr`) | own |
+| esES | 240 | 1,062 | 763 | own (`ConvLangEsES`, vosotros) | own |
+| esMX | 230 | 1,062 (Latin American, ustedes) | 763 | own (`ConvLangEsMX`) | own (shared with esES) |
+| ptBR | 235 | 1,062 | 763 | own (`ConvLangPtBR`) | own |
+| koKR | 245 | 1,062 | 763 | own (`ConvLangKo`, substring keywords) | own |
+| zhCN | 240 | 1,062 (Simplified) | 763 | own (`ConvLangZhCN`, substring keywords) | own |
+| zhTW | 230 | 1,062 (Traditional, written on its own, not converted from zhCN) | 763 | own (`ConvLangZhTW`) | own |
 
-German is complete for every text the bots say. The other languages follow in the same structure.
+Every client language is complete for every text the server sends. Still English: the add-on's own interface outside ruRU
+(`Addon/ForeverBots/Locale_<code>.lua`) and bot guild names.
 
 ## Known limitations
 
 * Character names are global: one name per bot for all readers, chosen by one server-wide setting.
 * Bot guild names (`Fleet/BotGuildNamePool.cpp`) are still English.
 * A name handed out for a creation that then failed stays blocked until the next server start.
-* Korean and Chinese keyword understanding of player chat is limited: the tokenizer splits on spaces.
+* Korean and Chinese player chat is understood by keyword parts, not by a word tokenizer: an unusual wording falls back to the
+  English classifier (usually "I don't understand" in the reader's language).
+* The ForeverBots add-on is translated for ruRU only; other clients see its interface in English.
 * GM and diagnostic commands stay English.

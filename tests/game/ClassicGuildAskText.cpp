@@ -105,6 +105,30 @@ TEST_CASE("GuildAsk: short yes after an offer", "[GuildAsk]")
     CHECK_FALSE(Yes("yes but i want to tell you a long story first ok"));
 }
 
+TEST_CASE("GuildAsk: French, Spanish, Portuguese, Korean and Chinese requests", "[GuildAsk]")
+{
+    CHECK(Ask("tu peux m inviter dans ta guilde stp"));
+    CHECK(Ask("je veux rejoindre la guilde"));
+    CHECK(Ask("me invitas a la hermandad por favor"));
+    CHECK(Ask("puedo unirme a tu hermandad"));
+    CHECK(Ask("me convida pra guilda"));
+    CHECK(Ask("posso entrar na guilda"));
+    CHECK(Ask("길드 초대해 주세요"));
+    CHECK(Ask("길드 가입 가능해요"));
+    CHECK(Ask("能邀请我进公会吗"));
+    CHECK(Ask("可以加入你們公會嗎"));
+    CHECK_FALSE(Ask("ma guilde recrute"));
+    CHECK_FALSE(Ask("no gracias, ya tengo hermandad"));
+    CHECK_FALSE(Ask("不用邀请我进公会"));
+    CHECK(Yes("oui"));
+    CHECK(Yes("claro"));
+    CHECK(Yes("sim"));
+    CHECK(Yes("네"));
+    CHECK(Yes("好啊"));
+    CHECK_FALSE(Yes("non merci"));
+    CHECK_FALSE(Yes("不要"));
+}
+
 TEST_CASE("GuildAsk: Normalize folds case and punctuation", "[GuildAsk]")
 {
     CHECK(Normalize("  Invite ME!!  ") == "invite me");
