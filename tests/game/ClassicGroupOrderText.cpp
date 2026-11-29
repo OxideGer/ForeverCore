@@ -126,3 +126,36 @@ TEST_CASE("GroupOrder: addon messages count only under the ForeverBots prefix", 
     CHECK_FALSE(ClassifyAddonOrder(kAddonOrderPrefix, "hello there", false));
     CHECK_FALSE(ClassifyAddonOrder(kAddonOrderPrefix, ";follow", false));
 }
+
+TEST_CASE("GroupOrder: everyday orders in every client language", "[grouporder]")
+{
+    struct Case { char const* line; char const* order; };
+    Case const cases[] = {
+        { "folgt mir", "follow" }, { "Folgt mir!", "follow" }, { "mir nach", "follow" }, { "wartet hier", "stay" },
+        { "bleib hier.", "stay" }, { "kommt her", "come" }, { "aufsitzen", "mount" }, { "absitzen", "dismount" },
+        { "suivez-moi", "follow" }, { "attendez ici", "stay" }, { "viens ici", "come" }, { "en selle", "mount" },
+        { "¡síganme!", "follow" }, { "seguidme", "follow" }, { "esperen aquí", "stay" }, { "esperad", "stay" },
+        { "vengan aqui", "come" }, { "a montar", "mount" },
+        { "me sigam", "follow" }, { "fiquem aqui", "stay" }, { "vem aqui", "come" }, { "desmontem", "dismount" },
+        { "따라와", "follow" }, { "여기서 기다려", "stay" }, { "이리 와", "come" },
+        { "跟我来", "follow" }, { "跟我来！", "follow" }, { "在这等", "stay" }, { "过来。", "come" }, { "上坐骑", "mount" },
+        { "跟我來", "follow" }, { "在這等", "stay" }, { "過來", "come" }, { "下坐騎", "dismount" },
+        { "ждите", "stay" }, { "ко мне", "come" },
+    };
+    for (Case const& c : cases)
+    {
+        INFO(c.line);
+        CHECK(EverydayOrder(c.line) == std::string(c.order));
+        CHECK(ClassifyGroupOrder(c.line, false) == std::string(c.order));
+    }
+    // A longer line with the same words is chatter.
+    CHECK_FALSE(EverydayOrder("folgt mir bitte zum Händler"));
+    CHECK_FALSE(EverydayOrder("wartet hier kurz auf den tank"));
+    CHECK_FALSE(EverydayOrder("suivez-moi jusqu'au vendeur"));
+    CHECK_FALSE(EverydayOrder("跟我来拿东西"));
+    CHECK_FALSE(EverydayOrder(""));
+    CHECK_FALSE(EverydayOrder("!"));
+    // The English words keep working through the same table.
+    CHECK(EverydayOrder("Wait here!") == std::string("stay"));
+    CHECK(EverydayOrder("follow me") == std::string("follow"));
+}

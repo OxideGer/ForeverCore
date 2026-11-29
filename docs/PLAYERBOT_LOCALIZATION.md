@@ -93,6 +93,10 @@ the reader's chat frame
   place names, and the keywords a player types. Keywords of all languages are checked on every line, so a French player on an
   English realm is understood too. Korean and Chinese keywords match anywhere in the line (`LangData::substring`: no spaces
   between words) and contain no Latin letters, so they never fire inside English.
+* **Everyday orders** (`Bot/GroupOrderText.cpp`, `EverydayOrder`): a whole line such as "folgt mir", "wartet hier",
+  "suivez-moi", "esperen aquí", "me sigam", "따라와", "跟我来" / "跟我來" is the order follow / stay / come / mount / dismount,
+  in party chat and in a whisper, in all ten languages. Exact lines only: "folgt mir bitte zum Händler" stays chatter. Every
+  other command word stays English (follow, sell grey, lead on, .bot call ...), as the panels send it.
 * **Player chat words** (`Bot/PartyTalk.h`, `Bot/GuildAskText.cpp`): thanks, grats, laugh, wait / go / back / drink cues,
   ready, greetings, guild invite asks and short yes: all ten languages. Korean and Chinese cue parts match anywhere in the line
   (`ContainsAnyPart` / `AnyPart`).
