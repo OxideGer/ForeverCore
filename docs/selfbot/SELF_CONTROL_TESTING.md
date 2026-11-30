@@ -57,6 +57,10 @@ status line. Final acceptance against specification section 25: ACCEPTANCE.md.
 In-game run 3 (2026-11-30, worldserver built from 8b49ea7d409, by the user): checks 25-44 passed. With runs 1 and 2, all 44 in-game
 checks have passed. The class check below passed for all nine classes and their roles (user, 2026-11-30).
 
+Merged with feature/localization-0.1.40 on branch feature/selfcontrol-localized (829b5100056, no conflicts): `tests.exe` (whole
+suite): All tests passed (469909 assertions in 1278 test cases). The self bot's replies are not translated yet (English in every
+language); the switch names stay English like every command word.
+
 ## Manual in-game checks (cannot be automated: they need a live client)
 
 | # | Step | Expected |
