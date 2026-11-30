@@ -76,6 +76,29 @@ TEST_CASE("Party lines in Russian are understood", "[ClassicPartyTalk]")
     CHECK(Kind("Борис, привет", "борис") == ReactKind::Greeting);
 }
 
+TEST_CASE("Party lines in German are understood", "[ClassicPartyTalk]")
+{
+    CHECK(Kind("danke") == ReactKind::Thanks);
+    CHECK(Kind("dankeschön leute") == ReactKind::Thanks);
+    CHECK(Kind("glückwunsch") == ReactKind::Grats);
+    CHECK(Kind("gratuliere zum level") == ReactKind::Grats);
+    CHECK(Kind("hehe") == ReactKind::Laugh);
+    CHECK(Kind("warte mal") == ReactKind::Acknowledge);
+    CHECK(Kind("los") == ReactKind::Acknowledge);
+    CHECK(Kind("auf gehts") == ReactKind::Acknowledge);
+    CHECK(Kind("alle bereit?") == ReactKind::Ready);
+    CHECK(Kind("servus") == ReactKind::Greeting);
+    CHECK(Kind("moin leute") == ReactKind::Greeting);
+    CHECK(Kind("bin wieder da") == ReactKind::Acknowledge);
+    // Ordinary German is not an order.
+    CHECK(Kind("was ist los bei euch") == ReactKind::None);
+    CHECK(Kind("ist halt so") == ReactKind::None);
+    CHECK(Kind("im moment nicht") == ReactKind::None);
+    CHECK(Kind("das wetter ist schön") == ReactKind::None);
+    CHECK(Kind("Aron wo bist du") == ReactKind::LocationQuery);
+    CHECK(Kind("danke Aron") == ReactKind::Thanks);
+}
+
 TEST_CASE("A short line is short in any language", "[ClassicPartyTalk]")
 {
     CHECK(Letters("where is the bank") == 17);
@@ -141,4 +164,46 @@ TEST_CASE("Russian pause, go, drink and incoming cues", "[ClassicPartyTalk]")
     CHECK(IsPauseCue(Normalize("hold on")));
     CHECK(IsGoCue(Normalize("pulling")));
     CHECK(IsDrinkCue(Normalize("oom")));
+}
+
+TEST_CASE("Party lines in French, Spanish, Portuguese, Korean and Chinese are understood", "[ClassicPartyTalk]")
+{
+    CHECK(Kind("merci beaucoup") == ReactKind::Thanks);
+    CHECK(Kind("muchas gracias") == ReactKind::Thanks);
+    CHECK(Kind("valeu galera") == ReactKind::Thanks);
+    CHECK(Kind("고마워요") == ReactKind::Thanks);
+    CHECK(Kind("谢谢大家") == ReactKind::Thanks);
+    CHECK(Kind("謝謝") == ReactKind::Thanks);
+    CHECK(Kind("félicitations") == ReactKind::Grats);
+    CHECK(Kind("felicidades") == ReactKind::Grats);
+    CHECK(Kind("parabéns") == ReactKind::Grats);
+    CHECK(Kind("축하해요") == ReactKind::Grats);
+    CHECK(Kind("恭喜恭喜") == ReactKind::Grats);
+    CHECK(Kind("mdr") == ReactKind::Laugh);
+    CHECK(Kind("jajaja") == ReactKind::Laugh);
+    CHECK(Kind("kkkk") == ReactKind::Laugh);
+    CHECK(Kind("ㅋㅋㅋㅋ") == ReactKind::Laugh);
+    CHECK(Kind("哈哈哈") == ReactKind::Laugh);
+    CHECK(Kind("attendez") == ReactKind::Acknowledge);
+    CHECK(Kind("vamos") == ReactKind::Acknowledge);
+    CHECK(Kind("bora") == ReactKind::Acknowledge);
+    CHECK(Kind("잠깐만요") == ReactKind::Acknowledge);
+    CHECK(Kind("等一下") == ReactKind::Acknowledge);
+    CHECK(Kind("tout le monde prêt") == ReactKind::Ready);
+    CHECK(Kind("listos") == ReactKind::Ready);
+    CHECK(Kind("准备好了吗") == ReactKind::Ready);
+    CHECK(Kind("salut") == ReactKind::Greeting);
+    CHECK(Kind("buenas") == ReactKind::Greeting);
+    CHECK(Kind("안녕하세요") == ReactKind::Greeting);
+    CHECK(Kind("大家好，你好") == ReactKind::Greeting);
+    CHECK(IsDrinkCue(Normalize("je bois")));
+    CHECK(IsDrinkCue(Normalize("喝水")));
+    CHECK(IsPauseCue(Normalize("espera")));
+    CHECK(IsGoCue(Normalize("가자")));
+    CHECK(IsBackCue(Normalize("de vuelta")));
+    CHECK(IsBackCue(Normalize("回來了")));
+    // Ordinary lines are not cues.
+    CHECK(Kind("il fait beau aujourd hui") == ReactKind::None);
+    CHECK(Kind("me gusta este juego") == ReactKind::None);
+    CHECK(Kind("this is a nice place") == ReactKind::None);
 }
