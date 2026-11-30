@@ -67,12 +67,17 @@ enum Feature : Mask
     AoeAggro   = 1u << 28,   // tank: area threat (Thunder Clap, Consecration, Swipe, Challenging Shout / Roar)
     Dot        = 1u << 29,   // damage over time spells (Rend, Corruption, Shadow Word: Pain, Serpent Sting ...)
     Avoidance  = 1u << 30,   // stepping out of hostile damaging ground zones (Rain of Fire, poison clouds, void zones, traps)
+    AutoEquip  = 1u << 31,   // changing the character's gear: item-level upgrades, bigger bags, resistance gear, the Onyxia cloak.
+                             // OFF by default for a self bot (kSelfDefault): a player's own gear is his; talents are never touched.
 };
 
 // Every feature that exists. A bit that is not in here is cleared wherever a mask comes in (command, add-on, profile).
 constexpr Mask kAll = Combat | Heal | Pull | Move | Npc | Loot | AutoAttack | Engage | Aoe | Taunt | Resurrect | Dispel | Cleanse |
                       Pet | Buff | Potion | Recovery | Targeting | Facing | AutoDefense | Interrupt | Cooldowns | HealSelf | HealGroup |
-                      HealRaid | ManaManagement | Threat | Aggro | AoeAggro | Dot | Avoidance;
+                      HealRaid | ManaManagement | Threat | Aggro | AoeAggro | Dot | Avoidance | AutoEquip;
+
+// What a self bot starts with and `reset` / the modes give: everything but changing the player's gear. Ordinary bots keep kAll.
+constexpr Mask kSelfDefault = kAll & ~Mask(AutoEquip);
 
 // The groups of `.playerbot self status <group>` (the specification's command sections).
 enum class FeatureGroup : uint8_t { General, Combat, Tank, Healer, Dps };
@@ -91,6 +96,7 @@ inline constexpr FeatureName kFeatures[] = {
     { AutoDefense, "autodefense", "defensive cooldowns",    FeatureGroup::General },
     { Interrupt,  "interrupt",    "interrupts",             FeatureGroup::General },
     { Avoidance,  "avoidance",    "leaving hazard zones",   FeatureGroup::General },
+    { AutoEquip,  "autoequip",    "gear changes",           FeatureGroup::General },
     { Combat,     "combat",       "combat rotation",        FeatureGroup::Combat  },
     { Pull,       "pull",         "pulling",                FeatureGroup::Combat  },
     { Engage,     "engage",       "joining fights",         FeatureGroup::Combat  },
@@ -155,6 +161,7 @@ inline Mask ParseFeature(std::string_view w)
     if (w == "aoeaggro")                                                return AoeAggro;
     if (w == "dotmanagement" || w == "dot" || w == "dots")              return Dot;
     if (w == "avoidance" || w == "avoid")                               return Avoidance;
+    if (w == "autoequip" || w == "equip" || w == "gear")                return AutoEquip;
     return 0;
 }
 
@@ -217,15 +224,15 @@ inline char const* ModeName(SelfMode m)
     }
 }
 
-constexpr Mask kCombatMode = kAll & ~Mask(Npc);
-constexpr Mask kRaidMode   = kAll & ~Mask(Npc | Pull);
+constexpr Mask kCombatMode = kSelfDefault & ~Mask(Npc);
+constexpr Mask kRaidMode   = kSelfDefault & ~Mask(Npc | Pull);
 
 // The features a mode switches to; Custom keeps the player's mix.
 inline Mask ModeMask(SelfMode m, Mask current)
 {
     switch (m)
     {
-        case SelfMode::Auto:   return kAll;
+        case SelfMode::Auto:   return kSelfDefault;
         case SelfMode::Combat: return kCombatMode;
         case SelfMode::Raid:   return kRaidMode;
         default:               return current;
@@ -272,7 +279,7 @@ public:
     {
         std::lock_guard lk(mtx_);
         auto it = entries_.find(id);
-        return it == entries_.end() ? kAll : it->second.mask;
+        return it == entries_.end() ? kSelfDefault : it->second.mask;
     }
     void Set(BotId id, Mask mask)
     {
@@ -310,17 +317,17 @@ public:
         std::lock_guard lk(mtx_);
         auto it = entries_.find(id);
         if (it == entries_.end()) return;
-        it->second.mask = kAll;
+        it->second.mask = kSelfDefault;
         it->second.mode = SelfMode::Auto;
         Tidy(id);
     }
 
 private:
-    struct Entry { Mask mask = kAll; SelfRole role = SelfRole::Auto; SelfMode mode = SelfMode::Auto; };
+    struct Entry { Mask mask = kSelfDefault; SelfRole role = SelfRole::Auto; SelfMode mode = SelfMode::Auto; };
     void Tidy(BotId id)   // the default needs no entry
     {
         auto it = entries_.find(id);
-        if (it != entries_.end() && it->second.mask == kAll && it->second.role == SelfRole::Auto && it->second.mode == SelfMode::Auto)
+        if (it != entries_.end() && it->second.mask == kSelfDefault && it->second.role == SelfRole::Auto && it->second.mode == SelfMode::Auto)
             entries_.erase(it);
     }
     mutable std::mutex mtx_;
@@ -454,7 +461,7 @@ inline Mask SpellNeed(SpellFacts const& f)
 }
 
 // The intent families BotIntentEmitter::self_denied sorts every intent kind into.
-enum class IntentKind : uint8_t { Other, Move, Travel, Npc, Loot, Attack, PetAttack, PetManage, Face, Spell };
+enum class IntentKind : uint8_t { Other, Move, Travel, Npc, Loot, Attack, PetAttack, PetManage, Face, Equip, Spell };
 
 // What an intent of that family needs; attacks add Pull / Engage by the fight and Targeting when the target is not the player's
 // selection, spells come from SpellNeed.
@@ -471,6 +478,7 @@ inline Mask IntentNeed(IntentKind k, FightStart fight, bool on_selection = true)
         case IntentKind::PetAttack: return Mask(Combat | Pet | FightNeed(fight) | pick);
         case IntentKind::PetManage: return Pet;
         case IntentKind::Face:      return Facing;
+        case IntentKind::Equip:     return AutoEquip;
         default:                    return 0;
     }
 }
@@ -699,7 +707,7 @@ inline Mask Apply(Command const& c, Mask current)
         case Verb::Set:   return Sanitize((current | c.on) & ~c.off);
         case Verb::Only:  return Sanitize(c.on);
         case Verb::On:    return c.on ? Sanitize(c.on) : current;
-        case Verb::Reset: return kAll;
+        case Verb::Reset: return kSelfDefault;
         case Verb::Mode:  return ModeMask(c.mode, current);
         default:          return current;
     }
@@ -840,6 +848,10 @@ inline Mask IdleRuleSelfFeatures(std::string_view name)
     // Potions in and out of combat (the combat survival item is gated in State_InCombat MaybeUseSurvivalItem).
     if (starts("idle:ic_potion") || starts("idle:ooc_potion"))
         need |= Potion;
+    // Changing the gear: upgrades, bags, the raid's resistance gear and Onyxia cloak (equip intents are gated at the emit too).
+    if (starts("idle:auto_equip") || starts("idle:equip_upgrade") || starts("idle:equip_bag_upgrade") ||
+        starts("idle:dungeon_auto_equip") || starts("idle:classic_resist_gear") || starts("idle:classic_onyxia_cloak"))
+        need |= AutoEquip;
     // Stepping out of hazards (the in-combat ground-zone step-out is gated in State_Idle RaidHazardStepOut / AreaAttackStepOut).
     if (starts("idle:flee_hazard") || starts("idle:dungeon_step_out_dangerous_aura") || starts("idle:dungeon_spread_on_self_aura") ||
         starts("idle:phase_aware_spread") || starts("idle:arena_avoid_hazard"))

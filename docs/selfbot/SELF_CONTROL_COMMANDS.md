@@ -17,7 +17,7 @@ of the status line stay English in every language.
 | `.playerbot self help` | none | usage and feature list |
 | `.playerbot self on [<feature> ...]` | attach (with features named: only those on) | `Self-bot: ON …` / `already attached`, status line |
 | `.playerbot self off` | detach, hand control back | `Self-bot: OFF …` / `not attached`, status line |
-| `.playerbot self reset` | every feature on (the role stays) | status line |
+| `.playerbot self reset` | every feature on except `autoequip` (the role stays) | status line |
 | `.playerbot self set <feature> on\|off [...]` | switch features (last word per feature wins) | status line |
 | `.playerbot self <feature> on\|off [...]` | short form of `set` | status line |
 | `.playerbot self only <feature> [...]` | those on, every other off | status line |
@@ -72,7 +72,7 @@ Self-bot warning: pull is on but combat is off: it does nothing
 | `keys` | `client` = you hold the movement keys, `server` = the bot holds them |
 | `mode` | `auto`, `combat`, `raid`, `custom` |
 | `role` | `auto`, `tank`, `healer`, `dps` |
-| `features` | decimal mask (bits: SELF_CONTROL_FEATURES.md; 2147483647 = all), always the whole mask, also with a group |
+| `features` | decimal mask (bits: SELF_CONTROL_FEATURES.md; 2147483647 = the self bot default, everything but `autoequip`; 4294967295 = all), always the whole mask, also with a group |
 | `<feature>` | `on` / `off` (with a group: only that group's) |
 
 ## Add-on (PBC protocol, existing)

@@ -1,6 +1,6 @@
 # Self-control features
 
-State: Phase 11. 31 features exist; each has its own bit and is switched alone. Bits never change and are never reused.
+State: Phase 12. 32 features exist; each has its own bit and is switched alone. Bits never change and are never reused.
 All are on by default. The choice is per character and kept until the server restarts (profiles: Phase 11).
 
 | Bit | Feature (aliases) | Group | While on, the bot … | While off | Gates |
@@ -39,14 +39,18 @@ All are on by default. The choice is per character and kept until the server res
 | 536870912 | `dotmanagement` (dot) | dps | casts damage-over-time spells | does not; direct damage goes on | emit: harmful spells with a periodic damage / leech aura |
 | 1073741824 | `avoidance` | general | steps out of hostile damaging ground zones (also in the open world) | stays where it is | `RaidHazardStepOut`, `AreaAttackStepOut`; idle `flee_hazard`, `dungeon_step_out_dangerous_aura`, `dungeon_spread_on_self_aura`, `phase_aware_spread`, `arena_avoid_hazard` |
 
-All on = 2147483647. The cooldown ids are the constants of the Classic rotations (`Combat/Apl/Apl_Classic_*.cpp`); a test checks each one.
+| 2147483648 | `autoequip` (equip, gear) | general | changes your gear: item-level upgrades from your bags, bigger bags, the raid's resistance gear and Onyxia cloak | **off by default for a self bot**: your gear stays as you put it | idle `auto_equip`, `equip_upgrade`, `equip_bag_upgrade`, `dungeon_auto_equip`, `classic_resist_gear`, `classic_onyxia_cloak`; emit: every equip intent of the bot logic |
+
+All bits = 4294967295 (ordinary bots). A self bot starts with every feature but `autoequip` (2147483647, `kSelfDefault`); `reset` and
+the modes give that too. Talents are never changed on a player's own character, whatever the switches say
+(`MaintainContextTalents` / `MaintainStarterTalents*` skip `players_own_character`). The cooldown ids are the constants of the Classic rotations (`Combat/Apl/Apl_Classic_*.cpp`); a test checks each one.
 `single target` is refused for good: every rotation needs its single-target spells (`aoe off` gives single-target play).
 
 ## Modes (`.playerbot self mode …`)
 
 | Mode | Features |
 | --- | --- |
-| `auto` | all on (the whole bot life) |
+| `auto` | all on but `autoequip` (the whole bot life) |
 | `combat` | the CombatBot: all on except `npc` (no quests, NPCs or town life); it fights, moves, pulls, loots and recovers |
 | `custom` | your own mix; every feature change sets it |
 | `raid` | the RaidBot: as `combat`, and `pull` off: it starts no fight of its own, joins the group's fights and follows the raid layer (marks, interrupt and heal slots, boss tactics) |

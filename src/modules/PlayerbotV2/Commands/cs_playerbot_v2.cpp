@@ -9064,7 +9064,7 @@ public:
                 status_line(nullptr);
                 return true;
             case SC::Verb::Reset:
-                SC::SetFeatures(me, SC::kAll);
+                SC::SetFeatures(me, SC::kSelfDefault);
                 SC::SetMode(me, SC::ModeAfter(cmd, SC::Query(me).mode));
                 handler->SendSysMessage("Self-bot: every feature is on again.");
                 status_line(nullptr);

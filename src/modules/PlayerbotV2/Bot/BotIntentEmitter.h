@@ -529,6 +529,8 @@ private:
             need = SelfControl::IntentNeed(IntentKind::PetAttack, fight_start(body.target, false), on_selection(body.target));
         else if constexpr (std::is_same_v<W, FaceTargetIntent>)
             need = SelfControl::IntentNeed(IntentKind::Face, SelfControl::FightStart::AttacksMe);
+        else if constexpr (std::is_same_v<W, EquipItemIntent>)
+            need = SelfControl::IntentNeed(IntentKind::Equip, SelfControl::FightStart::AttacksMe);
         else if constexpr (std::is_same_v<W, DismissPetIntent> || std::is_same_v<W, HunterPetIntent>)
             need = SelfControl::IntentNeed(IntentKind::PetManage, SelfControl::FightStart::AttacksMe);
         else if constexpr (std::is_same_v<W, CastSpellIntent>)

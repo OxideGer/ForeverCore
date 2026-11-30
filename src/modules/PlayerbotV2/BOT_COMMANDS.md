@@ -86,7 +86,8 @@ self bot runs. Your choice is kept per character until the server restarts.
 The features (all on at first; full list with every gate in `docs/selfbot/SELF_CONTROL_FEATURES.md`):
 `combat`, `heal`, `pull`, `move`, `npc`, `loot`, `autoattack`, `engage`, `aoe`, `taunt`, `resurrect`, `dispel`, `cleanse`, `pet`,
 `autobuff`, `autopotion`, `autorecovery`, `targeting`, `facing`, `autodefense`, `interrupt`, `cooldowns`, `healself`, `healgroup`, `healraid`, `manamanagement`,
-`threat`, `aggro`, `aoeaggro`, `dotmanagement`, `avoidance`. For example `pull off` starts no new fight, `engage off` fights only what attacks you,
+`threat`, `aggro`, `aoeaggro`, `dotmanagement`, `avoidance`, `autoequip` (changing your gear: off until you switch it on; your
+talents are never touched). For example `pull off` starts no new fight, `engage off` fights only what attacks you,
 `move off` never walks you, `heal off` casts no heal (buffs, dispels and resurrections have their own switches).
 
 | Command | What it does |
@@ -95,7 +96,7 @@ The features (all on at first; full list with every gate in `docs/selfbot/SELF_C
 | `.playerbot self set <feature> on\|off [...]` | Switches single features, e.g. `.playerbot self set move off loot off`. The short form `.playerbot self loot off` does the same. |
 | `.playerbot self only <feature> [...]` | Those features on, every other off, e.g. `.playerbot self only heal` (a heal bot you steer yourself) or `.playerbot self only combat pull` (a tank that pulls and fights while you walk). |
 | `.playerbot self status` | One line: `attached=1 marked=1 keys=client features=63 combat=on heal=on ...`; also after every change. |
-| `.playerbot self reset` | Every feature on again. |
+| `.playerbot self reset` | Every feature on again, except `autoequip`. |
 | `.playerbot self role auto\|tank\|healer\|dps` | Pins the role your rotation plays (`auto` = from your talents); refused for a role your class cannot play. |
 | `.playerbot self mode auto\|combat\|raid\|custom` | `combat` = the CombatBot: fights, moves, pulls, loots and recovers, but no quests, NPCs or town life; `raid` = the same without starting fights (joins the group's); `auto` = everything. `preset solo\|dungeon\|raid` = auto / combat / raid. |
 | `.playerbot self status raid` | Your group: members, online, alive, dead, subgroup, main tank and assist. |
@@ -108,7 +109,7 @@ The ForeverBots addon speaks the same thing over its channel: `SELF|set|<mask>` 
 the feature bits (combat 1, heal 2, pull 4, move 8, npc 16, loot 32, autoattack 64, engage 128, aoe 256, taunt 512, resurrect 1024,
 dispel 2048, cleanse 4096, pet 8192, autobuff 16384, autopotion 32768, autorecovery 65536, targeting 131072, facing 262144, autodefense 524288, interrupt 1048576,
 cooldowns 2097152, healself 4194304, healgroup 8388608, healraid 16777216, manamanagement 33554432, threat 67108864,
-aggro 134217728, aoeaggro 268435456, dotmanagement 536870912, avoidance 1073741824; 2147483647 = all); `SELF|mode|<mode>` sets the mode; `SELF|role|<role>` sets the
+aggro 134217728, aoeaggro 268435456, dotmanagement 536870912, avoidance 1073741824, autoequip 2147483648; 2147483647 = the default, everything but autoequip); `SELF|mode|<mode>` sets the mode; `SELF|role|<role>` sets the
 role; `SELF_RESP` reports `attached`, `marked`, `features=<mask>`, `keys=client|server` and `role`. The addon's self toggle takes your movement keys while the bot may move (`.playerbot self on` never does);
 with `move` off you keep them. Full reference: `docs/selfbot/SELF_CONTROL_COMMANDS.md`.
 

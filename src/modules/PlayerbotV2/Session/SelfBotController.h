@@ -35,7 +35,7 @@ struct SelfStatus
 {
     bool      marked      = false;   // in the bot table (session mark or a pool character)
     bool      attached    = false;   // the bot logic is registered and drives the character
-    Mask      features    = kAll;    // the player's choice (Prefs), also while off
+    Mask      features    = kSelfDefault;   // the player's choice (Prefs), also while off
     SelfRole  role        = SelfRole::Auto;   // the player's role choice (Prefs), also while off
     SelfMode  mode        = SelfMode::Auto;   // auto / combat / custom (Prefs)
     KeyPolicy keys        = KeyPolicy::KeepKeys;

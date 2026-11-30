@@ -68,13 +68,18 @@ std::filesystem::path ModuleDir() { return std::filesystem::path(TC_SOURCE_DIR) 
 
 // ---- Feature manager ----
 
-TEST_CASE("SelfControl: every feature is on by default", "[SelfControl]")
+TEST_CASE("SelfControl: every feature but autoequip is on by default", "[SelfControl]")
 {
+    // A self bot never changes its player's gear unless he says so; every other feature starts on. Ordinary bots carry kAll.
     Prefs& p = Prefs::Instance();
     p.Reset(900001);
-    CHECK(p.Get(900001) == kAll);
+    CHECK(p.Get(900001) == kSelfDefault);
+    CHECK(kSelfDefault == (kAll & ~Mask(AutoEquip)));
     for (FeatureName const& f : kFeatures)
-        CHECK(Allows(p.Get(900001), f.bit));
+    {
+        INFO(f.name);
+        CHECK(Allows(p.Get(900001), f.bit) == (f.bit != AutoEquip));
+    }
 }
 
 TEST_CASE("SelfControl: the feature bits are fixed (the add-on sends them as a number)", "[SelfControl]")
@@ -110,7 +115,8 @@ TEST_CASE("SelfControl: the feature bits are fixed (the add-on sends them as a n
     CHECK(Mask(AoeAggro)   == 268435456u);
     CHECK(Mask(Dot)        == 536870912u);
     CHECK(Mask(Avoidance)  == 1073741824u);
-    CHECK(kAll == 2147483647u);
+    CHECK(Mask(AutoEquip)  == 2147483648u);
+    CHECK(kAll == 4294967295u);
     // Every bit of kAll has its row in the name table, once.
     Mask seen = 0;
     for (FeatureName const& n : kFeatures)
@@ -181,19 +187,19 @@ TEST_CASE("SelfControl: the per-character choice is kept, others are untouched",
     p.Set(900002, Combat | Heal);
     p.Reset(900003);
     CHECK(p.Get(900002) == Mask(Combat | Heal));
-    CHECK(p.Get(900003) == kAll);
+    CHECK(p.Get(900003) == kSelfDefault);
     p.Set(900002, kAll);
     CHECK(p.Get(900002) == kAll);
     p.Set(900002, Mask(0xFFFFFFFFu));   // bits of features that do not exist are dropped
     CHECK(p.Get(900002) == kAll);
     p.Set(900002, Move);
     p.Reset(900002);
-    CHECK(p.Get(900002) == kAll);
+    CHECK(p.Get(900002) == kSelfDefault);
     // The role is kept apart from the features; reset leaves it.
     p.SetRole(900002, SelfRole::Healer);
     p.Set(900002, Heal);
     p.Reset(900002);
-    CHECK(p.Get(900002) == kAll);
+    CHECK(p.Get(900002) == kSelfDefault);
     CHECK(p.GetRole(900002) == SelfRole::Healer);
     p.SetRole(900002, SelfRole::Auto);
     CHECK(p.GetRole(900002) == SelfRole::Auto);
@@ -365,7 +371,7 @@ TEST_CASE("SelfControl: what a command leaves", "[SelfControl]")
     CHECK(Apply(Parse("off"), some) == some);          // off keeps the choice for the next on
     CHECK(Apply(Parse("on"), some) == some);           // on without features: the last choice
     CHECK(Apply(Parse("on combat"), some) == Mask(Combat));
-    CHECK(Apply(Parse("reset"), some) == kAll);
+    CHECK(Apply(Parse("reset"), some) == kSelfDefault);
     CHECK(Apply(Parse("set all off"), kAll) == 0u);
     CHECK(Apply(Parse("set all on"), 0u) == kAll);
     CHECK(Apply(Parse("role tank"), some) == some);    // a role is not a feature
@@ -525,7 +531,7 @@ TEST_CASE("SelfControl: who holds the movement keys", "[SelfControl]")
 TEST_CASE("SelfControl: the status line shows the real state", "[SelfControl]")
 {
     SelfStatus st;
-    CHECK(StatusLine(st) == "attached=0 marked=0 keys=client mode=auto role=auto features=2147483647 " + Describe(kAll));
+    CHECK(StatusLine(st) == "attached=0 marked=0 keys=client mode=auto role=auto features=2147483647 " + Describe(kSelfDefault));
     st.attached = true;
     st.marked = true;
     st.client_keys = false;
@@ -641,9 +647,9 @@ TEST_CASE("SelfControl: modes", "[SelfControl]")
     CHECK(Parse("mode").verb == Verb::Invalid);
     CHECK(Parse("mode party").verb == Verb::Invalid);
     // The CombatBot: everything but quests, NPCs and town life.
-    CHECK(kCombatMode == (kAll & ~Mask(Npc)));
+    CHECK(kCombatMode == (kSelfDefault & ~Mask(Npc)));
     CHECK(Apply(Parse("mode combat"), kAll) == kCombatMode);
-    CHECK(Apply(Parse("mode auto"), Mask(Heal)) == kAll);
+    CHECK(Apply(Parse("mode auto"), Mask(Heal)) == kSelfDefault);
     CHECK(Apply(Parse("mode custom"), Mask(Heal)) == Mask(Heal));
     // A feature change makes the mode custom; reset makes it auto; status and role leave it.
     CHECK(ModeAfter(Parse("mode combat"), SelfMode::Auto) == SelfMode::Combat);
@@ -756,7 +762,7 @@ TEST_CASE("SelfControl: the RaidBot mode and the presets", "[SelfControl]")
     CHECK(Parse("mode raid").mode == SelfMode::Raid);
     CHECK(std::string(ModeName(SelfMode::Raid)) == "raid");
     // RaidBot: the CombatBot that starts no fight of its own.
-    CHECK(kRaidMode == (kAll & ~Mask(Npc | Pull)));
+    CHECK(kRaidMode == (kSelfDefault & ~Mask(Npc | Pull)));
     CHECK(Apply(Parse("mode raid"), kAll) == kRaidMode);
     CHECK(Allows(kRaidMode, Engage));
     // The presets of section 15.11 are the modes.
@@ -924,4 +930,40 @@ TEST_CASE("SelfControl: every feature label of help has its translations", "[Sel
             INFO(Playerbot::Locale::LangCode(Lang(i)) << " " << item);
             CHECK(Translate(Lang(i), item) != item);
         }
+}
+
+// ---- The player's gear (autoequip) ----
+
+TEST_CASE("SelfControl: a self bot leaves the player's gear alone unless autoequip is on", "[SelfControl]")
+{
+    // Discord 2026-11-30 (Egod): do the modes keep the bot from changing talents and gear? Talents: never touched on a player's own
+    // character (State_Idle MaintainContextTalents / MaintainStarterTalents*). Gear: the autoequip switch, off by default.
+    CHECK(ParseFeature("autoequip") == Mask(AutoEquip));
+    CHECK(ParseFeature("gear") == Mask(AutoEquip));
+    for (char const* rule : { "idle:auto_equip", "idle:equip_upgrade", "idle:equip_bag_upgrade", "idle:dungeon_auto_equip",
+                              "idle:classic_resist_gear", "idle:classic_onyxia_cloak" })
+    {
+        INFO(rule);
+        CHECK((IdleRuleSelfFeatures(rule) & AutoEquip) != 0u);
+        CHECK_FALSE(Allows(kSelfDefault, IdleRuleSelfFeatures(rule)));
+    }
+    CHECK(IntentNeed(IntentKind::Equip, FightStart::AttacksMe) == Mask(AutoEquip));
+    CHECK_FALSE(Allows(kSelfDefault, IntentNeed(IntentKind::Equip, FightStart::AttacksMe)));
+    CHECK(Allows(kAll, IntentNeed(IntentKind::Equip, FightStart::AttacksMe)));   // ordinary bots equip as before
+    // No mode turns it on; the player does.
+    for (SelfMode m : { SelfMode::Auto, SelfMode::Combat, SelfMode::Raid })
+        CHECK_FALSE(Allows(ModeMask(m, kAll), AutoEquip));
+    CHECK(Allows(Apply(Parse("autoequip on"), kSelfDefault), AutoEquip));
+    // The talent maintainers skip a player's own character.
+    std::string const idle = ReadSourceFile(ModuleDir() / "Bot/States/State_Idle.cpp");
+    for (char const* fn : { "bool MaintainContextTalents(", "bool MaintainStarterTalents(", "bool MaintainStarterTalentsExtend(" })
+    {
+        INFO(fn);
+        size_t const a = idle.find(fn);
+        REQUIRE(a != std::string::npos);
+        CHECK(idle.find("if (s.raw().players_own_character) return false;", a) < idle.find("\n}\n", a));
+    }
+    // The emitter gates every equip intent of the bot logic.
+    std::string const em = ReadSourceFile(ModuleDir() / "Bot/BotIntentEmitter.h");
+    CHECK(em.find("std::is_same_v<W, EquipItemIntent>") != std::string::npos);
 }
