@@ -66,6 +66,9 @@ and the key=value part of the status line stay English (typed by the player, rea
 translated too ("pull is on ..." -> "Pullen ist an ..."). `tests.exe` (whole suite): All tests passed (475196 assertions in 1280 test
 cases), incl. "the self bot answers in the player's language" and "every feature label of help has its translations".
 
+autoequip (2026-11-30, after Discord feedback: the self bot changed the player's gear): new switch, off by default for a self bot;
+talents were already never touched. `tests.exe` (whole suite): All tests passed (341826 assertions in 1250 test cases). In game: open.
+
 ## Manual in-game checks (cannot be automated: they need a live client)
 
 | # | Step | Expected |
