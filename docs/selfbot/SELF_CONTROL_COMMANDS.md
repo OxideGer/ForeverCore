@@ -5,6 +5,9 @@ a reason (`'<name>' is not available yet (comes with the … phase)`); no placeh
 
 Permission: every player (`RBAC_PERM_JOIN_NORMAL_BG`), in game only. Words are case-insensitive; space, comma or tab separate them.
 
+Replies come in the player's client language (all ten; Util/BotLocale<Xx>.cpp). Command words, switch names and the key=value part
+of the status line stay English in every language.
+
 ## Commands
 
 | Command | Effect | Reply |

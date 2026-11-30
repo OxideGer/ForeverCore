@@ -23,6 +23,7 @@
 #include "../../src/modules/PlayerbotV2/Bot/SelfControl.h"
 #include "../../src/modules/PlayerbotV2/Session/SelfBotController.h"
 #include "../../src/modules/PlayerbotV2/Bot/ClassTables.h"
+#include "../../src/modules/PlayerbotV2/Util/BotLocaleText.h"
 
 #include <filesystem>
 #include <fstream>
@@ -871,4 +872,56 @@ TEST_CASE("SelfControl: the status line says what the bot did last", "[SelfContr
     CHECK(StatusLine(st).ends_with(" doing=classic_war:execute"));
     st.doing.clear();
     CHECK(StatusLine(st).find("doing=") == std::string::npos);
+}
+
+// ---- The self bot's replies in every client language (Util/BotLocale<Xx>.cpp) ----
+
+TEST_CASE("SelfControl: the self bot answers in the player's language", "[SelfControl]")
+{
+    using Playerbot::Locale::Lang;
+    using Playerbot::Locale::Translate;
+    for (size_t i = 1; i < Playerbot::Locale::kLangCount; ++i)
+    {
+        Lang const l = Lang(i);
+        INFO(Playerbot::Locale::LangCode(l));
+        std::string const off = "Self-bot: OFF. Bot logic detached. You are back to manual control.";
+        CHECK(Translate(l, off) != off);
+        // The status line: the frame is translated, the key=value part stays as it is (the add-on and the player read the same words).
+        std::string const status = "Self-bot status: attached=1 marked=1 keys=client mode=auto role=auto features=9 move=on combat=on";
+        std::string const st = Translate(l, status);
+        CHECK(st != status);
+        CHECK(st.find("attached=1 marked=1 keys=client mode=auto role=auto features=9 move=on combat=on") != std::string::npos);
+        // A parser error inside the error frame, with the player's word kept.
+        std::string const err = "Self-bot: unknown feature 'flying'.";
+        std::string const e = Translate(l, err);
+        CHECK(e != err);
+        CHECK(e.find("'flying'") != std::string::npos);
+        // A warning. The feature name inside is translated too where the catalog knows the word ("pull" -> "Pullen"), as every
+        // captured text is (BotLocaleText.h); the sentence stays readable.
+        std::string const warn = "Self-bot warning: pull is on but combat is off: it does nothing";
+        CHECK(Translate(l, warn) != warn);
+        // The help line's feature list: every "name (label)" translated, the command word kept.
+        std::string const help = "Features: move (movement), heal (heals), pet (pet), all.";
+        std::string const h = Translate(l, help);
+        CHECK(h != help);
+        CHECK(h.find("move (") != std::string::npos);
+        CHECK(h.find("(movement)") == std::string::npos);
+        // A profile line.
+        CHECK(Translate(l, "Self-bot profile tank: saved.") != "Self-bot profile tank: saved.");
+    }
+    // English stays English.
+    CHECK(Translate(Lang::En, "Self-bot: every feature is on again.") == "Self-bot: every feature is on again.");
+}
+
+TEST_CASE("SelfControl: every feature label of help has its translations", "[SelfControl]")
+{
+    using Playerbot::Locale::Lang;
+    using Playerbot::Locale::Translate;
+    for (size_t i = 1; i < Playerbot::Locale::kLangCount; ++i)
+        for (FeatureName const& f : kFeatures)
+        {
+            std::string const item = std::string(f.name) + " (" + f.label + ")";
+            INFO(Playerbot::Locale::LangCode(Lang(i)) << " " << item);
+            CHECK(Translate(Lang(i), item) != item);
+        }
 }

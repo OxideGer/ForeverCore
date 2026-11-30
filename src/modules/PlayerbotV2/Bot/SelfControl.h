@@ -85,7 +85,7 @@ inline constexpr FeatureName kFeatures[] = {
     { Potion,     "autopotion",   "potions",                FeatureGroup::General },
     { Recovery,   "autorecovery", "eating and drinking",    FeatureGroup::General },
     { Loot,       "loot",         "looting",                FeatureGroup::General },
-    { Npc,        "npc",          "quests, NPCs, town life", FeatureGroup::General },
+    { Npc,        "npc",          "quests / NPCs / town life", FeatureGroup::General },
     { Targeting,  "targeting",    "picking targets",        FeatureGroup::General },
     { Facing,     "facing",       "turning to the target",  FeatureGroup::General },
     { AutoDefense, "autodefense", "defensive cooldowns",    FeatureGroup::General },

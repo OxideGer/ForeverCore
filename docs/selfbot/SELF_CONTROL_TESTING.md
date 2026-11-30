@@ -58,8 +58,13 @@ In-game run 3 (2026-11-30, worldserver built from 8b49ea7d409, by the user): che
 checks have passed. The class check below passed for all nine classes and their roles (user, 2026-11-30).
 
 Merged with feature/localization-0.1.40 on branch feature/selfcontrol-localized (829b5100056, no conflicts): `tests.exe` (whole
-suite): All tests passed (469909 assertions in 1278 test cases). The self bot's replies are not translated yet (English in every
-language); the switch names stay English like every command word.
+suite): All tests passed (469909 assertions in 1278 test cases).
+
+Self-bot replies translated (2026-11-30): 74 entries in each of the nine catalogs (Util/BotLocale<Xx>.cpp, block "self bot"): the
+messages, the frames of the status / raid / warning lines, every parser error and the help feature list. The command and switch words
+and the key=value part of the status line stay English (typed by the player, read by the add-on). A captured word the catalog knows is
+translated too ("pull is on ..." -> "Pullen ist an ..."). `tests.exe` (whole suite): All tests passed (475196 assertions in 1280 test
+cases), incl. "the self bot answers in the player's language" and "every feature label of help has its translations".
 
 ## Manual in-game checks (cannot be automated: they need a live client)
 
