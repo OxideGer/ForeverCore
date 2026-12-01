@@ -1247,6 +1247,23 @@ Instance.IgnoreAttunement = 0
 Instance.IgnoreRaid = 0
 
 #
+#    Instance.MaxPlayers.Dungeon
+#    Instance.MaxPlayers.Raid
+#        Description: How many players (GMs not counted) a party dungeon (and scenario) or a raid lets in.
+#                     The value only raises the map's own size, it never lowers it: a 5-player dungeon set
+#                     to 40 takes 40, a 40-player raid set to 20 still takes 40. Playerbots count as players.
+#                     A group of more than 5 is a raid group; a raid group may enter a party dungeon (it is
+#                     still a party dungeon: its difficulty, loot, achievements and scripts stay those of
+#                     the 5-player map). Quest credit in a raid group needs Quests.IgnoreRaid = 1.
+#                     Takes effect on ".reload config", for players entering from then on.
+#        Default:     0  - (The map's own player count, original behaviour)
+#                     5  - (Party dungeons as before)
+#                     40 - (Up to a full 40-player raid group, the most a group holds)
+
+Instance.MaxPlayers.Dungeon = 0
+Instance.MaxPlayers.Raid = 0
+
+#
 #    Instance.BindOnEntry
 #        Description: Save a raid lockout (instance id, boss states) for every real player the moment
 #                     they enter a raid with a reset schedule, instead of waiting for the first boss
