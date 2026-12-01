@@ -548,6 +548,7 @@ std::vector<Catalog::Entry> const& FrenchEntries()
         { "autodefense (defensive cooldowns)", "autodefense (techniques défensives)" },
         { "interrupt (interrupts)", "interrupt (interruptions)" },
         { "avoidance (leaving hazard zones)", "avoidance (sortir des zones dangereuses)" },
+        { "autoequip (gear changes)", "autoequip (changements d'équipement)" },
         { "combat (combat rotation)", "combat (rotation de combat)" },
         { "pull (pulling)", "pull (pull)" },
         { "engage (joining fights)", "engage (rejoindre les combats)" },

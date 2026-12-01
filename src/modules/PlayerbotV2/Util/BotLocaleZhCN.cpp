@@ -548,6 +548,7 @@ std::vector<Catalog::Entry> const& SimplifiedChineseEntries()
         { "autodefense (defensive cooldowns)", "autodefense (防御技能)" },
         { "interrupt (interrupts)", "interrupt (打断)" },
         { "avoidance (leaving hazard zones)", "avoidance (离开危险区域)" },
+        { "autoequip (gear changes)", "autoequip (更换装备)" },
         { "combat (combat rotation)", "combat (战斗循环)" },
         { "pull (pulling)", "pull (拉怪)" },
         { "engage (joining fights)", "engage (加入战斗)" },

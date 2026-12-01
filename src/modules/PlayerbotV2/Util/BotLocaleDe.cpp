@@ -548,6 +548,7 @@ std::vector<Catalog::Entry> const& GermanEntries()
         { "autodefense (defensive cooldowns)", "autodefense (defensive Abklingzeiten)" },
         { "interrupt (interrupts)", "interrupt (Unterbrechen)" },
         { "avoidance (leaving hazard zones)", "avoidance (Gefahrenzonen verlassen)" },
+        { "autoequip (gear changes)", "autoequip (Ausrüstung wechseln)" },
         { "combat (combat rotation)", "combat (Kampfrotation)" },
         { "pull (pulling)", "pull (Pullen)" },
         { "engage (joining fights)", "engage (in Kämpfe einsteigen)" },

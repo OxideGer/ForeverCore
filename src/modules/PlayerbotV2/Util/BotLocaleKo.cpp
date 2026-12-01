@@ -548,6 +548,7 @@ std::vector<Catalog::Entry> const& KoreanEntries()
         { "autodefense (defensive cooldowns)", "autodefense (방어 기술)" },
         { "interrupt (interrupts)", "interrupt (차단)" },
         { "avoidance (leaving hazard zones)", "avoidance (위험 지역 벗어나기)" },
+        { "autoequip (gear changes)", "autoequip (장비 변경)" },
         { "combat (combat rotation)", "combat (전투 로테이션)" },
         { "pull (pulling)", "pull (풀링)" },
         { "engage (joining fights)", "engage (전투 합류)" },

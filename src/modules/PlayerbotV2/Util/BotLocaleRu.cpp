@@ -605,6 +605,7 @@ std::vector<Catalog::Entry> const& RussianEntries()
         { "autodefense (defensive cooldowns)", "autodefense (защитные способности)" },
         { "interrupt (interrupts)", "interrupt (прерывания)" },
         { "avoidance (leaving hazard zones)", "avoidance (выход из опасных зон)" },
+        { "autoequip (gear changes)", "autoequip (смена снаряжения)" },
         { "combat (combat rotation)", "combat (боевая ротация)" },
         { "pull (pulling)", "pull (пулл)" },
         { "engage (joining fights)", "engage (вступление в бой)" },

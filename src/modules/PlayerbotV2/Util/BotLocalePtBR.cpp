@@ -548,6 +548,7 @@ std::vector<Catalog::Entry> const& BrazilianEntries()
         { "autodefense (defensive cooldowns)", "autodefense (recargas defensivas)" },
         { "interrupt (interrupts)", "interrupt (interrupções)" },
         { "avoidance (leaving hazard zones)", "avoidance (sair de zonas perigosas)" },
+        { "autoequip (gear changes)", "autoequip (troca de equipamento)" },
         { "combat (combat rotation)", "combat (rotação de combate)" },
         { "pull (pulling)", "pull (puxar inimigos)" },
         { "engage (joining fights)", "engage (entrar em lutas)" },

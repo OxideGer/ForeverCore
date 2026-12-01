@@ -548,6 +548,7 @@ std::vector<Catalog::Entry> const& MexicanEntries()
         { "autodefense (defensive cooldowns)", "autodefense (habilidades defensivas)" },
         { "interrupt (interrupts)", "interrupt (interrupciones)" },
         { "avoidance (leaving hazard zones)", "avoidance (salir de zonas peligrosas)" },
+        { "autoequip (gear changes)", "autoequip (cambios de equipo)" },
         { "combat (combat rotation)", "combat (rotación de combate)" },
         { "pull (pulling)", "pull (jalar enemigos)" },
         { "engage (joining fights)", "engage (unirse a peleas)" },
