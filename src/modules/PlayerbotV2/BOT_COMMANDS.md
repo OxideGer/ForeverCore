@@ -69,6 +69,7 @@ The `.bot` commands for your own bots work for every account, no GM needed; each
 | `.bot dismiss <name\|all>` | Removes it from your group and logs it out. Gear is kept. |
 | `.bot delete <name>` | Deletes the character for good (the addon asks first). Only bots made for you: one of your own characters summoned as a bot (`.playerbot summon`) is refused with a pointer to `.bot dismiss`. |
 | `.bot list` | Your companions, online or not (`saved` marks roster ones). |
+| `.bot hire [on\|off]` | Hired bots (`Playerbot.Hire.Mode`). No word: whether you must hire and what one bot costs where you stand. `on` / `off`: your own choice when the realm leaves it to each player. With hired bots on, `.bot add`, Quick party and the Group finder bring a hired companion of yours that is not out; next to a broker they hire a Sellsword. Brokers sell by gossip: Sellsword Captains at inns and capitals, Veteran Recruiters in capitals (level cap), Black Market Brokers in Gadgetzan, Booty Bay and Ratchet (Legends, level cap). Wages: `Playerbot.Hire.UpkeepPct` of the price, on each day the bot is called. `.bot delete` ends a contract (no refund). |
 | `.bot regear <name\|all>` | Re-rolls the equipment of online companions so they do not all wear the same pieces. Better pieces they wear stay; replaced ones go to the bags. |
 | `.bot world` | Status of the world-bot spawner (Playerbot.World.*), console too. |
 | `.bot population [off\|low\|medium\|high\|file]` | How many world bots the realm has, GM only, until the next restart (the launcher's Bots setting, `Bots.Size`, decides at every start; the add-on has no World bots tab since 0.6.13). Applies right away (a step down logs the world bots out first). It wins over `Bots.Size` and `Playerbot.World.Enable` until then; `file` hands back to the config files. No word: what it is now. Console too. |
@@ -107,8 +108,11 @@ out of date AddOns"). The addon only sends ordinary chat, so it needs nothing el
 - **Lazy key** (Key Bindings > AddOns > "WoW Forever Bots"): one key that plays your own character, one spell per press, in
   combat too: `.playerbot lazy` for every class on the role of your spec, "Lazy key: heal" (`.playerbot lazy heal`) and
   "Lazy key: tank" (`.playerbot lazy tank`) for that role whatever the spec. The server picks the spell from what you know, what
-  is ready, your resources and what is on the target; heals go to the most hurt group member in 40 yards. The warlock keeps its
-  own rotation. The add-on's README lists what each role does.
+  is ready, your resources and what is on the target; heals go to the group member in 40 yards who needs one most (pets too).
+  A press can also queue Heroic Strike / Cleave / Maul on a full rage bar and fire self-buff trinkets and the racial beside the
+  spell, but never spends more than one global cooldown. A spell the server refuses is skipped for a few seconds, and spells
+  the server would refuse anyway (stance, weapon, range) are never tried. The warlock keeps its own rotation. The add-on's
+  README lists what each role does.
 
 There is also an older `PlayerbotControl` addon (roster, stats, alts); this guide covers `ForeverBots`.
 
@@ -166,6 +170,7 @@ from the bot.
 | `gear` / `inventory` | yes | yes | `Raveni: 15 pieces worn, avg item level 66, best: Ironfoe, ...; 14 free bag slots; 12g 40s 5c`. `inv` lists bag items; `equipped` lists each worn slot. |
 | `money`, `level`, `xp`, `dur`, `skills`, `recipes`, `rep`, `spec` | yes | no | One-line introspection verbs. |
 | `change talents <link>` (also `set talents`, `talents <link>`) | yes | no | Learns your own build. Make it in the Wowhead Forever talent calculator (https://www.wowhead.com/forever/talent-calc), copy the page link (or just the code part, such as `--05003201`) and whisper it. The bot drops its talents, learns yours and plays the spec of ours closest to it (a deep Protection build tanks). Below 60 it fills the tree with most points first, row by row, and puts each new level's point down your build: `Talents: learning your build 0/31/20: 21 points now, the rest as I level.` A link for another class, a code from another calculator or a build the game would not allow is refused with the reason. Kept across relog for your companions. `talents link` answers with the bot's talents as a calculator link; `talents default` (or a `setspec`) gives it our builds back. |
+| `setspec <spec>` | yes | no | Plays that spec of its class from now on and re-learns its talents for it: `setspec elemental`, `setspec enh`, `setspec resto`, `setspec fire`, `setspec prot`, or `tank`, `heal`, `dps`. Its role follows the spec. Kept across relog for your companions. The ForeverBots add-on has the same as the Spec list in the bot's right-click menu and the spec buttons on the Spec page. |
 | `sell grey` / `sell junk` / `sell your junk` / `s *` | yes | yes | Sells everything a vendor visit sells (greys, trade goods for no profession of the bot's, gear it can't use, outgrown greens when the bags are tight) to the vendor you have selected, else the nearest friendly vendor within 200 yards. In reach: `Raveni: selling 7 thing(s) to Dolanaar Vendor`. Farther away it walks over and sells when it arrives (`at Dolanaar Vendor, selling 7 thing(s)`; after a minute without getting there it says so). Nothing to sell: `nothing to sell, my bags only hold things I keep (0 free slots)`. No vendor: `no vendor near here`. Plain `sell` (selected vendor) and `sell <bag> <slot> [n]` also exist. |
 | `repair` | yes | yes | Same pattern with a repair vendor: `Raveni: repairing at ...`. |
 | `loot` | yes | yes | Need before greed with the usual etiquette (human gets first claim). `Raveni: need before greed, the usual rules`. |

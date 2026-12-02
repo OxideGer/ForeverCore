@@ -212,6 +212,18 @@ for _, c in ipairs(CLASSES) do
 end
 
 local ROLE_LABEL = { tank = L["Tank"], healer = L["Heal"], dps = L["DPS"] }
+-- The specs of each class for the bot menu's Spec list: { spec id the bot's setspec takes, name }.
+local MENU_SPECS = {
+    WARRIOR = { { 71, "Arms" }, { 72, "Fury" }, { 73, "Protection" } },
+    PALADIN = { { 65, "Holy" }, { 66, "Protection" }, { 70, "Retribution" } },
+    HUNTER  = { { 253, "Beast Mastery" }, { 254, "Marksmanship" }, { 255, "Survival" } },
+    ROGUE   = { { 259, "Assassination" }, { 260, "Combat" }, { 261, "Subtlety" } },
+    PRIEST  = { { 256, "Discipline" }, { 257, "Holy" }, { 258, "Shadow" } },
+    SHAMAN  = { { 262, "Elemental" }, { 263, "Enhancement" }, { 264, "Restoration" } },
+    MAGE    = { { 62, "Arcane" }, { 63, "Fire" }, { 64, "Frost" } },
+    WARLOCK = { { 265, "Affliction" }, { 266, "Demonology" }, { 267, "Destruction" } },
+    DRUID   = { { 102, "Balance" }, { 103, "Feral" }, { 104, "Feral (bear)" }, { 105, "Restoration" } },
+}
 
 -- What the add-on was doing when the client blocked a call: set before the steps that touch the client's own frames.
 local currentStep = ""
@@ -1690,7 +1702,10 @@ function UI.BuildBots()
     SelectClass(1)
     local quick = Btn(botsPane, 0, 106, 117, 24, L["Quick party"], {})
     quick:SetScript("OnClick", QuickParty)
-    Tip(quick, L["Quick party"], L["Fills your group with bots at your level: to five in the open world and 5-player dungeons, to the size of a bigger instance (10 in Upper Blackrock Spire) or raid."])
+    Tip(quick, L["Quick party"], L["Fills your group with bots at your level: to five in the open world and 5-player dungeons, to the size of a bigger instance (10 in Upper Blackrock Spire) or raid. With hired bots on (/fb hire), your hired bots come; next to a mercenary broker the missing places are hired for gold."])
+    -- hired bots only hides the class and role buttons (ForeverBots_Hire.lua)
+    Cmd.ns.addButtons = { roles = roleBtns, classes = classBtns, sel = selFS, pane = botsPane }
+    if Cmd.ns.Hire then Cmd.ns.Hire.Attach(botsPane) end
     gearBtn = Btn(botsPane, 121, 106, 117, 24, "", {})
     gearBtn:SetScript("OnClick", function()
         local cur = ForeverBotsDB.gear or "match"
@@ -1703,6 +1718,7 @@ function UI.BuildBots()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(L["Gear: %s"]:format(GEAR_NAME[ForeverBotsDB.gear or "match"] or "?"))
         GameTooltip:AddLine(L["The gear the next bots wear. Click to go to the next choice: Match, Best, BiS, T1, T2, T3."], 1, 1, 1, true)
+        GameTooltip:AddLine(L["BiS and T1 to T3 start at level 60. Below that the bots wear gear for their level, as with Match."], 1, 0.82, 0, true)
         GameTooltip:Show()
     end)
     gearBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1950,7 +1966,10 @@ local function BuildFrame()
     frame:SetSize(LAYOUT.W, LAYOUT.TOP + LAYOUT.PANE_H + LAYOUT.FOOTER)
     frame:SetScale(WindowScale())
     frame:SetPoint("CENTER")
-    frame:SetFrameStrata("DIALOG")
+    -- the same layer as the bags and the game's own windows, and raised on a click: an opened bag can sit over it (row 352, the
+    -- DIALOG layer kept it on top of every bag)
+    frame:SetFrameStrata("MEDIUM")
+    frame:SetToplevel(true)
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
@@ -2759,6 +2778,16 @@ local function AddBotMenu(root, unit, who)
         end
     end
 
+    -- Spec: every spec of the class ("setspec <id>": the spec, its role and its talents). Role "Damage" keeps the damage spec
+    -- the bot plays, so a shaman stayed Enhancement with no menu way to Elemental (row 286).
+    local specs = MENU_SPECS[token]
+    if specs then
+        local specMenu = menu:CreateButton(L["Spec"])
+        for _, s in ipairs(specs) do
+            specMenu:CreateButton(L[s[2]], function() Send("setspec " .. s[1]) end)
+        end
+    end
+
     -- Raid icons: the bot follows the icon you put on a mob (the server's "assign <marker> [kill|cc|tank]").
     -- One list, a title per job: a submenu per job made this menu four levels deep, and where the screen has no room on the
     -- right the client opens each level on the other side, so the fourth level lay over the bot menu and the third over the
@@ -3311,6 +3340,10 @@ SlashCmdList.FOREVERBOTS = function(msg)
         GroupOrder("flee")
     elseif verb == "quick" then
         QuickParty()
+    elseif verb == "hire" then
+        -- Hired bots (the server's Playerbot.Hire.Mode): no word shows whether you must hire and the prices here; on / off is your
+        -- own choice when the realm leaves it to each player.
+        ServerCommand((class == "on" or class == "off") and (".bot hire " .. class) or ".bot hire")
     elseif verb == "dungeon" or verb == "dungeons" then
         UI.DungeonQueue((class and class ~= "") and class or "list")
     elseif verb == "maintank" then
@@ -3319,7 +3352,7 @@ SlashCmdList.FOREVERBOTS = function(msg)
         Toggle()
     else
         Print(L["unknown /fb word \"%s\" (add-on %s)"]:format(tostring(verb), UI.version or "?"))
-        Print("/fb opens the window; /fb add <class> [tank|healer|dps]; /fb raidready; /fb call|dismiss|save|unsave|regear [name|all]; /fb delete <name>; /fb list; /fb fallback; /fb pullback; /fb rally; /fb formation circle|arrow|line|none; /fb spacing tight|close|spread; /fb distance <1-20>; /fb maintank [name]; /fb bot on|off; /fb tank <name> <marker>|clear; /fb assign <name> <marker> [role]|clear|list; /fb minimap on|off|reset; /fb scale <0.7-1.5>; /fb resume; /fb flee; /fb quick; /fb dungeon [name|any|leave|cancel]; /fb debug on|off; /fb perf [reset]; /fb part [name on|off]")
+        Print("/fb opens the window; /fb add <class> [tank|healer|dps]; /fb raidready; /fb call|dismiss|save|unsave|regear [name|all]; /fb delete <name>; /fb list; /fb fallback; /fb pullback; /fb rally; /fb formation circle|arrow|line|none; /fb spacing tight|close|spread; /fb distance <1-20>; /fb maintank [name]; /fb bot on|off; /fb tank <name> <marker>|clear; /fb assign <name> <marker> [role]|clear|list; /fb minimap on|off|reset; /fb scale <0.7-1.5>; /fb resume; /fb flee; /fb quick; /fb hire [on|off]; /fb dungeon [name|any|leave|cancel]; /fb debug on|off; /fb perf [reset]; /fb part [name on|off]")
     end
 end
 UI.slash = SlashCmdList.FOREVERBOTS

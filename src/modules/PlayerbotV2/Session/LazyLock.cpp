@@ -3,11 +3,13 @@
 //
 // A spell the server refuses for want of a resource (no soul shard for the Voidwalker, no mana, a missing reagent) is taken out of the
 // choice for a few seconds and the press picks again, so a missing pet or shard never holds the rotation back. A cast that costs no
-// global cooldown (trinkets, racial, Amplify Curse) is followed by the next pick in the same press.
+// global cooldown (trinkets, racial, Amplify Curse) is followed by the next pick in the same press. The refused-spell list and the helpers
+// are shared with the lazy key (Session/LazyPress.h); the decision (Combat/LazyLock.h) and its block times are the warlock's own.
 
 #include "LazyLock.h"
 
 #include "Combat/LazyLock.h"
+#include "LazyPress.h"
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "GameTime.h"
@@ -24,9 +26,6 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
-
-#include <array>
-#include <unordered_map>
 
 namespace Playerbot {
 
@@ -48,17 +47,10 @@ constexpr uint32 kBlockMs     = 6000;
 constexpr uint32 kBlockPetMs  = 60000;
 constexpr int    kMaxPicks    = 6;
 
-int32 Pct(int64 value, int64 max) { return max > 0 ? int32(value * 100 / max) : 100; }
+using LazyPress::Pct;
+using LazyPress::SpellText;
 
-using BlockTimes = std::array<uint32, Lazy::Count>;
-std::unordered_map<uint64, BlockTimes> s_blocked;   // per warlock: game time (ms) until which a spell is left out
-
-char const* SpellText(uint32 id)
-{
-    SpellInfo const* info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
-    char const* name = info && info->SpellName ? (*info->SpellName)[sWorld->GetDefaultDbcLocale()] : nullptr;
-    return name && *name ? name : "spell";
-}
+LazyPress::BlockStore s_blocked;   // per warlock: Lazy::Cast -> left out of the choice until (Combat/LazyPress.h)
 
 } // namespace
 
@@ -125,7 +117,7 @@ std::string LazyLockPress(Player* p)
     };
 
     uint32 const now = GameTime::GetGameTimeMS();
-    BlockTimes& blocked_until = s_blocked[p->GetGUID().GetCounter()];
+    uint64 const me = p->GetGUID().GetCounter();
 
     trinket(EQUIPMENT_SLOT_TRINKET1, Trinket1);
     trinket(EQUIPMENT_SLOT_TRINKET2, Trinket2);
@@ -171,23 +163,17 @@ std::string LazyLockPress(Player* p)
         in.target_close    = target->GetVictim() == p && p->GetDistance(target) <= kCloseRange;
         in.target_feared   = target->HasAuraType(SPELL_AURA_MOD_FEAR);
         in.fear_safe       = !p->GetMap()->IsDungeon();
-        for (Unit const* attacker : p->getAttackers())
-            if (attacker->IsAlive() && p->GetDistance(attacker) <= kHowlRange)
-                ++in.attackers_close;
+        in.attackers_close = LazyPress::AttackersWithin(p, kHowlRange);
 
         // The pet fights what the warlock fights; the order costs no global cooldown.
-        Pet* pet = p->GetPet();
-        if (pet && pet->IsAlive() && p->IsInCombat() && pet->GetVictim() != target)
-            api.pet_attack(target->GetGUID());
+        LazyPress::PetAssist(api, p, target);
     }
 
     std::string refused;
     for (int attempt = 0; attempt < kMaxPicks; ++attempt)
     {
         in.blocked = 0;
-        for (uint32 s = DemonArmor; s < Count; ++s)
-            if (blocked_until[s] > now)
-                in.blocked |= Bit(Cast(s));
+        s_blocked.ForEachBlocked(me, now, {}, [&](uint32 s) { in.blocked |= Bit(Cast(s)); });
 
         char const* why = "";
         Cast const pick = Pick(in, &why);
@@ -211,21 +197,21 @@ std::string LazyLockPress(Player* p)
             in.ready &= ~Bit(pick);
             continue;
         }
-        switch (r)
+        if (r == Result::Ok)
+            return refused;
+        if (LazyPress::AfterRefusal(r) == LazyPress::After::Stop)
         {
-            case Result::Ok:
-            case Result::NotReady:
-            case Result::Locked:
-            case Result::OutOfRange:
-                return refused;
-            default:
-                // Refused (no shard, no mana, wrong target...): leave it out for a few seconds and pick the next step.
-                blocked_until[pick] = now + (pick == SummonPet ? kBlockPetMs : kBlockMs);
-                in.blocked |= Bit(pick);
-                if (r == Result::NotEnoughResource)
-                    refused = "Lazy lock: out of mana or reagents for " + std::string(SpellText(api.highest_known_rank(ids[pick]))) + ", skipping it.";
-                break;
+            // Out of range or line of sight: the press ends, and says why.
+            if (r == Result::OutOfRange && refused.empty() && LazyPress::MayTell(p))
+                return "Lazy lock: " + std::string(SpellText(is_item(pick) ? ids[pick] : api.highest_known_rank(ids[pick]))) +
+                       " is out of range or line of sight.";
+            return refused;
         }
+        // Refused (no shard, no mana, wrong target...): leave it out for a few seconds and pick the next step.
+        s_blocked.Block(me, pick, now, pick == SummonPet ? kBlockPetMs : kBlockMs);
+        in.blocked |= Bit(pick);
+        if (r == Result::NotEnoughResource)
+            refused = "Lazy lock: out of mana or reagents for " + std::string(SpellText(api.highest_known_rank(ids[pick]))) + ", skipping it.";
     }
     return refused;
 }

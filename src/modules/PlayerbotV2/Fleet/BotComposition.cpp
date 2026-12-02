@@ -4,6 +4,7 @@
 #include "SkyborneIsle.h"
 #include "../Bot/ClassTables.h"   // IsVanillaRealm
 #include "CharacterCache.h"
+#include "Config.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "RaceMask.h"
@@ -455,22 +456,51 @@ BotComposition::Pick BotComposition::Roll(uint8 race_hint, uint8 cls_hint,
         p.race   = race;
         p.cls    = cls;
         p.gender = (gender_hint == 0xFF) ? PickGender() : gender_hint;
-        // Prefer the curated name pool (107K names in
-        // wowc_playerbot.playerbots_names, all pre-validated). Falls back
-        // to the syllable generator if the pool is exhausted or returns
-        // empty for the gender. Pool names are guaranteed to pass
-        // ObjectMgr::CheckPlayerName, fixing the create_fail observed
-        // 2026-05-15 where 3/3 JIT DPS bots died on
+        // Prefer the curated name pools: race-flavoured names from
+        // playerbots_race_names first (BotNamePool::Acquire tries that race's
+        // bucket, then the curated any-race bucket), then the 107K-name
+        // generic pool (playerbots_names, all pre-validated). Falls back to
+        // the syllable generator only when every pool is empty. Pool names
+        // are guaranteed to pass ObjectMgr::CheckPlayerName, fixing the
+        // create_fail observed 2026-05-15 where 3/3 JIT DPS bots died on
         // CHAR_NAME_THREE_CONSECUTIVE.
+        static bool const surnames_enabled =
+            sConfigMgr->GetBoolDefault("Playerbot.Names.Surnames", true, true);
         if (!name_hint.empty())
-            p.name = std::move(name_hint);
+        {
+            // "Name Surname" typed in full is honoured as-is (the surname
+            // half is stored on characters.surname by the factory).
+            if (auto sp = name_hint.find(' '); sp != std::string::npos)
+            {
+                p.name    = name_hint.substr(0, sp);
+                p.surname = name_hint.substr(sp + 1);
+            }
+            else
+                p.name = std::move(name_hint);
+        }
         else
         {
-            p.name = Fleet::BotNamePool::Acquire(p.gender);
+            // A pool name is checked as RollUniqueName checks its own: the pool was filtered for length and letters, not for the
+            // client's reserved names (NamesReserved: lore names such as Zuljin), and the character create refuses those. A refused
+            // name was popped and marked used, so the next one is drawn (TestPlayer rotgrip-1121: `.bot add priest healer` failed
+            // with "CheckPlayerName rejected 'Zuljin' with code=104").
+            for (int draw = 0; draw < 8 && p.name.empty(); ++draw)
+            {
+                std::string name = Fleet::BotNamePool::Acquire(p.gender, race);
+                if (name.empty())
+                    break;
+                ResponseCodes const code = ObjectMgr::CheckPlayerName(name, LOCALE_enUS, true);
+                if (code == CHAR_NAME_SUCCESS && !sCharacterCache->GetCharacterCacheByName(name))
+                    p.name = std::move(name);
+                else
+                    TC_LOG_INFO("playerbot.v2", "[BotComposition] pool name '{}' refused (code {}), drawing another", name, uint32(code));
+            }
             if (p.name.empty())
                 p.name = RollUniqueName();
         }
         if (p.name.empty()) { ++fail_empty_name; continue; }
+        if (surnames_enabled && p.surname.empty())
+            p.surname = Fleet::BotNamePool::AcquireSurname(race, p.gender);
         return p;
     }
 

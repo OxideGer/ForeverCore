@@ -50,6 +50,9 @@
 #include "DB2Stores.h"        // .playerbot questrun: sMapStore
 #include "PlayerbotV2.h"
 #include "LfgBotFill.h"
+#include "Fleet/AutoRaid.h"    // a raid made for one more member may go back to a party
+#include "HireHooks.h"       // hired bots (Hire/ module): asked only through Fleet::Hiring()
+#include "Bot/ClassTables.h"
 #include "StringFormat.h"
 #include "PlayerbotMovement.h"  // BotMovement::SafeTeleport for GM summonall
 #include "RBAC.h"
@@ -70,7 +73,6 @@
 #include "Fleet/BotComposition.h"
 #include "Fleet/BotIdentityRegistry.h"
 #include "Fleet/BotPopulationManager.h"
-#include "Fleet/AutoRaid.h"    // a raid made for one more member may go back to a party
 #include "Fleet/BotSize.h"
 #include "Fleet/InstanceGroupCap.h"
 #include "Fleet/BotSetupPipeline.h"
@@ -268,6 +270,7 @@ uint8 ParseClass(std::string const& token)
 //   2. Every boss creature_template entry resolves via sObjectMgr.
 //   3. Every mandatory_interrupt_spells id resolves via sSpellMgr.
 //   4. Every dangerous_auras id resolves via sSpellMgr.
+//   0. A script whose map is not in this client's Map.db2 is not checked; the scripts are named on one "Not on this client" line.
 //   5. progression_waypoints[i] is the spot of bosses[i]: the owed-boss navigator steers to waypoints[i] for bosses[i], so a list
 //      with an entrance spot first, or a boss with no waypoint in the middle, sends the tank to the wrong boss's room. Each pair is
 //      checked against the boss's spawns on the map (wp_far: more than 40 y from every spawn; no_spawn: a boss with no spawn that
@@ -295,6 +298,9 @@ bool RunDungeonValidation(ChatHandler* handler, uint32 only_map)
     uint32 fail_count    = 0;
     std::vector<std::string> fail_lines;
     std::vector<std::string> warn_lines;
+    // Scripts for maps this client's Map.db2 does not have (the later expansions' dungeons a Classic realm never ships): they
+    // cannot run here, so they are named on one line and not checked. A Classic map that shows up there is a typo in its script.
+    std::vector<std::string> skipped;
 
     // Boss spawns by (map, entry), one pass over the creature store.
     std::map<std::pair<uint32, uint32>, std::vector<Position>> spawns;
@@ -308,6 +314,11 @@ bool RunDungeonValidation(ChatHandler* handler, uint32 only_map)
     mgr.for_each_script([&](Playerbot::DungeonScript const& script)
     {
         if (only_map != 0 && script.map_id() != only_map) return;
+        if (!sMapStore.LookupEntry(script.map_id()))
+        {
+            skipped.push_back(fmt::format("{} ({})", script.name(), script.map_id()));
+            return;
+        }
         ++total_scripts;
 
         // We don't have a real snapshot to pass, but most scripts don't
@@ -326,13 +337,6 @@ bool RunDungeonValidation(ChatHandler* handler, uint32 only_map)
             ++local_warn;
             detail += "no_bosses ";
         }
-        // Map_id sanity â catches typos (LostCityOfTolvir 754â755 bug
-        // class). Map.db2 lookup is cheap.
-        if (!sMapStore.LookupEntry(script.map_id()))
-        {
-            ++local_fail;
-            detail += fmt::format("bad_map_id={} ", script.map_id());
-        }
         for (uint32 e : a.bosses)
         {
             if (!sObjectMgr->GetCreatureTemplate(e))
@@ -343,7 +347,9 @@ bool RunDungeonValidation(ChatHandler* handler, uint32 only_map)
         }
         // 5. waypoints[i] belongs to bosses[i].
         {
-            std::vector<uint32_t> const summoned = script.event_summoned_bosses();
+            std::vector<uint32_t> summoned = script.event_summoned_bosses();
+            for (uint32_t e : script.scripted_spawn_bosses())
+                summoned.push_back(e);
             constexpr float kWpFar = 40.0f;
             for (size_t i = 0; i < a.bosses.size(); ++i)
             {
@@ -363,12 +369,21 @@ bool RunDungeonValidation(ChatHandler* handler, uint32 only_map)
                         if (nearest < 0.0f || d < nearest)
                             nearest = d;
                     }
+                // A boss beyond a portal (portal_hops) has the portal as its waypoint: no navmesh joins his room to the rest.
+                bool portal_wp = false;
+                if (has_wp)
+                    for (auto const& h : a.portal_hops)
+                    {
+                        auto const& w = a.progression_waypoints[i];
+                        if (h.boss_entry == e && (h.x - w.x) * (h.x - w.x) + (h.y - w.y) * (h.y - w.y) + (h.z - w.z) * (h.z - w.z) <= 5.0f * 5.0f)
+                            portal_wp = true;
+                    }
                 if (sp.empty() && !is_summoned)
                 {
                     ++local_warn;
                     detail += fmt::format("no_spawn[{}]={} ", i, e);
                 }
-                else if (has_wp && nearest > kWpFar)
+                else if (has_wp && nearest > kWpFar && !portal_wp)
                 {
                     ++local_warn;
                     detail += fmt::format("wp_far[{}]={}:{:.0f}y ", i, e, nearest);
@@ -434,6 +449,11 @@ bool RunDungeonValidation(ChatHandler* handler, uint32 only_map)
         }
     });
 
+    if (total_scripts == 0 && !skipped.empty())
+    {
+        handler->PSendSysMessage("Map %u is not in this client's Map.db2: its script %s is not checked.", only_map, skipped.front().c_str());
+        return true;
+    }
     if (total_scripts == 0)
     {
         handler->PSendSysMessage(
@@ -445,6 +465,13 @@ bool RunDungeonValidation(ChatHandler* handler, uint32 only_map)
     handler->PSendSysMessage(
         "==== Dungeon validation: %u scripts | PASS=%u WARN=%u FAIL=%u ====",
         total_scripts, pass_count, warn_count, fail_count);
+    if (!skipped.empty())
+    {
+        std::string line = fmt::format("Not on this client ({} scripts, map not in Map.db2, not checked):", skipped.size());
+        for (std::string const& n : skipped)
+            line += " " + n;
+        handler->SendSysMessage(line);
+    }
     for (auto const& l : fail_lines) handler->SendSysMessage(l);
     for (auto const& l : warn_lines) handler->SendSysMessage(l);
     if (fail_count == 0 && warn_count == 0)
@@ -452,7 +479,9 @@ bool RunDungeonValidation(ChatHandler* handler, uint32 only_map)
     if (tsv)
         handler->PSendSysMessage("Boss waypoints and spawns written to %s", tsv_path.c_str());
 
-    return fail_count == 0;
+    // The check ran and printed its result: a FAIL is in the output, not a misuse of the command (returning false printed
+    // the command's usage text under every run that had a FAIL).
+    return true;
 }
 
 // Static-validation pass for `.playerbot smoketest bg`. Walks each
@@ -807,6 +836,7 @@ public:
             { "unsave",        HandleBotUnsave,     rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::No  },
             { "delete",        HandleBotDelete,     rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::No  },
             { "list",          HandleBotList,       rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::No  },
+            { "hire",          HandleBotHire,       rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::No  },
             { "language",      HandleBotLanguage,   rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::No  },
             { "world",         HandleBotWorld,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             // GM only: how many world bots the realm has (Off / Low / Medium / High), set in game until the next restart (the launcher's Bots setting decides at every start).
@@ -939,14 +969,14 @@ public:
         }
     }
 
-    // The caller's own race when it can be this class, else a random race of the caller's faction that can.
+    // A random race of the caller's faction that can be this class, his own among them. It used to be his own race whenever it could
+    // be the class: a Tauren player's hunters were all Tauren, each with the Tauren's Plainstrider (Discord 2026-11-24, Gabriel,
+    // "hunter is pets"). A party of other players is of mixed races.
     static uint8 PickCompanionRace(Player const* owner, uint8 cls)
     {
         // Legal on this realm, not merely present in the retail-derived PlayerInfo: a Gnome/Undead owner has
         // PlayerInfo for a hunter but no Forever hunter, and BotComposition::Roll refuses it.
         using Playerbot::V2::BotComposition;
-        if (BotComposition::IsLegalRaceClass(owner->GetRace(), cls))
-            return owner->GetRace();
         std::vector<uint8> races;
         for (uint8 race : { RACE_HUMAN, RACE_ORC, RACE_DWARF, RACE_NIGHTELF, RACE_UNDEAD_PLAYER, RACE_TAUREN, RACE_GNOME, RACE_TROLL })
             if (Player::TeamForRace(race) == owner->GetTeam() && BotComposition::IsLegalRaceClass(race, cls))
@@ -1020,6 +1050,12 @@ public:
         Playerbot::BotLanguage::LocalizedHandler localized(handler); handler = localized.Get();   // replies in the player's language
         handler->SendSysMessage("WoW Forever Bots by Karrz, based on agatho's PlayerbotV2 (GPL-2.0). .bot add <class> [tank|healer|dps], .bot call, .bot dismiss; all orders: BOT_COMMANDS.md");
         return true;
+    }
+
+    // .bot hire [on|off]: hired bots (Playerbot.Hire.*, the Hire/ module). Without the hire module built in it says there are none.
+    static bool HandleBotHire(ChatHandler* handler, Optional<std::string> word)
+    {
+        return Playerbot::V2::Fleet::Hiring().HandleCommand(handler, std::move(word));
     }
 
     // .bot lfg [tank|healer|dps]: fill the group's missing tank / healer / damage places now with level-matched companions
@@ -1118,6 +1154,7 @@ public:
         Playerbot::Role role = Playerbot::Role::Unknown;
         uint8 race = 0;
         uint8 gender = uint8(urand(GENDER_MALE, GENDER_FEMALE));
+        bool anyClass = false;
         for (Optional<std::string> const* arg : { &arg2, &arg3, &arg4 })
         {
             if (!*arg)
@@ -1126,8 +1163,8 @@ public:
             bool is_role = false;
             Playerbot::Role const r = ParseRoleWord(word, is_role);
             if (is_role) { role = r; continue; }
-            // "anyclass": the add-on's Quick party picks the classes itself, there are no hired bots, so the word is accepted and ignored.
-            if (word == "anyclass")                { continue; }
+            // "anyclass": the add-on's Quick party picks the classes itself, so with hired bots any free one of the role may come.
+            if (word == "anyclass")                { anyClass = true; continue; }
             if (word == "male" || word == "m")     { gender = GENDER_MALE; continue; }
             if (word == "female" || word == "f")   { gender = GENDER_FEMALE; continue; }
             if (uint8 const parsed = ParseRace(word); parsed && IsClassicRace(parsed)) { race = parsed; continue; }
@@ -1136,16 +1173,93 @@ public:
         }
 
         std::string outMsg;
-        bool const ok = AddCompanionFor(me, sess, cls, role, race, gender, class_arg, outMsg);
-        handler->SendSysMessage(outMsg.c_str());
+        bool const ok = AddCompanionFor(me, sess, cls, role, race, gender, class_arg, outMsg,
+                                        Playerbot::V2::Fleet::Hire::Grade::None, /*finder*/ false, anyClass);
+        if (!outMsg.empty())   // a hired companion that was called instead has said so itself
+            handler->SendSysMessage(outMsg.c_str());
         return ok ? true : Refuse(handler);
     }
 
-    // Creates one companion of `cls` (race 0 = pick one) for `me` and logs it in; it joins the owner's group through the
-    // normal companion setup. Shared by `.bot add` and the Group Finder bot fill. `outMsg` is what the owner is told.
-    static bool AddCompanionFor(Player* me, WorldSession* sess, uint8 cls, Playerbot::Role role, uint8 race, uint8 gender,
-                                std::string const& className, std::string& outMsg)
+    // A companion of `me`'s account that is not out (not in the group, not called a moment ago) for `role`, the same class first:
+    // in hired mode it comes instead of a new bot. 0 = none. Another class of the same role comes only with `anyClass` (Quick
+    // party): a player who picked a class gets that class (the owner 2026-11-09: Shaman and Paladin bots picked in the add-on,
+    // Priests, Warriors and Druids came instead).
+    static Playerbot::BotId IdleHiredCompanion(Player* me, WorldSession* sess, uint8 cls, Playerbot::Role role, bool anyClass)
     {
+        Playerbot::V2::Fleet::HireHooks const& hire = Playerbot::V2::Fleet::Hiring();
+        uint32 const now = getMSTime();
+        Group const* group = me->GetGroup();
+        Playerbot::BotId fallback = 0;
+        for (Playerbot::BotId id : CompanionsMatching(sess, "all"))
+        {
+            ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(id);
+            if ((group && group->IsMember(guid)) || hire.RecentlyCalled(id, now) || hire.IsLoaned(id))
+                continue;   // (a Group Finder loan bot only plays inside the group it was made for)
+            if (Player const* online = ObjectAccessor::FindConnectedPlayer(guid); online && online->GetGroup())
+                continue;   // out with someone else of the account
+            // A companion bound to another character of the account stays with that character: called for this one it joined, the
+            // group check (CompanionGroupHygiene) found its owner character missing and sent it away a second later, and it came at
+            // that character's level (the owner 2026-11-07: his main's level 60 companions for his level 33 alt).
+            if (uint64 const ownerChar = Playerbot::Services::Owners().GetOwner(id).player_guid; ownerChar != 0 && ownerChar != me->GetGUID().GetCounter())
+                continue;
+            Playerbot::Role const declared = Playerbot::Services::Owners().DeclaredRole(id);
+            if (role != Playerbot::Role::Unknown && declared != role)
+                continue;
+            CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid);
+            if (!entry)
+                continue;
+            // A companion above the caller's level would come at its own level (bots are levelled up to the owner, never down): a
+            // fitting one is hired instead (the owner 2026-11-07: an account-wide level 60 companion joined his level 33 character).
+            if (entry->Level > me->GetLevel())
+                continue;
+            if (entry->Class == cls)
+                return id;
+            if (anyClass && !fallback && role != Playerbot::Role::Unknown)
+                fallback = id;
+        }
+        return fallback;
+    }
+
+    // Creates one companion of `cls` (race 0 = pick one) for `me` and logs it in; it joins the owner's group through the
+    // normal companion setup. Shared by `.bot add`, the Group Finder bot fill and the hire brokers. `outMsg` is what the owner
+    // is told. In hired mode (Playerbot.Hire.*, Hire/HirePolicy.h, asked through HireHooks.h) nothing is made out of nothing: an idle companion of the account
+    // comes instead, or next to a broker a Sellsword is hired; `hireGrade` hires that grade from the broker beside `me`.
+    // `finder`: the Group Finder / dungeon finder fill (`.bot lfg`, `.bot dungeon`, a posted listing). It still works in hired mode
+    // (Karrz 2026-11-03: "you can still look for group"), but the bot is only lent: free, it stays with the group and is deleted
+    // when it leaves it, and it cannot be called on its own (HireHooks::SetLoaned).
+    static bool AddCompanionFor(Player* me, WorldSession* sess, uint8 cls, Playerbot::Role role, uint8 race, uint8 gender,
+                                std::string const& className, std::string& outMsg,
+                                Playerbot::V2::Fleet::Hire::Grade hireGrade = Playerbot::V2::Fleet::Hire::Grade::None,
+                                bool finder = false, bool anyClass = false)
+    {
+        namespace Hire = Playerbot::V2::Fleet::Hire;
+        Playerbot::V2::Fleet::HireHooks& hire = Playerbot::V2::Fleet::Hiring();
+        bool const loan = finder && hireGrade == Hire::Grade::None && hire.MustHire(me);
+        if (!loan && hireGrade == Hire::Grade::None && hire.MustHire(me))
+        {
+            if (Playerbot::BotId const idle = IdleHiredCompanion(me, sess, cls, role, anyClass))
+            {
+                hire.NoteCalled(idle, getMSTime());
+                ChatHandler handler(sess);
+                outMsg.clear();
+                return CallCompanions(&handler, CompanionName(idle), false);
+            }
+            if (!hire.BrokerNear(me, Hire::Grade::Sellsword))
+            {
+                char const* const roleWord = role == Playerbot::Role::Tank ? "tank" : role == Playerbot::Role::Healer ? "healer" : "fighter";
+                // A picked class is named: "no hired shaman healer free", not "no hired healer free" while a Priest healer sits idle.
+                std::string const what = anyClass ? std::string(roleWord)
+                    : className + (role == Playerbot::Role::Unknown ? "" : role == Playerbot::Role::Dps ? " dps" : " " + std::string(roleWord));
+                outMsg = Trinity::StringFormat("Hired bots only on this realm: you have no hired {} free. Hire one from a Sellsword Captain at an inn or in a capital city (the Group Finder and the dungeon finder still bring bots).", what);
+                return false;
+            }
+            hireGrade = Hire::Grade::Sellsword;
+        }
+        uint64 price = 0;
+        // A broker near, the price at this level, the account's limits and the money (the hire module's rules).
+        if (hireGrade != Hire::Grade::None && !hire.CheckHire(me, hireGrade, price, outMsg))
+            return false;
+
         if (race && !Playerbot::V2::BotComposition::IsLegalRaceClass(race, cls))
         { outMsg = "That race can't be a " + className + "."; return false; }
         if (race && Player::TeamForRace(race) != me->GetTeam())
@@ -1163,12 +1277,22 @@ public:
             return false;
         }
 
-        auto const created = Playerbot::V2::BotCharacterFactory::Create(sess, pick.name, race, cls, gender);
+        auto const created = Playerbot::V2::BotCharacterFactory::Create(sess, pick.name, race, cls, gender, pick.surname);
         if (!created.ok)
         { outMsg = "Couldn't create the bot: " + created.reason; return false; }
 
         Playerbot::BotId const id = created.guid.GetCounter();
         Playerbot::Services::Owners().SetOwner(id, sess->GetAccountId(), me->GetGUID().GetCounter());
+        if (hireGrade != Hire::Grade::None)
+        {
+            // Paid and graded before the setup, so its first gear is its grade's.
+            hire.OnHired(me, id, hireGrade, price, pick.name, className);
+        }
+        else if (loan)
+        {
+            hire.SetLoaned(id, getMSTime());
+            TC_LOG_INFO("playerbot.v2", "[hire] {} gets {} ({}) from the group finder, lent while it stays in the group", me->GetName(), pick.name, className);
+        }
         Playerbot::Services::Population().QueueCompanionSetup(id, me->GetGUID().GetCounter(), uint8(role));
         auto const login = Playerbot::Services::SessionMgr().LoginBot(created.guid);
         if (!login.ok)
@@ -1176,7 +1300,7 @@ public:
             outMsg = Trinity::StringFormat("Created {} but the login was refused ({}). Try `.bot call {}`.", pick.name, login.reason, pick.name);
             return false;
         }
-        outMsg = pick.name + " is on the way.";
+        outMsg = hireGrade == Hire::Grade::None ? pick.name + " is on the way." : hire.SignOnText(pick.name, hireGrade, price);
         return true;
     }
 
@@ -1306,9 +1430,17 @@ public:
         Group const* myGroup = me->GetGroup();
         uint32 members = myGroup ? myGroup->GetMembersCount() : 1;
         uint32 out = cap ? Playerbot::V2::Fleet::CompanionsOut(me) : 0;
+        Playerbot::V2::Fleet::HireHooks& hire = Playerbot::V2::Fleet::Hiring();
+        bool const mustHire = hire.MustHire(me);
         for (Playerbot::BotId id : ids)
         {
             ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(id);
+            // Hired bots only: a Group Finder bot was lent for that group and cannot be called back on its own.
+            if (mustHire && hire.IsLoaned(id) && !(myGroup && myGroup->IsMember(guid)))
+            {
+                handler->PSendSysMessage("%s came with the group finder and only plays in that group (hired bots only on this realm).", CompanionName(id).c_str());
+                continue;
+            }
             if (cap && !ObjectAccessor::FindConnectedPlayer(guid))
             {
                 if (!inInstance && out >= cap) { ++refused; continue; }
@@ -1318,6 +1450,12 @@ public:
             {
                 if (members >= cap) { ++refused; continue; }
                 ++members;
+            }
+            // A hired bot wants the day's wages before it comes (Playerbot.Hire.UpkeepPct; once a day, only on a day it is called).
+            if (std::string why; !hire.TakeUpkeep(me, id, CompanionName(id), why))
+            {
+                handler->SendSysMessage(why.c_str());
+                continue;
             }
             Playerbot::Services::Population().QueueCompanionSetup(id, me->GetGUID().GetCounter(), uint8(Playerbot::Role::Unknown));
             if (!ObjectAccessor::FindConnectedPlayer(guid) && !Playerbot::Services::SessionMgr().LoginBot(guid).ok)
@@ -1505,6 +1643,12 @@ public:
         if (ids.empty())
         { handler->PSendSysMessage("No companion of yours called '%s'. `.bot list` shows them.", who.c_str()); return false; }
         uint32 regeared = 0;
+        // BiS and the tier sets only exist at the level cap (Gear::Owned::EffectiveMode): below it a companion gears like "match", so
+        // the regear line says so instead of leaving the old weapon unexplained (AveenZero, playerbots #12 11-24: "gear t3" and
+        // Regear all, the priest kept its level 39 weapon).
+        using Playerbot::V2::Gear::Owned::GearMode;
+        GearMode const owner_mode = GearMode(Playerbot::Services::Owners().OwnerGearMode(sess->GetAccountId()));
+        bool const cap_mode = Playerbot::V2::Gear::Owned::IsCapMode(owner_mode);
         for (Playerbot::BotId id : ids)
         {
             std::string const name = CompanionName(id);
@@ -1521,7 +1665,11 @@ public:
                 case Reroll::Done:
                     Playerbot::Services::Owners().MarkGearVaried(id);
                     ++regeared;
-                    handler->PSendSysMessage("%s: %u slot(s) regeared.", name.c_str(), changed);
+                    if (cap_mode && bot->GetLevel() < Playerbot::MaxPlayerLevel())
+                        handler->PSendSysMessage("%s: %u slot(s) regeared. Gear %s starts at level %u; below that it wears gear for its level (match).",
+                            name.c_str(), changed, Playerbot::V2::Gear::Owned::ModeName(owner_mode), uint32(Playerbot::MaxPlayerLevel()));
+                    else
+                        handler->PSendSysMessage("%s: %u slot(s) regeared.", name.c_str(), changed);
                     break;
                 case Reroll::NotNow:
                     handler->PSendSysMessage("%s is in combat or dead, try again later.", name.c_str());
@@ -1732,6 +1880,7 @@ public:
                 group->RemoveMember(guid);
             Playerbot::Services::SessionMgr().LogoutBot(guid);
             Playerbot::Services::Population().QueueCompanionDelete(id);
+            Playerbot::V2::Fleet::Hiring().Forget(id);   // a hired bot's contract ends with it, nothing is paid back
             handler->PSendSysMessage("%s is leaving and will be deleted.", CompanionName(id).c_str());
         }
         return true;
@@ -2589,6 +2738,7 @@ public:
         std::string name = nameArg ? *nameArg : std::string{};
 
         const bool needsRoll = (race == 0) || (cls == 0) || (gender == 0xFF) || name.empty();
+        std::string surname;
         if (needsRoll)
         {
             auto picked = Playerbot::V2::BotComposition::Roll(race, cls, gender, name);
@@ -2597,10 +2747,15 @@ public:
                 handler->SendSysMessage("BotComposition::Roll failed â possibly invalid race/class hint. See log.");
                 return false;
             }
-            race = picked.race; cls = picked.cls; gender = picked.gender; name = picked.name;
+            race = picked.race; cls = picked.cls; gender = picked.gender; name = picked.name; surname = picked.surname;
         }
+        // "Name Surname" typed in full: the surname half goes to
+        // characters.surname, like character creation does.
+        if (surname.empty())
+            if (auto sp = name.find(' '); sp != std::string::npos)
+            { surname = name.substr(sp + 1); name = name.substr(0, sp); }
 
-        auto r = Playerbot::V2::BotCharacterFactory::Create(sess, name, race, cls, gender);
+        auto r = Playerbot::V2::BotCharacterFactory::Create(sess, name, race, cls, gender, surname);
         if (!r.ok)
         {
             handler->PSendSysMessage("create failed: %s", r.reason.c_str());
@@ -2754,7 +2909,7 @@ public:
             if (picked.race == 0) break;
 
             auto r = Playerbot::V2::BotCharacterFactory::Create(
-                sess, picked.name, picked.race, picked.cls, picked.gender);
+                sess, picked.name, picked.race, picked.cls, picked.gender, picked.surname);
             if (!r.ok)
             {
                 handler->PSendSysMessage("[%u/%u] create failed: %s", i+1, count, r.reason.c_str());
@@ -8374,8 +8529,18 @@ public:
     // logger "playerbot.v2.smoketest". The command returns immediately;
     // re-run with the "result" sub-command to print the final report once
     // the worker logs PASS/FAIL.
-    static bool HandleSmoketest(ChatHandler* handler, Optional<std::string> arg)
+    // The whole rest of the line: "dungeon all", "dungeon 36" and "bglive 10" are two words, and a one-word argument made the
+    // command parser refuse every one of them with the usage line (af59 bossspawns: ".playerbot smoketest dungeon all" printed
+    // only the usage).
+    static bool HandleSmoketest(ChatHandler* handler, Tail tail)
     {
+        Optional<std::string> arg;
+        {
+            std::string_view t = tail;
+            while (!t.empty() && t.front() == ' ') t.remove_prefix(1);
+            while (!t.empty() && t.back() == ' ') t.remove_suffix(1);
+            if (!t.empty()) arg = std::string(t);
+        }
         if (!Playerbot::Services::Initialized())
         { handler->SendSysMessage("PlayerbotV2 not initialized."); return false; }
 
@@ -9553,7 +9718,25 @@ public:
 bool Playerbot::V2::AddCompanionForOwner(Player* owner, uint8 cls, Playerbot::Role role, std::string& msg)
 {
     return playerbot_v2_commandscript::AddCompanionFor(owner, owner->GetSession(), cls, role, 0,
-                                                      uint8(urand(GENDER_MALE, GENDER_FEMALE)), "bot", msg);
+                                                      uint8(urand(GENDER_MALE, GENDER_FEMALE)), "bot", msg,
+                                                      Playerbot::V2::Fleet::Hire::Grade::None, /*finder*/ true);
+}
+
+bool Playerbot::V2::HireCompanionForOwner(Player* owner, uint8 cls, Playerbot::Role role, Playerbot::V2::Fleet::Hire::Grade grade,
+                                           std::string const& className, std::string& msg)
+{
+    // The same room checks as `.bot add`: a full raid, the open-world companion cap, a full instance.
+    if (Group const* group = owner->GetGroup(); group && group->isRaidGroup() && group->IsFull())
+    { msg = "Your raid is full."; return false; }
+    if (std::string full; Playerbot::V2::Fleet::CompanionSpawnFull(owner, 0, full))
+    { msg = "No room: " + full + "."; return false; }
+    return playerbot_v2_commandscript::AddCompanionFor(owner, owner->GetSession(), cls, role, 0,
+                                                      uint8(urand(GENDER_MALE, GENDER_FEMALE)), className, msg, grade);
+}
+
+bool Playerbot::V2::CanHaveCompanionClass(Player const* owner, uint8 cls)
+{
+    return owner && playerbot_v2_commandscript::PickCompanionRace(owner, cls) != 0;
 }
 
 void AddSC_playerbot_v2_commandscript()
