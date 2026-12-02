@@ -36,6 +36,8 @@ if(NOT BUILD_PLAYERBOT_V2)
     ClassicBotMigrations.cpp
     ClassicGuildAskText.cpp
     ClassicBotLocale.cpp
+    ClassicBotLocaleLangs.cpp
+    ClassicBotLocaleNames.cpp
     ClassicCompanionLeash.cpp
     ClassicHirePolicy.cpp
     ClassicMeleeReach.cpp

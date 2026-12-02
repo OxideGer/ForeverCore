@@ -58,6 +58,8 @@
 #include "RBAC.h"
 #include "SpellHistory.h"
 #include "World.h"
+#include "Bot/SelfControl.h"
+#include "Session/SelfBotController.h"
 #include "Bot/Battleground/BgTeamCoordinator.h"
 #include "Bot/Dungeon/PveGroupCoordinator.h"
 #include "LFGMgr.h"
@@ -1031,7 +1033,7 @@ public:
             if (!Lang::ParsePref(*word, pref))
             {
                 Lang::LocalizedHandler localized(handler);
-                localized.Get()->SendSysMessage("Usage: .bot language auto|en|ru");
+                localized.Get()->SendSysMessage("Usage: .bot language auto|en|ru|de|fr|es|mx|pt|ko|cn|tw");
                 handler->SetSentErrorMessage(true);
                 return false;
             }
@@ -1039,8 +1041,8 @@ public:
         }
         // Taken after the change, so the answer is already in the language just chosen.
         Lang::LocalizedHandler localized(handler); handler = localized.Get();
-        bool const russian = Lang::LangOf(me) == Playerbot::Locale::Lang::Ru;
-        handler->PSendSysMessage("Bot replies: %s (%s). .bot language auto|en|ru changes it.", russian ? "Russian" : "English",
+        // The language by its own name ("Deutsch", "Français"): the same in every reader's language, so it needs no catalog entry.
+        handler->PSendSysMessage("Bot replies: %s (%s). .bot language auto|en|ru|de|fr|es|mx|pt|ko|cn|tw changes it.", Playerbot::Locale::LangNativeName(Lang::LangOf(me)),
             Lang::GetPref(sess->GetAccountId()) == Lang::Pref::Auto ? "your client's language" : "your choice");
         return true;
     }
@@ -6178,17 +6180,26 @@ public:
         return true;
     }
 
-    // .playerbot langprobe <english line>
-    // The line as a Russian reader gets it from a bot (Util/BotLocaleText), or "unchanged" when no catalog entry matches: checks the
-    // catalog of the running build without a Russian client.
+    // .playerbot langprobe [<locale>] <english line>
+    // The line as a reader of that language gets it from a bot (Util/BotLocaleText; default ruRU), or "unchanged" when no catalog
+    // entry matches: checks the catalogs of the running build without a client of that language. The locale is taken only in its
+    // full form ("deDE", "zhTW"), so an English line that starts with "de" or "es" is not mistaken for one.
     static bool HandleLangProbe(ChatHandler* handler, Tail text)
     {
-        std::string const english(text);
-        std::string const russian = Playerbot::Locale::Translate(Playerbot::Locale::Lang::Ru, english);
-        if (russian == english)
-            handler->PSendSysMessage("langprobe: unchanged (%u Russian entries): %s", uint32(Playerbot::Locale::Russian().Size()), english.c_str());
+        namespace Loc = Playerbot::Locale;
+        std::string english(text);
+        Loc::Lang lang = Loc::Lang::Ru;
+        if (size_t const sp = english.find(' '); sp == 4)
+            if (Loc::Lang parsed; Loc::ParseLang(std::string_view(english).substr(0, 4), parsed) && parsed != Loc::Lang::En)
+            {
+                lang = parsed;
+                english.erase(0, 5);
+            }
+        std::string const out = Loc::Translate(lang, english);
+        if (out == english)
+            handler->PSendSysMessage("langprobe: unchanged (%u %s entries): %s", uint32(Loc::CatalogOf(lang).Size()), Loc::LangCode(lang), english.c_str());
         else
-            handler->PSendSysMessage("langprobe: ru: %s", russian.c_str());
+            handler->PSendSysMessage("langprobe: %s: %s", Loc::LangCode(lang), out.c_str());
         return true;
     }
 
@@ -8939,7 +8950,7 @@ public:
         return true;
     }
 
-    static bool HandleSelf(ChatHandler* handler, std::string const& arg)
+    static bool HandleSelf(ChatHandler* handler, Tail arg)   // Tail: the whole rest of the line ("move off"); a std::string takes one word only
     {
         Playerbot::BotLanguage::LocalizedHandler localized(handler); handler = localized.Get();   // replies in the player's language
         if (!Playerbot::Services::Initialized())
@@ -8952,86 +8963,163 @@ public:
             return false;
         }
         Player* me = sess->GetPlayer();
-        const Playerbot::BotId id = me->GetGUID().GetCounter();
-        const bool is_bot      = Playerbot::Services::Lifecycle().is_bot(id);
-        const bool is_attached = Playerbot::Services::Registry().has(id);
+        namespace SC = Playerbot::SelfControl;
+        // The words are parsed by SelfControl::Parse (pure, tested); on, off and the feature changes go through the controller the
+        // add-on's SELF message uses too (Session/SelfBotController.h). Every reply that shows the state ends with the status line
+        // (key=value), so a script or a later add-on can read it.
+        SC::Command const cmd = SC::Parse(arg);
+        auto const status_line = [handler, me](SC::FeatureGroup const* only)
+        {
+            SC::SelfStatus const st = SC::Query(me);
+            handler->PSendSysMessage("Self-bot status: %s", SC::StatusLine(st, only).c_str());
+            for (std::string const& w : SC::Warnings(st.features))
+                handler->PSendSysMessage("Self-bot warning: %s", w.c_str());
+        };
+        auto const help = [handler]()
+        {
+            handler->SendSysMessage("Usage: .playerbot self on [<feature> ...] | off | status [general|combat|tank|healer|dps] | help | reset");
+            handler->SendSysMessage("       .playerbot self set <feature> on|off [...] | <feature> on|off | only <feature> [...]");
+            handler->SendSysMessage("       .playerbot self role auto|tank|healer|dps | mode auto|combat|raid|custom | preset solo|dungeon|raid");
+            handler->SendSysMessage("       .playerbot self status raid | profile list | profile save|load|delete <name>");
+            std::string names;
+            for (SC::FeatureName const& f : SC::kFeatures)
+            {
+                if (!names.empty()) names += ", ";
+                names += std::string(f.name) + " (" + f.label + ")";
+            }
+            handler->PSendSysMessage("Features: %s, all.", names.c_str());
+        };
 
-        std::string mode = arg;
-        for (char& c : mode) if (c >= 'A' && c <= 'Z') c = char(c + 32);
-        if (mode.empty() || mode == "status")
+        switch (cmd.verb)
         {
-            handler->PSendSysMessage(
-                "Self-bot: marked=%s attached=%s (use `on`/`off` to toggle).",
-                is_bot ? "yes" : "no",
-                is_attached ? "yes" : "no");
-            return true;
-        }
-        if (mode == "on")
-        {
-            if (is_attached)
+            case SC::Verb::Status:
+                if (cmd.raid_status)
+                {
+                    SC::SelfStatus const st = SC::Query(me);
+                    handler->PSendSysMessage("Self-bot raid: %s mode=%s role=%s", SC::GroupStatusLine(me).c_str(),
+                                             SC::ModeName(st.mode), SC::RoleName(st.role));
+                    return true;
+                }
+                status_line(cmd.has_group ? &cmd.group : nullptr);
+                return true;
+            case SC::Verb::Profile:
             {
-                handler->SendSysMessage("Self-bot is already attached.");
+                if (cmd.profile == SC::ProfileAction::List)
+                {
+                    std::vector<std::string> const names = SC::ListProfiles(me);
+                    std::string joined;
+                    for (std::string const& n : names) { if (!joined.empty()) joined += ' '; joined += n; }
+                    handler->PSendSysMessage("Self-bot profiles: %s", joined.empty() ? "none" : joined.c_str());
+                    return true;
+                }
+                SC::ProfileResult r = SC::ProfileResult::NotReady;
+                char const* done = "";
+                switch (cmd.profile)
+                {
+                    case SC::ProfileAction::Save:   r = SC::SaveProfile(me, cmd.name);   done = "saved";   break;
+                    case SC::ProfileAction::Load:   r = SC::LoadProfile(me, cmd.name);   done = "loaded";  break;
+                    case SC::ProfileAction::Delete: r = SC::DeleteProfile(me, cmd.name); done = "deleted"; break;
+                    default: break;
+                }
+                switch (r)
+                {
+                    case SC::ProfileResult::Ok:
+                        handler->PSendSysMessage("Self-bot profile %s: %s.", cmd.name.c_str(), done);
+                        if (cmd.profile == SC::ProfileAction::Load)
+                            status_line(nullptr);
+                        return true;
+                    case SC::ProfileResult::NotFound:
+                        handler->PSendSysMessage("Self-bot: no profile '%s'.", cmd.name.c_str());
+                        return false;
+                    case SC::ProfileResult::Invalid:
+                        handler->PSendSysMessage("Self-bot: profile '%s' is invalid for this character; nothing changed.", cmd.name.c_str());
+                        return false;
+                    default:
+                        handler->SendSysMessage("Self-bot: could not reach the profiles.");
+                        return false;
+                }
+            }
+            case SC::Verb::Role:
+                switch (SC::SetRole(me, cmd.role))
+                {
+                    case SC::RoleResult::Set:
+                        handler->PSendSysMessage("Self-bot role: %s.", SC::RoleName(cmd.role));
+                        break;
+                    case SC::RoleResult::NotForClass:
+                        handler->PSendSysMessage("Self-bot: your class cannot play the role %s.", SC::RoleName(cmd.role));
+                        return false;
+                    case SC::RoleResult::NotReady:
+                        handler->SendSysMessage("Self-bot: could not set the role.");
+                        return false;
+                }
+                status_line(nullptr);
+                return true;
+            case SC::Verb::Help:
+                help();
+                return true;
+            case SC::Verb::Mode:
+                SC::SetFeatures(me, SC::Apply(cmd, SC::Query(me).features));
+                SC::SetMode(me, SC::ModeAfter(cmd, SC::Query(me).mode));
+                handler->PSendSysMessage("Self-bot mode: %s.", SC::ModeName(cmd.mode));
+                status_line(nullptr);
+                return true;
+            case SC::Verb::Reset:
+                SC::SetFeatures(me, SC::kSelfDefault);
+                SC::SetMode(me, SC::ModeAfter(cmd, SC::Query(me).mode));
+                handler->SendSysMessage("Self-bot: every feature is on again.");
+                status_line(nullptr);
+                return true;
+            case SC::Verb::Set:
+            case SC::Verb::Only:
+                SC::SetFeatures(me, SC::Apply(cmd, SC::Query(me).features));
+                SC::SetMode(me, SC::ModeAfter(cmd, SC::Query(me).mode));
+                status_line(nullptr);
+                return true;
+            case SC::Verb::On:
+            {
+                // With features named, only those (as `only`); without, the last choice (all at first).
+                if (cmd.on)
+                {
+                    SC::SetFeatures(me, SC::Apply(cmd, SC::Query(me).features));
+                    SC::SetMode(me, SC::ModeAfter(cmd, SC::Query(me).mode));
+                }
+                switch (SC::Activate(me, SC::KeyPolicy::KeepKeys))
+                {
+                    case SC::OnResult::AlreadyAttached:
+                        handler->SendSysMessage("Self-bot is already attached.");
+                        break;
+                    case SC::OnResult::Attached:
+                        handler->SendSysMessage(
+                            "Self-bot: ON. Bot logic now drives your character. Your client input still works: pressing movement "
+                            "keys interrupts the bot logic's moves. Use `.playerbot self off` to detach; it also ends when you log out.");
+                        break;
+                    case SC::OnResult::NotReady:
+                        handler->SendSysMessage("Self-bot: could not attach.");
+                        return false;
+                }
+                status_line(nullptr);
                 return true;
             }
-            // Mark + adopt to self (account-bound) for this session only. A transient mark, as the add-on's self toggle does: the
-            // saved mark brought the bot logic back at every login and the player had to turn it off by hand (Session/HumanLogin.h).
-            if (!is_bot)
-                Playerbot::Services::Lifecycle().mark_as_bot_transient(id);
-            Playerbot::Services::Owners().SetOwner(
-                id, sess->GetAccountId(), /*player_guid=*/ 0u);
-            if (!Playerbot::Services::Registry().has(id))
-            {
-                Playerbot::BotPersonality personality =
-                    Playerbot::Services::Config().random_personality()
-                        ? Playerbot::RandomPersonality(Playerbot::SeedForBot(id))
-                        : Playerbot::DefaultPersonality();
-                Playerbot::Services::Registry().register_bot(
-                    id, personality,
-                    Playerbot::BotRng{Playerbot::SeedForBot(id)});
-                Playerbot::Services::Scheduler().register_bot(
-                    id, Playerbot::ActivityTier::Idle);
-            }
-            handler->SendSysMessage(
-                "Self-bot: ON. Bot logic now drives your character. Your client "
-                "input still works â pressing movement keys interrupts the "
-                "Bot logic's move intents. Use `.playerbot self off` to detach; it also ends when you log out.");
-            return true;
-        }
-        if (mode == "off")
-        {
-            if (!is_bot && !is_attached)
-            {
-                handler->SendSysMessage("Self-bot is not attached.");
+            case SC::Verb::Off:
+                switch (SC::Deactivate(me))
+                {
+                    case SC::OffResult::NotAttached:
+                        handler->SendSysMessage("Self-bot is not attached.");
+                        break;
+                    case SC::OffResult::Detached:
+                        handler->SendSysMessage("Self-bot: OFF. Bot logic detached. You are back to manual control.");
+                        break;
+                    case SC::OffResult::NotReady:
+                        handler->SendSysMessage("Self-bot: could not detach.");
+                        return false;
+                }
+                status_line(nullptr);
                 return true;
-            }
-            if (Playerbot::Services::Registry().has(id))
-            {
-                Playerbot::Services::Scheduler().unregister_bot(id);
-                Playerbot::Services::Snapshots().remove(id);
-                Playerbot::Services::Registry().unregister_bot(id);
-            }
-            // As the add-on's self toggle (AddonControl HandleSelfToggle): the player's own character loses the mark for good, a bot
-            // pool character someone plays by hand keeps its database row.
-            if (is_bot)
-            {
-                Playerbot::V2::HumanLoginAction const action = Playerbot::V2::HumanClientAction(true, false,
-                    Playerbot::Services::Accounts().is_pool_account(sess->GetAccountId()));
-                if (action == Playerbot::V2::HumanLoginAction::Release)
-                    Playerbot::Services::Lifecycle().unmark_as_bot(id);
-                else if (action == Playerbot::V2::HumanLoginAction::SkipThisLogin)
-                    Playerbot::Services::Lifecycle().unmark_as_bot_transient(id);
-            }
-            Playerbot::Services::Owners().ClearOwner(id);
-            // The bot logic's last move (a path to a quest giver, a follow, a chase) is a server spline the client cannot steer out of:
-            // it kept the character for up to a minute after `off` (Discord 11-20, Oxide). Stop it and hand control back.
-            me->GetMotionMaster()->Clear();
-            me->StopMoving();
-            me->SetClientControl(me, true);
-            handler->SendSysMessage(
-                "Self-bot: OFF. Bot logic detached. You are back to manual control.");
-            return true;
+            case SC::Verb::Invalid:
+                break;
         }
-        handler->PSendSysMessage("Usage: .playerbot self on | off | status");
+        handler->PSendSysMessage("Self-bot: %s.", cmd.error.c_str());
+        help();
         return false;
     }
 

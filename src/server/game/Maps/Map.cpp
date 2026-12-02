@@ -3148,8 +3148,8 @@ TransferAbortParams InstanceMap::CannotEnter(Player* player)
     if (player->IsGameMaster())
         return Map::CannotEnter(player);
 
-    // cannot enter if the instance is full (player cap), GMs don't count
-    uint32 maxPlayers = GetMaxPlayers();
+    // cannot enter if the instance is full (player cap, raised by Instance.MaxPlayers.*), GMs don't count
+    uint32 maxPlayers = GetPlayerCapacity();
     if (GetPlayersCountExceptGMs() >= maxPlayers)
     {
         TC_LOG_WARN("maps", "MAP: Instance '{}' of map '{}' cannot have more than '{}' players. Player '{}' rejected", GetInstanceId(), GetMapName(), maxPlayers, player->GetName());
@@ -3762,6 +3762,13 @@ uint32 InstanceMap::GetMaxPlayers() const
         return mapDiff->MaxPlayers;
 
     return GetEntry()->MaxPlayers;
+}
+
+uint32 InstanceMap::GetPlayerCapacity() const
+{
+    uint32 const own = GetMaxPlayers();
+    uint32 const configured = sWorld->getIntConfig(IsRaid() ? CONFIG_INSTANCE_MAX_PLAYERS_RAID : CONFIG_INSTANCE_MAX_PLAYERS_DUNGEON);
+    return std::max(own, configured);
 }
 
 TeamId InstanceMap::GetTeamIdInInstance() const

@@ -165,6 +165,8 @@ void DiagSkipUnfightable(BotSnapshotView const& s, ObjectGuid victim,
 // never blocks the rotation. Returns true if an item was emitted.
 bool MaybeUseSurvivalItem(BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
 {
+    if (!emit.self_allows(SelfControl::Potion))
+        return false;   // a self bot's player drinks his potions himself (SelfControl.h)
     uint32 const item = Classic::PickCombatHealthItem(s, g);
     if (!item)
         return false;
@@ -178,6 +180,8 @@ bool MaybeUseSurvivalItem(BotSnapshotView const& s, GroupSnapshotView const& g, 
 // boss is engaged), when the bot carries one and the protection is not up.
 bool MaybeUseResistPotion(BotSnapshotView const& s, BotIntentEmitter& emit)
 {
+    if (!emit.self_allows(SelfControl::Potion))
+        return false;
     uint32 const item = Classic::PickResistPotion(s);
     if (!item)
         return false;
@@ -579,6 +583,8 @@ bool MaybeUseOffensiveRacial(BotSnapshotView const& s, Role role, BotIntentEmitt
 // the healing item above.
 bool MaybeUseManaPotion(BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
 {
+    if (!emit.self_allows(SelfControl::Potion))
+        return false;   // a self bot's player uses his mana potions and gems himself (SelfControl.h)
     uint32 const item = Classic::PickCombatManaItem(s, &g);
     if (!item)
     {
@@ -2943,7 +2949,7 @@ void DispatchInCombat(BotAI& ai,
     // (LoS reposition, loose-mob escape, healer follow / gap-close, the melee
     // gap-close) or roots it in a cast. Instances only; also run from
     // DungeonCombatPositioning further down (a no-op the second time).
-    if (snapshot.is_in_instance() && !snapshot.in_battleground() &&
+    if ((snapshot.is_in_instance() || snapshot.raw().self_bot) && !snapshot.in_battleground() &&
         RaidHazardStepOut(snapshot, ai, group, emit))
         return;
 

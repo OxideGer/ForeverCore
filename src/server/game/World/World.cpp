@@ -807,6 +807,10 @@ void World::LoadConfigSettings(bool reload)
         { .Name = "ResetSchedule.WeekDay"sv, .DefaultValue = 2, .Index = CONFIG_RESET_SCHEDULE_WEEK_DAY, .Min = 0, .Max = 6 },
         { .Name = "ResetSchedule.Hour"sv, .DefaultValue = 8, .Index = CONFIG_RESET_SCHEDULE_HOUR, .Min = 0, .Max = 23 },
         { .Name = "Instance.UnloadDelay"sv, .DefaultValue = 30 * MINUTE * IN_MILLISECONDS, .Index = CONFIG_INSTANCE_UNLOAD_DELAY },
+        // 0 = the map's own player count (MapDifficulty); a larger value raises how many players an instance takes, never lowers it.
+        // 40 is the most a group (raid) holds. See InstanceMap::GetPlayerCapacity.
+        { .Name = "Instance.MaxPlayers.Dungeon"sv, .DefaultValue = 0, .Index = CONFIG_INSTANCE_MAX_PLAYERS_DUNGEON, .Min = 0, .Max = 40 },
+        { .Name = "Instance.MaxPlayers.Raid"sv, .DefaultValue = 0, .Index = CONFIG_INSTANCE_MAX_PLAYERS_RAID, .Min = 0, .Max = 40 },
         { .Name = "Quests.DailyResetTime"sv, .DefaultValue = 3, .Index = CONFIG_DAILY_QUEST_RESET_TIME_HOUR, .Min = 0, .Max = 23 },
         { .Name = "Quests.WeeklyResetWDay"sv, .DefaultValue = 3, .Index = CONFIG_WEEKLY_QUEST_RESET_TIME_WDAY, .Min = 0, .Max = 6 },
         { .Name = "MaxPrimaryTradeSkill"sv, .DefaultValue = 2, .Index = CONFIG_MAX_PRIMARY_TRADE_SKILL },

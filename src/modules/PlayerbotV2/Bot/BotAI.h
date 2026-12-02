@@ -25,6 +25,7 @@
 #include "BotArchetype.h"
 #include "BotRng.h"
 #include "Api/BotSwim.h"   // Swim::BreathGoesUp (needs_air)
+#include "SelfControl.h"
 #include "ObjectGuid.h"
 #include <algorithm>
 #include <array>
@@ -679,9 +680,18 @@ public:
     bool use_stay() const { return use_stay_.load(std::memory_order_relaxed); }
     void clear_use_stay() { use_stay_.store(false, std::memory_order_relaxed); }
 
+    // Self bot features (SelfControl.h): which parts of the play the bot logic may take over. All for every bot but a self bot whose
+    // player turned some off (`.playerbot self set ...`). Written by the command handler (world thread), read by the bot worker.
+    SelfControl::Mask self_features() const { return self_features_.load(std::memory_order_relaxed); }
+    void set_self_features(SelfControl::Mask mask) { self_features_.store(SelfControl::Sanitize(mask), std::memory_order_relaxed); }
+    bool self_allows(SelfControl::Mask feature) const { return SelfControl::Allows(self_features(), feature); }
+
     // Owner said stay/hold: the bot keeps its spot and must not be pulled back into a follow.
+    // A self bot whose movement is off holds its spot the same way, for good: the player walks.
     bool holding_position(uint32 now_ms) const
     {
+        if (!self_allows(SelfControl::Move))
+            return true;
         std::lock_guard<std::mutex> lk(orders_.mtx);
         return orders_.command != OwnerCommand::None && now_ms < orders_.until_ms &&
                (orders_.command == OwnerCommand::Stay || orders_.command == OwnerCommand::Hold);
@@ -941,7 +951,19 @@ public:
     // Written by the chat handlers (world thread), read by the bot worker.
     enum class OwnerStance : uint8_t { Auto = 0, Passive = 1, Aggressive = 2, NoFight = 3 };
     static constexpr float kAggressiveRadiusYd = 10.0f;   // Aggressive: hostiles this close to the owner are attacked
-    OwnerStance owner_stance() const { return OwnerStance(orders_.stance.load(std::memory_order_relaxed)); }
+    // The stance the bot plays: the owner's, made stricter by a self bot's features (SelfControl.h). Combat off is the full Passive
+    // (no attack, no harmful spell; heals and buffs go on), Pull off is at least Defensive (starts nothing, defends itself and the
+    // group). Every rule that reads the stance gets it so, and the snapshot's no_fight (BotSnapshotBuilder) with it.
+    OwnerStance owner_stance() const
+    {
+        OwnerStance const set = OwnerStance(orders_.stance.load(std::memory_order_relaxed));
+        SelfControl::Mask const self = self_features();
+        if (!(self & SelfControl::Combat))
+            return OwnerStance::NoFight;
+        if (!(self & SelfControl::Pull) && (set == OwnerStance::Auto || set == OwnerStance::Aggressive))
+            return OwnerStance::Passive;
+        return set;
+    }
     bool set_owner_stance(OwnerStance st) { return orders_.stance.exchange(uint8_t(st), std::memory_order_relaxed) != uint8_t(st); }
     // Starts no fight on its own: Defensive (Passive) or the full Passive (NoFight).
     bool owner_passive() const { OwnerStance const st = owner_stance(); return st == OwnerStance::Passive || st == OwnerStance::NoFight; }
@@ -3827,6 +3849,7 @@ private:
         std::atomic<int64_t>  release_until{0};    // steady-clock ms: the dungeon autopilot is allowed until then
     };
     OwnerOrders    orders_;
+    std::atomic<SelfControl::Mask> self_features_{SelfControl::kAll};   // self_features(): SelfControl::Feature bits
     uint32         owner_attack_ms_       = 0;
     uint32         owner_pull_ms_         = 0;
     std::string    last_owner_name_;

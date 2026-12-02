@@ -66,13 +66,14 @@ TEST_CASE("HumanLogin: an ordinary character is left alone", "[humanlogin]")
 
 TEST_CASE("HumanLogin: self-bot is never saved, so it cannot come back at login", "[humanlogin]")
 {
-    // `.playerbot self on` must use the transient mark, and the login and logout hooks must run the check.
-    std::string const self_cmd = ReadSourceFile("src/modules/PlayerbotV2/Commands/cs_playerbot_v2.cpp");
-    std::size_t const on = self_cmd.find("if (mode == \"on\")", self_cmd.find("static bool HandleSelf("));
-    std::size_t const off = self_cmd.find("if (mode == \"off\")", on);
+    // `.playerbot self on` (and the add-on's Self on) must use the transient mark, and the login and logout hooks must run the check.
+    // Both ways in attach through the self bot controller (tests/game/ClassicSelfControl.cpp checks they do), so its Activate is read.
+    std::string const self_ctl = ReadSourceFile("src/modules/PlayerbotV2/Session/SelfBotController.cpp");
+    std::size_t const on = self_ctl.find("OnResult Activate(");
+    std::size_t const off = self_ctl.find("OffResult Deactivate(", on);
     REQUIRE(on != std::string::npos);
     REQUIRE(off != std::string::npos);
-    std::string const on_branch = self_cmd.substr(on, off - on);
+    std::string const on_branch = self_ctl.substr(on, off - on);
     CHECK(on_branch.find("mark_as_bot_transient(id)") != std::string::npos);
     CHECK(on_branch.find("mark_as_bot(id)") == std::string::npos);
 
@@ -87,14 +88,17 @@ TEST_CASE("HumanLogin: self-bot is never saved, so it cannot come back at login"
 
 TEST_CASE("HumanLogin: the add-on's Self off clears the saved mark like `.playerbot self off`", "[humanlogin]")
 {
+    // The add-on's Self off and `.playerbot self off` both detach through the self bot controller's Deactivate.
     std::string const addon = ReadSourceFile("src/modules/PlayerbotV2/Session/AddonControl.cpp");
     std::size_t const toggle = addon.find("void HandleSelfToggle(");
     REQUIRE(toggle != std::string::npos);
-    std::size_t const off = addon.find("else if (mode == \"off\")", toggle);
-    std::size_t const end = addon.find("SendFields(sess, client_seq, \"SELF_RESP\"", off);
+    CHECK(addon.find("SelfControl::Deactivate(me)", toggle) != std::string::npos);
+    std::string const self_ctl = ReadSourceFile("src/modules/PlayerbotV2/Session/SelfBotController.cpp");
+    std::size_t const off = self_ctl.find("OffResult Deactivate(");
+    std::size_t const end = self_ctl.find("void SetFeatures(", off);
     REQUIRE(off != std::string::npos);
     REQUIRE(end != std::string::npos);
-    std::string const off_branch = addon.substr(off, end - off);
+    std::string const off_branch = self_ctl.substr(off, end - off);
     CHECK(off_branch.find("HumanClientAction(") != std::string::npos);
     CHECK(off_branch.find("Lifecycle().unmark_as_bot(id)") != std::string::npos);
 }

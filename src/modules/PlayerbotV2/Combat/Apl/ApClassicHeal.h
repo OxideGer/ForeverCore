@@ -54,6 +54,8 @@
 
 #pragma once
 
+#include "Bot/SelfControl.h"
+
 #include "../ApRotation.h"
 #include "Bot/SpellFamily.h"
 #include "Bot/BotIntentEmitter.h"
@@ -140,9 +142,18 @@ inline float Dist2(float ax, float ay, float az, float bx, float by, float bz)
     return dx * dx + dy * dy + dz * dz;
 }
 
+// The mana the heal planning works with: a self bot's player with mana management off heals as with full mana (no smaller ranks, no
+// skipped top-ups, no raid low-mana hold).
+inline int32 PlanManaPct(BotSnapshotView const& s);
+
 inline int32 ManaPct(BotSnapshotView const& s)
 {
     return s.max_power(0) > 0 ? s.power_pct(0) : 100;
+}
+
+inline int32 PlanManaPct(BotSnapshotView const& s)
+{
+    return s.self_allows(SelfControl::ManaManagement) ? ManaPct(s) : 100;
 }
 
 // The mana-efficiency rules apply (see the header comment): any group inside a raid or 5-man instance map
@@ -876,7 +887,7 @@ inline bool NeedsFastHeal(Patient const& p)
 // kRaidLowManaCeilPct alone (direct heals and HoTs alike).
 inline bool RaidLowManaHold(BotSnapshotView const& s, Patient const& p)
 {
-    if (!RaidHealing(s) || ManaPct(s) >= kRaidLowManaPct || p.actual_pct <= kRaidLowManaCeilPct || !Classic::BossFight(s))
+    if (!RaidHealing(s) || PlanManaPct(s) >= kRaidLowManaPct || p.actual_pct <= kRaidLowManaCeilPct || !Classic::BossFight(s))
         return false;
     if (RaidLogDue(HealLogKey(s, HealLogKind::LowMana), s.published_at_ms(), 10000u))
         TC_LOG_INFO("playerbot.v2", "[raid_heal] {} low mana ({}%) in a boss fight: holds heals on members above {}% and HoTs on non-tanks",
@@ -888,7 +899,7 @@ inline bool RaidLowManaHold(BotSnapshotView const& s, Patient const& p)
 // kRaidLowManaPct mana only on a tank at or under kRaidLowManaCeilPct.
 inline bool HotAllowed(BotSnapshotView const& s, GroupSnapshotView const& g, ObjectGuid target)
 {
-    if (!RaidHealing(s) || ManaPct(s) >= kRaidLowManaPct)
+    if (!RaidHealing(s) || PlanManaPct(s) >= kRaidLowManaPct)
         return true;
     Patient const p = PatientFor(s, g, target);
     if (!p.valid)
@@ -1066,7 +1077,7 @@ inline HealPlan PlanHeal(BotSnapshotView const& s, GroupSnapshotView const& g, u
     if (!p.valid || p.max_hp <= 0)
         return plan;
 
-    int32 const mana = ManaPct(s);
+    int32 const mana = PlanManaPct(s);
     bool const raid = RaidHealing(s);
     // Owner "save mana": top-up heals are skipped at any mana level, a little earlier than the low-mana rule.
     bool const save_mana = s.tactic_save_mana() && !s.tactic_burn();
@@ -1847,7 +1858,7 @@ inline uint32 RaidPriestHeal(BotSnapshotView const& s, Patient const& p, uint32 
         return big;
     uint32 const top = s.resolve_rank(HEAL);
     float const heal = top ? ExpectedHeal(sSpellMgr->GetSpellInfo(top, DIFFICULTY_NONE), s) : 0.0f;
-    int32 const mana = ManaPct(s);
+    int32 const mana = PlanManaPct(s);
     float const cover = mana >= 70 ? 1.0f : mana >= kSaveManaPct ? 0.75f : 0.5f;
     float const deficit = float(p.max_hp - p.hp + p.incoming);
     // A small deficit goes to Lesser Heal when its top rank covers most of it: below the rank-2 Heal (level 22) Heal's lowest

@@ -1,4 +1,5 @@
 ﻿#include "BotSnapshotView.h"
+#include "SelfControl.h"
 #include "SpellMgr.h"
 #include "Log.h"
 #include "SpellInfo.h"
@@ -794,8 +795,8 @@ NearbyUnit const* BotSnapshotView::hostile_unit(ObjectGuid guid) const
 BotSnapshotView::ThreatHold BotSnapshotView::threat_hold(ObjectGuid target, float opening_lead,
                                                          float max_ratio) const
 {
-    // No tank in the group (or we ARE the tank): nobody to hold for.
-    if (s_->combat.group_tank.IsEmpty() || s_->combat.group_tank == s_->guid)
+    // No tank in the group (or we ARE the tank): nobody to hold for. A self bot's player with threat awareness off: never held.
+    if (s_->combat.group_tank.IsEmpty() || s_->combat.group_tank == s_->guid || !self_allows(SelfControl::Threat))
         return ThreatHold::None;
     NearbyUnit const* u = hostile_unit(target);
     if (!u || u->is_player || u->hp <= 0 || !u->has_threat_list)
@@ -826,6 +827,8 @@ BotSnapshotView::ThreatHold BotSnapshotView::threat_hold(ObjectGuid target, floa
 
 NearbyUnit const* BotSnapshotView::loose_attacker(float range) const
 {
+    if (!self_allows(SelfControl::Aggro))
+        return nullptr;   // a self bot tank whose player picks up the loose mobs himself
     const float r2 = range * range;
     NearbyUnit const* best = nullptr;
     float best_d2 = r2;
@@ -846,6 +849,8 @@ NearbyUnit const* BotSnapshotView::loose_attacker(float range) const
 
 size_t BotSnapshotView::loose_attackers_within(float range) const
 {
+    if (!self_allows(SelfControl::Aggro))
+        return 0;
     const float r2 = range * range;
     size_t n = 0;
     for (auto const& e : s_->combat.nearby_enemies)

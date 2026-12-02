@@ -4453,7 +4453,10 @@ bool RaidHazardStepOut(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView co
 {
     auto const& zones = s.raw().combat.ground_hazards;
     if (zones.empty()) return false;
-    if (!s.is_alive() || !s.is_in_instance() || s.in_battleground() || s.is_rooted()) return false;
+    // A self bot's player who steps out of zones himself (SelfControl::Avoidance off): nothing. A self bot also steps out in the open
+    // world (its snapshot carries the zones there too); other bots keep this to instances.
+    if (!s.self_allows(SelfControl::Avoidance)) return false;
+    if (!s.is_alive() || (!s.is_in_instance() && !s.raw().self_bot) || s.in_battleground() || s.is_rooted()) return false;
     float bx, by, bz; s.position(bx, by, bz);
     GroundHazard const* in = InGroundHazard(s, bx, by, bz, kHazardMargin);
     if (!in) return false;
@@ -4629,6 +4632,7 @@ NearbyUnit const* InMobAreaAttack(BotSnapshotView const& s, float x, float y, fl
 
 bool AreaAttackStepOut(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, BotIntentEmitter& emit)
 {
+    if (!s.self_allows(SelfControl::Avoidance)) return false;   // a self bot's player steps out himself
     if (!s.is_alive() || s.is_rooted() || s.on_transport() || !InstanceRangedOrHealer(s, ai)) return false;
     float bx, by, bz; s.position(bx, by, bz);
     NearbyUnit const* mob = InMobAreaAttack(s, bx, by, bz, kAreaAttackMargin);

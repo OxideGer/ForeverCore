@@ -56,6 +56,20 @@ TEST_CASE("GuildAsk: Russian requests", "[GuildAsk]")
     CHECK(Ask("гинв"));
 }
 
+TEST_CASE("GuildAsk: German requests", "[GuildAsk]")
+{
+    CHECK(Ask("lad mich in die gilde ein"));
+    CHECK(Ask("kannst du mich in die Gilde einladen?"));
+    CHECK(Ask("darf ich in eure gilde?"));
+    CHECK(Ask("nehmt ihr noch leute in die gilde auf?"));
+    CHECK(Ask("suche eine gilde"));
+    CHECK(Ask("gilde inv bitte"));
+    CHECK_FALSE(Ask("bist du in einer gilde?"));
+    CHECK_FALSE(Ask("willst du in meine gilde?"));
+    CHECK_FALSE(Ask("ich will keine gilde"));
+    CHECK_FALSE(Ask("nee danke, keine gilde"));
+}
+
 TEST_CASE("GuildAsk: lines that are not a request to join", "[GuildAsk]")
 {
     CHECK_FALSE(Ask("are you in a guild?"));
@@ -89,6 +103,30 @@ TEST_CASE("GuildAsk: short yes after an offer", "[GuildAsk]")
     CHECK_FALSE(Yes("не надо"));
     CHECK_FALSE(Yes("where are you from"));
     CHECK_FALSE(Yes("yes but i want to tell you a long story first ok"));
+}
+
+TEST_CASE("GuildAsk: French, Spanish, Portuguese, Korean and Chinese requests", "[GuildAsk]")
+{
+    CHECK(Ask("tu peux m inviter dans ta guilde stp"));
+    CHECK(Ask("je veux rejoindre la guilde"));
+    CHECK(Ask("me invitas a la hermandad por favor"));
+    CHECK(Ask("puedo unirme a tu hermandad"));
+    CHECK(Ask("me convida pra guilda"));
+    CHECK(Ask("posso entrar na guilda"));
+    CHECK(Ask("길드 초대해 주세요"));
+    CHECK(Ask("길드 가입 가능해요"));
+    CHECK(Ask("能邀请我进公会吗"));
+    CHECK(Ask("可以加入你們公會嗎"));
+    CHECK_FALSE(Ask("ma guilde recrute"));
+    CHECK_FALSE(Ask("no gracias, ya tengo hermandad"));
+    CHECK_FALSE(Ask("不用邀请我进公会"));
+    CHECK(Yes("oui"));
+    CHECK(Yes("claro"));
+    CHECK(Yes("sim"));
+    CHECK(Yes("네"));
+    CHECK(Yes("好啊"));
+    CHECK_FALSE(Yes("non merci"));
+    CHECK_FALSE(Yes("不要"));
 }
 
 TEST_CASE("GuildAsk: Normalize folds case and punctuation", "[GuildAsk]")

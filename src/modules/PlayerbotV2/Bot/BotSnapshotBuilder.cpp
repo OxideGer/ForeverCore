@@ -2919,6 +2919,8 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
         snap->tactic_save_mana = bot_ai->tactic_save_mana();
         snap->owner_picks = bot_ai->owner_picks();
         snap->aoe_denied = bot_ai->aoe_denied();
+        snap->self_features = bot_ai->self_features();
+        snap->self_bot = p->GetSession() && !p->GetSession()->IsBot();
         snap->heal_only = bot_ai->heal_only();
     }
     snap->social_events.has_duel_request = p->duel && p->duel->State == DUEL_STATE_CHALLENGED &&
@@ -8354,7 +8356,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
             // unfriendly-unit scratch, filled by the merged enemy+friend
             // scan), and hostile damaging trap GameObjects already in
             // nearby_objects.
-            if (haz_instance)
+            if (haz_instance || (snap->self_bot && haz_combat))
             {
                 constexpr float kGroundHazRange = 30.0f;
                 auto& gh = snap->combat.ground_hazards;

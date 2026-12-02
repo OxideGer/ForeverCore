@@ -2965,9 +2965,12 @@ bool BotCommandParser::ControlsForGroupOrder(Player const* sender, Player const*
     return GroupControl::ResolveController(g->GetLeaderGUID(), members) == sender->GetGUID();
 }
 
-bool BotCommandParser::DispatchSingle(Player* sender, Player* bot, std::string const& msg, char const* via)
+bool BotCommandParser::DispatchSingle(Player* sender, Player* bot, std::string const& raw_msg, char const* via)
 {
     if (!sender || !bot) return false;
+    // An everyday line in any client language ("folgt mir", "esperen aquí", "跟我来") is the order it stands for, as in party chat.
+    std::optional<std::string> const everyday = ::Playerbot::V2::EverydayOrder(raw_msg);
+    std::string const& msg = everyday ? *everyday : raw_msg;
     bool const direct = t_direct_whisper;
     t_whisper_replies = 0;
     // [owner_order]: one line per order a bot receives (source, raw text, the order state it

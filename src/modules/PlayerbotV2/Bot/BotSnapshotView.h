@@ -438,6 +438,8 @@ public:
     // is the opening-wait timeout.
     enum class ThreatHold : uint8 { None, TankOpening, OverThreat, ShieldUp };
     ThreatHold threat_hold(ObjectGuid target, float opening_lead, float max_ratio) const;
+    // A self bot's player has these SelfControl features on (SelfControl.h); every other bot has all.
+    bool self_allows(uint32 features) const { return (s_->self_features & features) == features; }
     // Tank helper (LooseAttackersTrigger): nearest live enemy within `range`
     // whose victim is a NON-TANK group member - the mobs a tank must taunt
     // or pick up. loose_attackers_within counts them (the owner: Challenging

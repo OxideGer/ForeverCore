@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include "Api/ForeignClassSpell.h"
 #include "PlayerbotAPI.h"
+#include "Bot/SelfControl.h"   // SelfKeepsFacing
 #include "BotLanguage.h"
 #include "Bot/QuestLoot.h"
 #include "Bot/Quest/CompanionQuest.h"
@@ -908,8 +909,21 @@ static bool ClearStaleMoveFlags(Player* p)
     return true;
 }
 
+// A self bot's player who keeps the turning for himself (SelfControl::Facing off): the bot logic turns him neither to a target nor
+// before a cast; a spell that needs the target in front then fails as it would for him. Only a real client can be a self bot, so a
+// headless bot never takes the lookup.
+static bool SelfKeepsFacing(Player const* p)
+{
+    if (!p || !p->GetSession() || p->GetSession()->IsBot())
+        return false;
+    return !Playerbot::SelfControl::Allows(Playerbot::SelfControl::Prefs::Instance().Get(p->GetGUID().GetCounter()),
+                                           Playerbot::SelfControl::Facing);
+}
+
 static bool FaceUnitForCast(Player* p, Unit* tu)
 {
+    if (tu && tu != p && SelfKeepsFacing(p))
+        return p->HasInArc(float(M_PI), tu);
     if (!tu || tu == p)
         return true;
     ClearStaleMoveFlags(p);

@@ -25,6 +25,7 @@
 #include "Session/AddonControl.h"
 #include "Session/BotSessionMgr.h"
 #include "Session/HumanLogin.h"
+#include "Session/SelfBotController.h"
 #include "Fleet/BotAccountMgr.h"
 #include "Fleet/BotCharacterFactory.h"
 #include "Fleet/BotNamePool.h"
@@ -3825,6 +3826,7 @@ void Module::OnPlayerLogout(Player* p)
     {
         Services::Owners().NoteOwnerCharacterOffline(sess->GetAccountId(), id);
         g_addon_hints.Logout(id);
+        SelfControl::OnLogout(p);   // the self bot's session state (key policy, a pinned role's spec override)
         // Self-bot ends with the session: left marked, the character would be logged in as a bot with its group at the next login.
         bool const marked = Services::Lifecycle().is_bot(id);
         if (HumanClientAction(marked, false, marked && Services::Accounts().is_pool_account(sess->GetAccountId())) == HumanLoginAction::Release)
