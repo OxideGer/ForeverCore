@@ -77,7 +77,7 @@
 KillRewarder::KillRewarder(Trinity::IteratorPair<Player**> killers, Unit* victim, bool isBattleGround) :
     // 1. Initialize internal variables to default values.
     _killers(killers), _victim(victim),
-    _groupRate(1.0f), _maxNotGrayMember(nullptr), _count(0), _sumLevel(0), _xp(0),
+    _groupRate(1.0f), _maxNotGrayMember(nullptr), _count(0), _sumLevel(0), _botCount(0), _botSumLevel(0), _isRaid(false), _xp(0),
     _isFullXP(false), _maxLevel(0), _isBattleGround(isBattleGround), _isPvP(false)
 {
     // mark the credit as pvp if victim is player
@@ -94,6 +94,9 @@ inline void KillRewarder::_InitGroupData(Player const* killer)
     // party on the tap list kept the first one's count, level sum and highest level)
     _count = 0;
     _sumLevel = 0;
+    _botCount = 0;
+    _botSumLevel = 0;
+    _isRaid = false;
     _maxLevel = 0;
     _maxNotGrayMember = nullptr;
     _isFullXP = false;
@@ -112,6 +115,12 @@ inline void KillRewarder::_InitGroupData(Player const* killer)
                 ++_count;
                 // 2.2. _sumLevel - sum of levels of alive group members within reward distance;
                 _sumLevel += lvl;
+                // the bots among them, so Bots.XP.DisableGroupPenalty can leave them out of the XP share
+                if (member->GetSession() && member->GetSession()->IsBot())
+                {
+                    ++_botCount;
+                    _botSumLevel += lvl;
+                }
                 // 2.3. _maxLevel - maximum level of alive group member within reward distance;
                 if (_maxLevel < lvl)
                     _maxLevel = lvl;
@@ -218,8 +227,21 @@ void KillRewarder::_RewardPlayer(Player* player, bool isDungeon)
             _groupRate * float(player->GetLevel()) / _sumLevel : // Group rate depends on summary level.
             1.0f;                                                // Personal rate is 100%.
         if (_xp)
-            // 4.2. Give XP.
-            _RewardXP(player, rate);
+        {
+            // 4.2. Give XP. With Bots.XP.DisableGroupPenalty the XP share leaves the bots in range out of the group size and
+            //      level sum (reputation below keeps the whole party's share).
+            float xpRate = rate;
+            if (_botCount && player->GetGroup() && sWorld->getBoolConfig(CONFIG_BOTS_XP_DISABLE_GROUP_PENALTY))
+            {
+                bool const isBot = player->GetSession() && player->GetSession()->IsBot();
+                Trinity::XP::GroupShareBase const base = Trinity::XP::GroupShareWithoutBots(_count, _sumLevel, _botCount, _botSumLevel,
+                    isBot, player->GetLevel());
+                // battlegrounds keep their flat group rate (it is not taken from the group size there)
+                float const groupRate = _isBattleGround ? _groupRate : Trinity::XP::xp_in_group_rate(base.Count, _isRaid);
+                xpRate = groupRate * float(player->GetLevel()) / base.SumLevel;
+            }
+            _RewardXP(player, xpRate);
+        }
         if (!_isBattleGround)
         {
             // If killer is in dungeon then all members receive full reputation at kill.
@@ -246,8 +268,8 @@ void KillRewarder::_RewardGroup(Group const* group, Player const* killer)
             if (!_isBattleGround)
             {
                 // 3.1.2. Alter group rate if group is in raid (not for battlegrounds).
-                bool const isRaid = !_isPvP && sMapStore.LookupEntry(killer->GetMapId())->IsRaid() && group->isRaidGroup();
-                _groupRate = Trinity::XP::xp_in_group_rate(_count, isRaid);
+                _isRaid = !_isPvP && sMapStore.LookupEntry(killer->GetMapId())->IsRaid() && group->isRaidGroup();
+                _groupRate = Trinity::XP::xp_in_group_rate(_count, _isRaid);
             }
 
             // 3.1.3. Reward each group member (even dead or corpse) within reward distance.

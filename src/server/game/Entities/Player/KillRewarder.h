@@ -49,6 +49,9 @@ private:
     Player* _maxNotGrayMember;
     uint32 _count;
     uint32 _sumLevel;
+    uint32 _botCount;       // bots among _count (Bots.XP.DisableGroupPenalty)
+    uint32 _botSumLevel;    // their part of _sumLevel
+    bool _isRaid;           // group rate was taken as a raid's
     uint32 _xp;
     bool _isFullXP;
     uint8 _maxLevel;

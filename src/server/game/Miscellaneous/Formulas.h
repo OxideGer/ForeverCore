@@ -266,6 +266,30 @@ namespace Trinity
             sScriptMgr->OnGroupRateCalculation(rate, count, isRaid);
             return rate;
         }
+
+        // Bots.XP.DisableGroupPenalty: the party a member's kill XP share is counted against (member count for the group rate and
+        // level sum the share is divided by) when bots are left out of it: the real players in reward range plus the member itself.
+        // A real player then gets what the party without its bots would give, a bot what it would get as the only bot among them.
+        struct GroupShareBase
+        {
+            uint32 Count;
+            uint32 SumLevel;
+        };
+
+        inline constexpr GroupShareBase GroupShareWithoutBots(uint32 count, uint32 sumLevel, uint32 botCount, uint32 botSumLevel,
+            bool memberIsBot, uint8 memberLevel)
+        {
+            GroupShareBase base{ count - botCount, sumLevel - botSumLevel };
+            if (memberIsBot)
+            {
+                ++base.Count;
+                base.SumLevel += memberLevel;
+            }
+            // a member outside the count (a dead one, not the killer) with no real player in range: counted as alone
+            if (!base.Count || !base.SumLevel)
+                base = { 1, memberLevel };
+            return base;
+        }
     } // namespace Trinity::XP
 
     namespace Currency
