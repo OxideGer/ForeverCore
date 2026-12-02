@@ -108,8 +108,11 @@ out of date AddOns"). The addon only sends ordinary chat, so it needs nothing el
 - **Lazy key** (Key Bindings > AddOns > "WoW Forever Bots"): one key that plays your own character, one spell per press, in
   combat too: `.playerbot lazy` for every class on the role of your spec, "Lazy key: heal" (`.playerbot lazy heal`) and
   "Lazy key: tank" (`.playerbot lazy tank`) for that role whatever the spec. The server picks the spell from what you know, what
-  is ready, your resources and what is on the target; heals go to the most hurt group member in 40 yards. The warlock keeps its
-  own rotation. The add-on's README lists what each role does.
+  is ready, your resources and what is on the target; heals go to the group member in 40 yards who needs one most (pets too).
+  A press can also queue Heroic Strike / Cleave / Maul on a full rage bar and fire self-buff trinkets and the racial beside the
+  spell, but never spends more than one global cooldown. A spell the server refuses is skipped for a few seconds, and spells
+  the server would refuse anyway (stance, weapon, range) are never tried. The warlock keeps its own rotation. The add-on's
+  README lists what each role does.
 
 There is also an older `PlayerbotControl` addon (roster, stats, alts); this guide covers `ForeverBots`.
 

@@ -6,11 +6,20 @@
 //
 // Spell ids are rank 1 of the vanilla (1.12) spells; the caller casts and checks the highest rank the player knows.
 // Roles: the player's spec decides (tank / healer spec), `.playerbot lazy dps|tank|heal` overrides it for that press.
-//   heal  the most hurt group member in reach (or the player) gets the heal that fits the gap; with nobody hurt the press fights.
+//   heal  the group member in reach (pets included) who needs it most (HealUrgency: danger first, then the gap, a tank or a member
+//         under attack ahead) gets the heal that fits; a gap heal is cast in the smallest rank that covers it (fit_rank). A druid
+//         leaves its form, a healing priest Shadowform (at half health or less) to heal. With nobody hurt the press fights.
 //   tank  stance / form first, a taunt when the target is on someone else, the threat spells, then the rage dump.
-//   dps   procs and executes, cooldowns on fights that last (bosses, players), dots kept up, the filler.
+//   dps   procs and executes, cooldowns on fights worth them (WorthCooldown: bosses, players, fresh elites and big targets, three
+//         or more enemies), dots kept up, the area spells by the enemies around the target, the filler.
+// Class extras: Rupture on long fights, Moonkin Form for balance, Mend Pet, Evocation, one missing totem per press.
 // Out of combat with nothing selected a press keeps the class's self buffs up.
+// Each press is two steps: PickWeave first gives what costs no global cooldown and goes beside the main spell (Heroic Strike, Cleave
+// and Maul queued on a high rage bar, on-use trinkets and the offensive racial on a fight worth them), then Pick gives the one main
+// spell of the press. The caller casts every weave, then the main spell, so a press never spends more than one global cooldown.
 // `blocked` lets the caller take a spell out of the choice for a while (it was refused): the rest of the list moves up.
+// `unusable` takes out what the server would refuse anyway, checked before the press (stance / form, weapon, range): a warrior tank
+// skips Thunder Clap in Defensive Stance, a mage at 25 yards casts Frostbolt instead of ending the press on Fire Blast's 20 yards.
 #pragma once
 
 #include <algorithm>
@@ -22,7 +31,7 @@ namespace Playerbot::LazyKey {
 
 enum class Role : uint8_t { Dps, Tank, Heal };
 enum class Form : uint8_t { None, Bear, Cat, Moonkin, Battle, Defensive, Berserker, Shadow, Stealth };
-enum class At : uint8_t { Target, Self, Healee };
+enum class At : uint8_t { Target, Self, Healee, Pet };
 
 // Vanilla classes (ChrClasses ids).
 constexpr uint8_t kWarrior = 1, kPaladin = 2, kHunter = 3, kRogue = 4, kPriest = 5, kShaman = 7, kMage = 8, kDruid = 11;
@@ -44,11 +53,11 @@ constexpr uint32_t SealOfRighteousness = 21084, SealOfCommand = 20375, SealOfThe
 // Hunter
 constexpr uint32_t HuntersMark = 1130, SerpentSting = 1978, ArcaneShot = 3044, MultiShot = 2643, AimedShot = 19434,
                    RaptorStrike = 2973, MongooseBite = 1495, WingClip = 2974, RapidFire = 3045, BestialWrath = 19574,
-                   AspectOfTheHawk = 13165, AspectOfTheMonkey = 13163, TrueshotAura = 19506;
+                   AspectOfTheHawk = 13165, AspectOfTheMonkey = 13163, TrueshotAura = 19506, MendPet = 136;
 // Rogue
 constexpr uint32_t SinisterStrike = 1752, Eviscerate = 2098, SliceAndDice = 5171, Backstab = 53, Kick = 1766, Hemorrhage = 16511,
                    AdrenalineRush = 13750, BladeFlurry = 13877, ColdBlood = 14177, Riposte = 14251, GhostlyStrike = 14278,
-                   Evasion = 5277, Ambush = 8676, CheapShot = 1833;
+                   Evasion = 5277, Ambush = 8676, CheapShot = 1833, Rupture = 1943;
 // Priest
 constexpr uint32_t Smite = 585, ShadowWordPain = 589, MindBlast = 8092, PowerWordShield = 17, Renew = 139, LesserHeal = 2050,
                    Heal = 2054, FlashHeal = 2061, GreaterHeal = 2060, MindFlay = 15407, Shadowform = 15473, InnerFire = 588,
@@ -57,17 +66,19 @@ constexpr uint32_t Smite = 585, ShadowWordPain = 589, MindBlast = 8092, PowerWor
 // Shaman
 constexpr uint32_t LightningBolt = 403, EarthShock = 8042, FlameShock = 8050, LightningShield = 324, RockbiterWeapon = 8017,
                    FlametongueWeapon = 8024, WindfuryWeapon = 8232, HealingWave = 331, LesserHealingWave = 8004, ChainHeal = 1064,
-                   ChainLightning = 421, Stormstrike = 17364, ElementalMastery = 16166, ShamanSwiftness = 16188;
+                   ChainLightning = 421, Stormstrike = 17364, ElementalMastery = 16166, ShamanSwiftness = 16188,
+                   StrengthOfEarthTotem = 8075, StoneskinTotem = 8071, SearingTotem = 3599, ManaSpringTotem = 5675,
+                   WindfuryTotem = 8512;
 // Mage
 constexpr uint32_t Fireball = 133, Frostbolt = 116, ArcaneMissiles = 5143, FireBlast = 2136, ArcaneExplosion = 1449, FrostNova = 122,
                    ArcaneIntellect = 1459, FrostArmor = 168, IceArmor = 7302, MageArmor = 6117, Combustion = 11129,
-                   ArcanePower = 12042, PresenceOfMind = 12043, IceBarrier = 11426, Counterspell = 2139;
+                   ArcanePower = 12042, PresenceOfMind = 12043, IceBarrier = 11426, Counterspell = 2139, Evocation = 12051;
 // Druid
 constexpr uint32_t Wrath = 5176, Moonfire = 8921, Rejuvenation = 774, HealingTouch = 5185, Regrowth = 8936, MarkOfTheWild = 1126,
                    Thorns = 467, BearForm = 5487, DireBearForm = 9634, CatForm = 768, Maul = 6807, Swipe = 779,
                    DemoralizingRoar = 99, Claw = 1082, Rake = 1822, Rip = 1079, FerociousBite = 22568, Shred = 5221,
                    FaerieFire = 770, FaerieFireFeral = 16857, InsectSwarm = 5570, Starfire = 2912, Enrage = 5229, Growl = 6795,
-                   Bash = 5211, Swiftmend = 18562, DruidSwiftness = 17116, FrenziedRegeneration = 22842;
+                   Bash = 5211, Swiftmend = 18562, DruidSwiftness = 17116, FrenziedRegeneration = 22842, MoonkinForm = 24858;
 } // namespace Id
 
 // Every spell a class's rules look at: the caller fills known / ready / auras for these only.
@@ -82,20 +93,20 @@ inline std::vector<uint32_t> const& Spells(uint8_t cls)
         FlashOfLight, HolyShock, Consecration, HolyShield, Exorcism, HammerOfWrath, HammerOfJustice, BlessingOfMight, BlessingOfWisdom,
         DevotionAura, RetributionAura, RighteousFury, DivineShield, LayOnHands };
     static std::vector<uint32_t> const hunter = { AutoShot, HuntersMark, SerpentSting, ArcaneShot, MultiShot, AimedShot, RaptorStrike,
-        MongooseBite, WingClip, RapidFire, BestialWrath, AspectOfTheHawk, AspectOfTheMonkey, TrueshotAura };
+        MongooseBite, WingClip, RapidFire, BestialWrath, AspectOfTheHawk, AspectOfTheMonkey, TrueshotAura, MendPet };
     static std::vector<uint32_t> const rogue = { SinisterStrike, Eviscerate, SliceAndDice, Backstab, Kick, Hemorrhage, AdrenalineRush,
-        BladeFlurry, ColdBlood, Riposte, GhostlyStrike, Evasion, Ambush, CheapShot };
+        BladeFlurry, ColdBlood, Riposte, GhostlyStrike, Evasion, Ambush, CheapShot, Rupture };
     static std::vector<uint32_t> const priest = { Shoot, Smite, ShadowWordPain, MindBlast, PowerWordShield, Renew, LesserHeal, Heal,
         FlashHeal, GreaterHeal, MindFlay, Shadowform, InnerFire, PowerWordFortitude, VampiricEmbrace, HolyFire, PrayerOfHealing,
         PsychicScream, Silence };
     static std::vector<uint32_t> const shaman = { LightningBolt, EarthShock, FlameShock, LightningShield, RockbiterWeapon,
         FlametongueWeapon, WindfuryWeapon, HealingWave, LesserHealingWave, ChainHeal, ChainLightning, Stormstrike, ElementalMastery,
-        ShamanSwiftness };
+        ShamanSwiftness, StrengthOfEarthTotem, StoneskinTotem, SearingTotem, ManaSpringTotem, WindfuryTotem };
     static std::vector<uint32_t> const mage = { Shoot, Fireball, Frostbolt, ArcaneMissiles, FireBlast, ArcaneExplosion, FrostNova,
-        ArcaneIntellect, FrostArmor, IceArmor, MageArmor, Combustion, ArcanePower, PresenceOfMind, IceBarrier, Counterspell };
+        ArcaneIntellect, FrostArmor, IceArmor, MageArmor, Combustion, ArcanePower, PresenceOfMind, IceBarrier, Counterspell, Evocation };
     static std::vector<uint32_t> const druid = { Wrath, Moonfire, Rejuvenation, HealingTouch, Regrowth, MarkOfTheWild, Thorns, BearForm,
         DireBearForm, CatForm, Maul, Swipe, DemoralizingRoar, Claw, Rake, Rip, FerociousBite, Shred, FaerieFire, FaerieFireFeral,
-        InsectSwarm, Starfire, Enrage, Growl, Bash, Swiftmend, DruidSwiftness, FrenziedRegeneration };
+        InsectSwarm, Starfire, Enrage, Growl, Bash, Swiftmend, DruidSwiftness, FrenziedRegeneration, MoonkinForm };
     switch (cls)
     {
         case kWarrior: return warrior;
@@ -144,6 +155,8 @@ struct Input
     std::vector<uint32_t> known;        // in the spellbook (any rank)
     std::vector<uint32_t> ready;        // off cooldown and global cooldown
     std::vector<uint32_t> blocked;      // refused lately (no mana, wrong state, ...): leave it out
+    std::vector<uint32_t> unusable;     // ruled out now by the caller's spell data: the stance or form, the weapon, the spell's own
+                                        // reach to the target (Fire Blast at 25 yards, Hammer of Justice beyond 10, Charge inside 8)
     std::vector<uint32_t> on_target;    // this player's aura of the spell is on the target (dots, debuffs)
     std::vector<uint32_t> on_self;      // the aura is on the player (buffs, seals, shields; Weakened Soul from anyone)
     std::vector<uint32_t> on_healee;    // on the heal target: this player's HoTs, Weakened Soul from anyone
@@ -160,6 +173,8 @@ struct Input
     bool target_in_range = true;        // within spell range (30y)
     bool target_behind = false;         // the player stands behind the target
     bool target_casting = false;        // the target is casting or channelling
+    bool target_interruptible = false;  // ... a spell an interrupt can stop (SpellInfo::CanBeInterrupted): the interrupts wait for this
+    bool target_too_close = false;      // inside the hunter's dead zone: too near for shots, not yet in melee
     bool target_boss = false;
     bool target_player = false;
     bool target_on_me = false;          // the target attacks the player
@@ -170,6 +185,14 @@ struct Input
     bool wand = false;                  // a wand in the ranged slot
     bool has_pet = false;
     bool weapon_imbued = false;         // a temporary enchant on the main hand (shaman imbues)
+    bool swing_queued = false;          // Heroic Strike, Cleave, Maul or Raptor Strike already waits for the next swing
+    bool target_elite = false;          // an elite (or rare elite) creature
+    bool target_big = false;            // the target has at least three times the player's maximum health
+
+    // Off the global cooldown, from the caller's spell data: the race's offensive cooldown (Blood Fury, Berserking; 0 = none the
+    // player may use here) and the on-use trinkets that only buff the player (0 = top slot, 1 = bottom slot).
+    uint32_t racial = 0;
+    bool trinket_ready[2] = { false, false };
 
     int level = 60;
     int hp_pct = 100;
@@ -179,12 +202,23 @@ struct Input
     int combo = 0;
     int target_hp_pct = 100;
     int attackers_close = 0;            // enemies attacking the player within 8 yards
+    int enemies_near_target = 0;        // enemies in combat within 8 yards of the target, the target included (Multi-Shot and Chain
+                                        // Lightning hit those, not the ones on the player)
+
+    // The pet (has_pet: alive) and a shaman's totems.
+    int pet_hp_pct = 100;
+    bool pet_mending = false;           // this hunter's Mend Pet is on the pet
+    bool totem_missing[4] = { false, false, false, false };   // by element (Fire, Earth, Water, Air): no living totem of the
+                                                              // player's within reach
 
     // Healing: the most hurt friendly player in reach (the player included).
     bool has_healee = false;
     bool healee_is_self = false;
     int healee_hp_pct = 100;
-    int hurt_count = 0;                 // group members in reach below 75 %
+    bool healee_attacked = false;       // enemies are hitting the heal target (damage keeps coming in)
+    bool healee_is_tank = false;        // the heal target is the group's tank (main tank flag or a tank spec)
+    int hurt_count = 0;                 // group members in reach below 75 % (Chain Heal jumps to any of them)
+    int party_hurt_count = 0;           // of them, the player's own party within 30 yards (Prayer of Healing heals only those)
 };
 
 struct Choice
@@ -193,16 +227,27 @@ struct Choice
     At at = At::Target;
     char const* why = "";
     bool cancel_form = false;           // leave the shapeshift form first (a druid healing out of a form)
+    char const* tell = nullptr;         // with no spell: a line for the player saying why (the caller throttles it)
+    uint8_t trinket = 0;                // 1 / 2: use the trinket in the top / bottom slot instead of a spell (weaves only)
+    bool fit_rank = false;              // a direct heal outside an emergency: the caller casts the cheapest rank that covers the gap
 };
 
 inline bool In(std::vector<uint32_t> const& v, uint32_t id) { return std::find(v.begin(), v.end(), id) != v.end(); }
 inline bool Knows(Input const& in, uint32_t id) { return In(in.known, id); }
-inline bool Can(Input const& in, uint32_t id) { return Knows(in, id) && In(in.ready, id) && !In(in.blocked, id); }
+inline bool Can(Input const& in, uint32_t id) { return Knows(in, id) && In(in.ready, id) && !In(in.blocked, id) && !In(in.unusable, id); }
 inline bool OnTarget(Input const& in, uint32_t id) { return In(in.on_target, id); }
 inline bool OnSelf(Input const& in, uint32_t id) { return In(in.on_self, id); }
 
 // A fight worth a cooldown or a long dot: a boss, a player, or a target still above half health.
 inline bool LongFight(Input const& in) { return in.target_boss || in.target_player || in.target_hp_pct >= 50; }
+
+// A fight worth a cooldown of minutes (trinkets, racial, Bestial Wrath, Elemental Mastery): a boss or a player, or a fresh elite or
+// big target, or three or more enemies on the player. Not every fresh trash mob, as LongFight is for a dot.
+inline bool WorthCooldown(Input const& in)
+{
+    return in.target_boss || in.target_player || ((in.target_elite || in.target_big) && in.target_hp_pct >= 50) ||
+           in.attackers_close >= 3;
+}
 
 inline Choice Cast(uint32_t id, At at, char const* why) { Choice c; c.spell = id; c.at = at; c.why = why; return c; }
 inline Choice Nothing(char const* why) { Choice c; c.why = why; return c; }
@@ -243,6 +288,23 @@ inline HealKit KitOf(uint8_t cls)
     return k;
 }
 
+// How much a group member needs a heal, to pick the heal target: anyone in danger (35 % or less) before everyone else, then the
+// missing health, with a member under attack (the damage keeps coming) and the tank ahead of an equal gap, and a pet behind its owner's
+// group. Not simply the lowest percentage: a tank at 60 % under three mobs goes before a mage at 55 % who is out of the fight.
+inline int HealUrgency(int hp_pct, bool attacked, bool tank, bool pet)
+{
+    int u = 100 - hp_pct;
+    if (hp_pct <= 35)
+        u += 100;
+    if (attacked)
+        u += 10;
+    if (tank)
+        u += 10;
+    if (pet)
+        u -= 25;
+    return u;
+}
+
 inline bool CanHeal(uint8_t cls) { return cls == kPaladin || cls == kPriest || cls == kShaman || cls == kDruid; }
 
 // The heal for the most hurt group member, or nothing when nobody needs one.
@@ -251,17 +313,34 @@ inline Choice PickHeal(Input const& in)
     using namespace Id;
     if (!in.has_healee || !CanHeal(in.cls))
         return Nothing("nobody to heal");
-    HealKit const k = KitOf(in.cls);
-    int const h = in.healee_hp_pct;
-    if (h >= 95)
-        return Nothing("everyone is healthy");
-    // Heals need the caster form.
-    if (in.cls == kDruid && in.form != Form::None && in.form != Form::Moonkin && h <= 70)
+    // A druid heals in caster form only (Cat, Bear and Moonkin refuse heals with NOT_SHAPESHIFT): when a heal is due, the press
+    // leaves the form first and the caller picks again. With no heal due the form stays.
+    if (in.cls == kDruid && in.form != Form::None)
     {
+        Input caster = in;
+        caster.form = Form::None;
+        if (!PickHeal(caster).spell)
+            return Nothing("no heal due: form stays");
         Choice c = Nothing("leave form to heal");
         c.cancel_form = true;
         return c;
     }
+    // Shadowform rules out the Holy heals: a priest leaves it for a heal only when someone is in real trouble (half health or less);
+    // above that the shadow priest keeps fighting (Vampiric Embrace heals the party).
+    if (in.cls == kPriest && in.form == Form::Shadow)
+    {
+        Input caster = in;
+        caster.form = Form::None;
+        if (in.healee_hp_pct > 50 || !PickHeal(caster).spell)
+            return Nothing("shadowform: no heal yet");
+        Choice c = Nothing("leave Shadowform to heal");
+        c.cancel_form = true;
+        return c;
+    }
+    HealKit const k = KitOf(in.cls);
+    int const h = in.healee_hp_pct;
+    if (h >= 95)
+        return Nothing("everyone is healthy");
     At const at = in.healee_is_self ? At::Self : At::Healee;
     bool const lesser_known = Knows(in, LesserHeal) && !Knows(in, Heal);
     uint32_t const main = Knows(in, k.main) ? k.main : (in.cls == kPriest && lesser_known ? LesserHeal : k.main);
@@ -276,15 +355,21 @@ inline Choice PickHeal(Input const& in)
         if (k.fast && Can(in, k.fast)) return Cast(k.fast, at, "emergency: fast heal");
         if (Can(in, main)) return Cast(main, at, "emergency: main heal");
     }
-    if (in.hurt_count >= 3 && k.group && Can(in, k.group) && in.mana_pct >= 20)
+    int const group_hurt = k.group == PrayerOfHealing ? in.party_hurt_count : in.hurt_count;
+    if (group_hurt >= 3 && k.group && Can(in, k.group) && in.mana_pct >= 20)
         return Cast(k.group, k.group == ChainHeal ? at : At::Self, "three or more hurt: group heal");
-    if (h <= 85 && k.hot && Can(in, k.hot) && !In(in.on_healee, k.hot))
+    // Damage still coming in (a tank, anyone under attack) gets the HoT and the heal earlier than a member out of the fight.
+    bool const pressed = in.healee_attacked || in.healee_is_tank;
+    int const hot_at = pressed ? 92 : 85;
+    int const heal_at = pressed ? 80 : 75;
+    auto fitted = [](Choice c) { c.fit_rank = true; return c; };
+    if (h <= hot_at && k.hot && Can(in, k.hot) && !In(in.on_healee, k.hot))
         return Cast(k.hot, at, "HoT missing");
-    if (h <= 85 && k.shield && in.cls == kPriest && h <= 60 && Can(in, k.shield) && !In(in.on_healee, WeakenedSoul) && !In(in.on_healee, k.shield))
+    if (k.shield && in.cls == kPriest && h <= (pressed ? 70 : 60) && Can(in, k.shield) && !In(in.on_healee, WeakenedSoul) && !In(in.on_healee, k.shield))
         return Cast(k.shield, at, "shield before the heal");
-    if (h <= 50 && k.big && Can(in, k.big) && in.mana_pct >= 30) return Cast(k.big, at, "big gap: large heal");
-    if (h <= 75 && Can(in, main)) return Cast(main, at, "gap: main heal");
-    if (h <= 75 && k.fast && Can(in, k.fast)) return Cast(k.fast, at, "gap: fast heal (main not ready)");
+    if (h <= 50 && k.big && Can(in, k.big) && in.mana_pct >= 30) return fitted(Cast(k.big, at, "big gap: large heal"));
+    if (h <= heal_at && Can(in, main)) return fitted(Cast(main, at, "gap: main heal"));
+    if (h <= heal_at && k.fast && Can(in, k.fast)) return fitted(Cast(k.fast, at, "gap: fast heal (main not ready)"));
     return Nothing("small gap: no heal yet");
 }
 
@@ -302,7 +387,7 @@ inline Choice Warrior(Input const& in)
         return Nothing("no target");
     }
     if (!in.in_combat && !in.target_in_melee && in.form == Form::Battle && Can(in, Charge)) return Cast(Charge, At::Target, "opener: Charge");
-    if (in.target_casting && in.target_in_melee)
+    if (in.target_interruptible && in.target_in_melee)
     {
         if (Can(in, ShieldBash)) return Cast(ShieldBash, At::Target, "interrupt: Shield Bash");
         if (Can(in, Pummel)) return Cast(Pummel, At::Target, "interrupt: Pummel");
@@ -321,7 +406,7 @@ inline Choice Warrior(Input const& in)
         if (in.attackers_close >= 2 && in.rage >= 20 && Can(in, ThunderClap)) return Cast(ThunderClap, At::Self, "two or more on me: Thunder Clap");
         if (!OnTarget(in, DemoralizingShout) && in.rage >= 10 && in.in_combat && Can(in, DemoralizingShout))
             return Cast(DemoralizingShout, At::Self, "Demoralizing Shout");
-        if (in.rage >= 50 && Can(in, HeroicStrike)) return Cast(HeroicStrike, At::Target, "rage to spare: Heroic Strike");
+        if (in.rage >= 50 && !in.swing_queued && Can(in, HeroicStrike)) return Cast(HeroicStrike, At::Target, "rage to spare: Heroic Strike");
         if (in.rage >= 15 && Can(in, SunderArmor)) return Cast(SunderArmor, At::Target, "threat: Sunder Armor");
         return Nothing("tank: waiting for rage");
     }
@@ -337,8 +422,8 @@ inline Choice Warrior(Input const& in)
         in.rage >= 10 && Can(in, Rend))
         return Cast(Rend, At::Target, "Rend");
     bool const strike_known = Knows(in, MortalStrike) || Knows(in, Bloodthirst);
-    if (in.attackers_close >= 2 && in.rage >= 40 && Can(in, Cleave)) return Cast(Cleave, At::Target, "two or more: Cleave");
-    if (in.rage >= (strike_known ? 60 : 15) && Can(in, HeroicStrike)) return Cast(HeroicStrike, At::Target, "rage dump: Heroic Strike");
+    if (in.attackers_close >= 2 && in.rage >= 40 && !in.swing_queued && Can(in, Cleave)) return Cast(Cleave, At::Target, "two or more: Cleave");
+    if (in.rage >= (strike_known ? 60 : 15) && !in.swing_queued && Can(in, HeroicStrike)) return Cast(HeroicStrike, At::Target, "rage dump: Heroic Strike");
     return Nothing("waiting for rage");
 }
 
@@ -357,7 +442,7 @@ inline Choice Paladin(Input const& in)
         if (!OnSelf(in, aura) && Can(in, aura)) return Cast(aura, At::Self, "out of combat: aura");
     }
     if (!in.has_target) return Nothing("no target");
-    if (in.target_casting && Can(in, HammerOfJustice) && !in.target_boss) return Cast(HammerOfJustice, At::Target, "interrupt: Hammer of Justice");
+    if (in.target_interruptible && Can(in, HammerOfJustice) && !in.target_boss) return Cast(HammerOfJustice, At::Target, "interrupt: Hammer of Justice");
     if (in.target_hp_pct <= 20 && Can(in, HammerOfWrath)) return Cast(HammerOfWrath, At::Target, "execute range: Hammer of Wrath");
     if (in.target_undead_or_demon && Can(in, Exorcism)) return Cast(Exorcism, At::Target, "undead / demon: Exorcism");
     if (tank && in.in_combat && !OnSelf(in, HolyShield) && Can(in, HolyShield)) return Cast(HolyShield, At::Self, "tank: Holy Shield");
@@ -376,28 +461,41 @@ inline Choice Paladin(Input const& in)
 inline Choice Hunter(Input const& in)
 {
     using namespace Id;
+    // The fighting aspect only when there is a fight: out of combat with nothing selected the hunter's own aspect (Cheetah, Pack,
+    // Wild) stays.
     bool const hawk_or_monkey = OnSelf(in, AspectOfTheHawk) || OnSelf(in, AspectOfTheMonkey);
-    if (!hawk_or_monkey)
+    if (!hawk_or_monkey && (in.in_combat || in.has_target))
     {
         if (Can(in, AspectOfTheHawk)) return Cast(AspectOfTheHawk, At::Self, "no aspect: Aspect of the Hawk");
         if (Can(in, AspectOfTheMonkey)) return Cast(AspectOfTheMonkey, At::Self, "no aspect: Aspect of the Monkey");
     }
     if (!in.in_combat && Knows(in, TrueshotAura) && !OnSelf(in, TrueshotAura) && Can(in, TrueshotAura)) return Cast(TrueshotAura, At::Self, "Trueshot Aura");
+    // The pet keeps the enemies off the hunter: a hurt pet gets Mend Pet (a channel) while the hunter is not in trouble.
+    if (in.in_combat && in.has_pet && in.pet_hp_pct <= 40 && !in.pet_mending && in.hp_pct > 40 && in.mana_pct >= 15 && Can(in, MendPet))
+        return Cast(MendPet, At::Pet, "pet hurt: Mend Pet");
     if (!in.has_target) return Nothing("no target");
     if (in.target_in_melee)
     {
         if (Can(in, MongooseBite)) return Cast(MongooseBite, At::Target, "melee: Mongoose Bite");
         if (in.target_on_me && !OnTarget(in, WingClip) && Can(in, WingClip)) return Cast(WingClip, At::Target, "melee: Wing Clip");
-        if (Can(in, RaptorStrike)) return Cast(RaptorStrike, At::Target, "melee: Raptor Strike");
+        if (!in.swing_queued && Can(in, RaptorStrike)) return Cast(RaptorStrike, At::Target, "melee: Raptor Strike");
         return Nothing("melee swings");
+    }
+    // Between melee and the shots' minimum range every shot fails: cast nothing rather than spend the press on refusals.
+    if (in.target_too_close)
+    {
+        Choice c = Nothing("dead zone: too close for shots");
+        c.tell = "Lazy key: too close for shots, step back.";
+        return c;
     }
     if (!in.target_in_range) return Nothing("target out of range");
     if (!in.auto_shooting && Can(in, AutoShot)) return Cast(AutoShot, At::Target, "Auto Shot");
     if (!OnTarget(in, HuntersMark) && LongFight(in) && Can(in, HuntersMark)) return Cast(HuntersMark, At::Target, "Hunter's Mark");
-    if (in.in_combat && in.has_pet && LongFight(in) && Can(in, BestialWrath)) return Cast(BestialWrath, At::Self, "long fight: Bestial Wrath");
+    if (in.in_combat && in.has_pet && WorthCooldown(in) && Can(in, BestialWrath)) return Cast(BestialWrath, At::Self, "long fight: Bestial Wrath");
     if (in.in_combat && (in.target_boss || in.target_player) && Can(in, RapidFire)) return Cast(RapidFire, At::Self, "boss: Rapid Fire");
     if (!OnTarget(in, SerpentSting) && in.target_hp_pct >= 30 && in.mana_pct >= 15 && Can(in, SerpentSting))
         return Cast(SerpentSting, At::Target, "Serpent Sting");
+    if (in.enemies_near_target >= 2 && in.mana_pct >= 30 && Can(in, MultiShot)) return Cast(MultiShot, At::Target, "two or more at the target: Multi-Shot");
     if (in.mana_pct >= 30 && Can(in, AimedShot)) return Cast(AimedShot, At::Target, "Aimed Shot");
     if (in.mana_pct >= 40 && Can(in, MultiShot)) return Cast(MultiShot, At::Target, "Multi-Shot");
     if (in.mana_pct >= 40 && Can(in, ArcaneShot)) return Cast(ArcaneShot, At::Target, "Arcane Shot");
@@ -414,7 +512,7 @@ inline Choice Rogue(Input const& in)
         if (Can(in, CheapShot)) return Cast(CheapShot, At::Target, "stealth: Cheap Shot");
     }
     if (!in.target_in_melee) return Nothing("target out of melee");
-    if (in.target_casting && in.energy >= 25 && Can(in, Kick)) return Cast(Kick, At::Target, "interrupt: Kick");
+    if (in.target_interruptible && in.energy >= 25 && Can(in, Kick)) return Cast(Kick, At::Target, "interrupt: Kick");
     if (in.hp_pct <= 40 && in.target_on_me && Can(in, Evasion)) return Cast(Evasion, At::Self, "low health: Evasion");
     if (Can(in, Riposte)) return Cast(Riposte, At::Target, "Riposte");
     if (in.in_combat && (in.target_boss || in.target_player) && Can(in, AdrenalineRush)) return Cast(AdrenalineRush, At::Self, "boss: Adrenaline Rush");
@@ -423,6 +521,10 @@ inline Choice Rogue(Input const& in)
         return Cast(SliceAndDice, At::Self, "Slice and Dice");
     if ((in.combo >= 5 || (in.combo >= 3 && in.target_hp_pct <= 25)))
     {
+        // A target that lives long enough for the whole bleed (a boss, a player, an elite above 40 %): Rupture, once.
+        if (in.combo >= 5 && !OnTarget(in, Rupture) && (in.target_boss || in.target_player || in.target_elite) && in.target_hp_pct >= 40 &&
+            in.energy >= 25 && Can(in, Rupture))
+            return Cast(Rupture, At::Target, "finisher, long fight: Rupture");
         if (in.combo >= 4 && Can(in, ColdBlood)) return Cast(ColdBlood, At::Self, "finisher: Cold Blood");
         if (in.energy >= 35 && Can(in, Eviscerate)) return Cast(Eviscerate, At::Target, "finisher: Eviscerate");
         return Nothing("waiting for energy (finisher)");
@@ -448,7 +550,7 @@ inline Choice Priest(Input const& in)
         return Cast(PowerWordShield, At::Self, "hit: Power Word: Shield");
     if (!in.has_target) return Nothing("no target");
     if (!in.target_in_range) return Nothing("target out of range");
-    if (in.target_casting && Can(in, Silence)) return Cast(Silence, At::Target, "interrupt: Silence");
+    if (in.target_interruptible && Can(in, Silence)) return Cast(Silence, At::Target, "interrupt: Silence");
     if (in.attackers_close >= 2 && in.hp_pct <= 40 && !in.target_boss && Can(in, PsychicScream))
         return Cast(PsychicScream, At::Self, "surrounded: Psychic Scream");
     if (in.wand && !in.auto_shooting && in.mana_pct < 10 && Can(in, Shoot)) return Cast(Shoot, At::Target, "out of mana: wand");
@@ -466,6 +568,29 @@ inline Choice Priest(Input const& in)
     return Nothing("nothing ready");
 }
 
+// One missing totem per press, in a fight worth the mana (WorthCooldown, or two enemies on the shaman), and only for an element
+// with none of the shaman's own totems up nearby (a totem the player set down by hand stays). Melee: Windfury, Strength of Earth,
+// Searing (in melee only: it reaches 20 yards). Casters and healers: Mana Spring, Stoneskin when hit.
+inline Choice PickTotem(Input const& in, bool melee)
+{
+    using namespace Id;
+    enum { Fire, Earth, Water, Air };
+    if (!in.in_combat || !in.has_target || in.mana_pct < 30 || !(WorthCooldown(in) || in.attackers_close >= 2))
+        return Nothing("no totem");
+    if (melee && in.role != Role::Heal)
+    {
+        if (!in.target_in_melee)
+            return Nothing("no totem");
+        if (in.totem_missing[Air] && Can(in, WindfuryTotem)) return Cast(WindfuryTotem, At::Self, "totem: Windfury");
+        if (in.totem_missing[Earth] && Can(in, StrengthOfEarthTotem)) return Cast(StrengthOfEarthTotem, At::Self, "totem: Strength of Earth");
+        if (in.totem_missing[Fire] && Can(in, SearingTotem)) return Cast(SearingTotem, At::Self, "totem: Searing");
+        return Nothing("no totem");
+    }
+    if (in.totem_missing[Water] && Can(in, ManaSpringTotem)) return Cast(ManaSpringTotem, At::Self, "totem: Mana Spring");
+    if (in.totem_missing[Earth] && in.target_on_me && Can(in, StoneskinTotem)) return Cast(StoneskinTotem, At::Self, "totem: Stoneskin");
+    return Nothing("no totem");
+}
+
 inline Choice Shaman(Input const& in)
 {
     using namespace Id;
@@ -477,8 +602,10 @@ inline Choice Shaman(Input const& in)
                 return Cast(imbue, At::Self, "out of combat: weapon imbue");
     }
     if (!in.has_target) return Nothing("no target");
-    if (in.target_casting && Can(in, EarthShock)) return Cast(EarthShock, At::Target, "interrupt: Earth Shock");
+    if (in.target_interruptible && Can(in, EarthShock)) return Cast(EarthShock, At::Target, "interrupt: Earth Shock");
     bool const melee = in.tree == 2 || Knows(in, Stormstrike);
+    if (Choice const totem = PickTotem(in, melee); totem.spell)
+        return totem;
     if (melee)
     {
         if (!in.target_in_melee) return Nothing("target out of melee");
@@ -488,8 +615,9 @@ inline Choice Shaman(Input const& in)
         return Nothing("melee swings");
     }
     if (!in.target_in_range) return Nothing("target out of range");
-    if (in.in_combat && LongFight(in) && Can(in, ElementalMastery)) return Cast(ElementalMastery, At::Self, "Elemental Mastery");
-    if (in.attackers_close >= 2 && in.mana_pct >= 30 && Can(in, ChainLightning)) return Cast(ChainLightning, At::Target, "two or more: Chain Lightning");
+    if (in.in_combat && WorthCooldown(in) && Can(in, ElementalMastery)) return Cast(ElementalMastery, At::Self, "Elemental Mastery");
+    if ((in.enemies_near_target >= 2 || in.attackers_close >= 2) && in.mana_pct >= 30 && Can(in, ChainLightning))
+        return Cast(ChainLightning, At::Target, "two or more: Chain Lightning");
     if (!OnTarget(in, FlameShock) && in.target_hp_pct >= 30 && in.mana_pct >= 20 && Can(in, FlameShock)) return Cast(FlameShock, At::Target, "Flame Shock");
     if (Can(in, LightningBolt)) return Cast(LightningBolt, At::Target, "Lightning Bolt");
     return Nothing("nothing ready");
@@ -509,10 +637,13 @@ inline Choice Mage(Input const& in)
     if (in.target_on_me && in.target_in_melee && Can(in, FrostNova)) return Cast(FrostNova, At::Self, "enemy in melee: Frost Nova");
     if (in.hp_pct <= 40 && in.in_combat && !OnSelf(in, IceBarrier) && Can(in, IceBarrier)) return Cast(IceBarrier, At::Self, "hit: Ice Barrier");
     if (!in.has_target) return Nothing("no target");
-    if (in.target_casting && Can(in, Counterspell)) return Cast(Counterspell, At::Target, "interrupt: Counterspell");
+    if (in.target_interruptible && Can(in, Counterspell)) return Cast(Counterspell, At::Target, "interrupt: Counterspell");
     if (in.attackers_close >= 3 && in.mana_pct >= 30 && Can(in, ArcaneExplosion))
         return Cast(ArcaneExplosion, At::Self, "three or more around me: Arcane Explosion");
     if (!in.target_in_range) return Nothing("target out of range");
+    // Out of mana with nobody on the mage: Evocation (a channel any hit would cut short).
+    if (in.in_combat && in.mana_pct <= 15 && !in.target_on_me && in.attackers_close == 0 && Can(in, Evocation))
+        return Cast(Evocation, At::Self, "out of mana: Evocation");
     if (in.wand && !in.auto_shooting && in.mana_pct < 10 && Can(in, Shoot)) return Cast(Shoot, At::Target, "out of mana: wand");
     if (in.in_combat && (in.target_boss || in.target_player))
     {
@@ -544,7 +675,7 @@ inline Choice Druid(Input const& in)
     if (bear_form)
     {
         if (!in.has_target) return Nothing("no target");
-        if (in.target_casting && in.rage >= 10 && Can(in, Bash)) return Cast(Bash, At::Target, "interrupt: Bash");
+        if (in.target_interruptible && in.rage >= 10 && Can(in, Bash)) return Cast(Bash, At::Target, "interrupt: Bash");
         if (in.in_combat && in.target_attacking && !in.target_on_me && Can(in, Growl)) return Cast(Growl, At::Target, "target on someone else: Growl");
         if (in.hp_pct <= 30 && Can(in, FrenziedRegeneration)) return Cast(FrenziedRegeneration, At::Self, "low: Frenzied Regeneration");
         if (in.in_combat && in.rage < 10 && in.hp_pct >= 50 && Can(in, Enrage)) return Cast(Enrage, At::Self, "low rage: Enrage");
@@ -553,7 +684,7 @@ inline Choice Druid(Input const& in)
             return Cast(DemoralizingRoar, At::Self, "Demoralizing Roar");
         if (in.attackers_close >= 2 && in.rage >= 20 && Can(in, Swipe)) return Cast(Swipe, At::Target, "two or more: Swipe");
         if (!OnTarget(in, FaerieFireFeral) && Can(in, FaerieFireFeral)) return Cast(FaerieFireFeral, At::Target, "Faerie Fire (Feral)");
-        if (in.rage >= 15 && Can(in, Maul)) return Cast(Maul, At::Target, "Maul");
+        if (in.rage >= 15 && !in.swing_queued && Can(in, Maul)) return Cast(Maul, At::Target, "Maul");
         return Nothing("waiting for rage");
     }
     if (cat_form)
@@ -579,6 +710,9 @@ inline Choice Druid(Input const& in)
         if (!OnSelf(in, MarkOfTheWild) && Can(in, MarkOfTheWild)) return Cast(MarkOfTheWild, At::Self, "out of combat: Mark of the Wild");
         if (!OnSelf(in, Thorns) && Can(in, Thorns)) return Cast(Thorns, At::Self, "out of combat: Thorns");
     }
+    // Balance: Moonkin Form for the fight (after the buffs, which only caster form casts).
+    if (in.role == Role::Dps && in.tree == 1 && in.form == Form::None && (in.in_combat || in.has_target) && Can(in, MoonkinForm))
+        return Cast(MoonkinForm, At::Self, "balance: Moonkin Form");
     if (in.form == Form::None && in.hp_pct <= 40 && in.in_combat && !OnSelf(in, Rejuvenation) && Can(in, Rejuvenation))
         return Cast(Rejuvenation, At::Self, "hit: Rejuvenation on me");
     if (!in.has_target) return Nothing("no target");
@@ -589,6 +723,40 @@ inline Choice Druid(Input const& in)
     if (in.tree == 1 && in.mana_pct >= 30 && Can(in, Starfire)) return Cast(Starfire, At::Target, "Starfire");
     if (Can(in, Wrath)) return Cast(Wrath, At::Target, "Wrath");
     return Nothing("nothing ready");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------- weaves
+
+inline Choice UseTrinket(uint8_t slot, char const* why) { Choice c; c.trinket = slot; c.at = At::Self; c.why = why; return c; }
+
+// What goes beside the press's main spell without a global cooldown, or nothing. Called again after each weave that went out (the
+// caller takes it out of `ready` / `trinket_ready` and sets `swing_queued`), so a press can use a trinket and queue Heroic Strike.
+inline Choice PickWeave(Input const& in)
+{
+    using namespace Id;
+    if (in.casting || !in.in_combat || !in.has_target)
+        return Nothing("no weave");
+    if (WorthCooldown(in))
+    {
+        if (in.trinket_ready[0]) return UseTrinket(1, "fight worth it: top trinket");
+        if (in.trinket_ready[1]) return UseTrinket(2, "fight worth it: bottom trinket");
+        if (in.racial && Can(in, in.racial)) return Cast(in.racial, At::Self, "fight worth it: racial");
+    }
+    if (!in.target_in_melee || in.swing_queued)
+        return Nothing("no weave");
+    // A full rage bar goes into the next swing beside the strike of the press. Not in execute range (the rage is Execute's) and
+    // never below what the strikes cost.
+    if (in.cls == kWarrior && in.target_hp_pct > 20)
+    {
+        bool const tank = in.role == Role::Tank;
+        bool const strike_known = Knows(in, MortalStrike) || Knows(in, Bloodthirst) || Knows(in, ShieldSlam);
+        int const spare = tank ? 50 : (strike_known ? 60 : 40);
+        if (in.attackers_close >= 2 && in.rage >= spare && Can(in, Cleave)) return Cast(Cleave, At::Target, "weave: Cleave");
+        if (in.rage >= spare && Can(in, HeroicStrike)) return Cast(HeroicStrike, At::Target, "weave: Heroic Strike");
+    }
+    if (in.cls == kDruid && in.form == Form::Bear && in.rage >= 40 && Can(in, Maul))
+        return Cast(Maul, At::Target, "weave: Maul");
+    return Nothing("no weave");
 }
 
 // The next spell for this press, and in `why` the rule that chose it.
