@@ -364,3 +364,25 @@ TEST_CASE("BotLocaleLangs: Taiwanese Chinese is not the mainland's", "[BotLocale
 }
 
 #endif
+
+TEST_CASE("BotLocaleLangs: the lazy key's replies in every language, the spell kept", "[BotLocale]")
+{
+    for (Lang l : { Lang::De, Lang::Fr, Lang::EsES, Lang::EsMX, Lang::PtBR, Lang::Ru, Lang::Ko, Lang::ZhCN, Lang::ZhTW })
+    {
+        INFO(int(l));
+        for (char const* en : { "Lazy key: out of mana or reagents for Frostbolt, skipping it.",
+                                "Lazy lock: out of mana or reagents for Shadow Bolt, skipping it.",
+                                "Lazy key: Frostbolt is out of range or line of sight.",
+                                "Lazy lock: Shadow Bolt is out of range or line of sight." })
+        {
+            INFO(en);
+            CHECK(Knows(l, en));
+            std::string const t = Translate(l, en);
+            CHECK(t != en);
+            CHECK((t.find("Frostbolt") != std::string::npos || t.find("Shadow Bolt") != std::string::npos));
+        }
+        CHECK(Knows(l, "Lazy key: too close for shots, step back."));
+    }
+    CHECK(Translate(Lang::De, "Lazy key: Frostbolt is out of range or line of sight.") ==
+          "Lazy-Taste: Frostbolt ist außer Reichweite oder ohne Sichtlinie.");
+}
