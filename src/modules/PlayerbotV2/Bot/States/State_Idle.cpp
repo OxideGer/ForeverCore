@@ -102,6 +102,45 @@ namespace Playerbot::States {
 // GetIdleConsumeThresholds, ClassOocRez) get `static` for internal
 // linkage instead of an anonymous namespace.
 
+// First Aid bandage recipes may have incomplete reagent rows in SpellInfo.
+// Check the product's actual Classic cloth requirement as an additional gate,
+// so the idle skill-up rule stops as soon as the last cloth is consumed.
+static bool HasBandageCloth(BotSnapshotView const& s, uint32 spell_id)
+{
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spell_id, DIFFICULTY_NONE);
+    if (!spell)
+        return false;
+
+    for (SpellEffectInfo const& effect : spell->GetEffects())
+    {
+        if (!effect.IsEffect(SPELL_EFFECT_CREATE_ITEM))
+            continue;
+
+        uint32 cloth_entry = 0;
+        uint32 cloth_count = 0;
+        switch (effect.ItemType)
+        {
+            case 1251:  cloth_entry = 2589;  cloth_count = 1; break; // Linen Bandage <- Linen Cloth
+            case 2581:  cloth_entry = 2589;  cloth_count = 2; break; // Heavy Linen Bandage
+            case 3530:  cloth_entry = 2592;  cloth_count = 1; break; // Wool Bandage <- Wool Cloth
+            case 3531:  cloth_entry = 2592;  cloth_count = 2; break; // Heavy Wool Bandage
+            case 6450:  cloth_entry = 4306;  cloth_count = 1; break; // Silk Bandage <- Silk Cloth
+            case 6451:  cloth_entry = 4306;  cloth_count = 2; break; // Heavy Silk Bandage
+            case 8544:  cloth_entry = 4338;  cloth_count = 1; break; // Mageweave Bandage <- Mageweave Cloth
+            case 8545:  cloth_entry = 4338;  cloth_count = 2; break; // Heavy Mageweave Bandage
+            case 14529: cloth_entry = 14047; cloth_count = 1; break; // Runecloth Bandage <- Runecloth
+            case 14530: cloth_entry = 14047; cloth_count = 2; break; // Heavy Runecloth Bandage
+            default: break;
+        }
+
+        if (cloth_entry)
+            return s.item_count(cloth_entry) >= cloth_count;
+    }
+
+    // Non-bandage recipes use the reagent check already included in is_ready.
+    return true;
+}
+
 // True when a recipe can be cast where the bot stands: it needs no spell focus, or a game object of that focus (cooking fire, forge,
 // anvil) is within its radius among the bot's nearby objects.
 static bool RecipeFocusNear(BotSnapshotView const& s, uint32 spell_id)
@@ -22065,7 +22104,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
                 if (!meta || meta->skill_line_id != 129) continue;
                 const RecipeColor c = ResolveRecipeColor(spell_id, s.skill_value(129));
                 if (c == RecipeColor::Gray || c == RecipeColor::Unknown) continue;
-                if (s.is_ready(spell_id) && s.has_reagents(spell_id))
+                if (s.is_ready(spell_id) && HasBandageCloth(s, spell_id))
                 { fa_spell = spell_id; break; }
             }
             if (fa_spell != 0)
@@ -22220,7 +22259,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
                     (best_spell != 0) && (c == best_color) && (cur < best_skill);
                 if (better_color || same_color_lower_skill)
                 {
-                    if (s.is_ready(spell_id) && s.has_reagents(spell_id))
+                    if (s.is_ready(spell_id) && HasBandageCloth(s, spell_id))
                     {
                         best_spell = spell_id;
                         best_color = c;
