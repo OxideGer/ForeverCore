@@ -5,6 +5,7 @@
 
 #include "ScriptMgr.h"
 #include "TypedName.h"
+#include "BotCreateArgs.h"
 #include <set>
 #include <unordered_set>
 
@@ -70,6 +71,7 @@
 #include "Diagnostics/ScenarioRunner.h"
 #include "Fleet/BotAccountMgr.h"
 #include "Fleet/BotCharacterFactory.h"
+#include "Fleet/BotNamePool.h"
 #include "Fleet/BotComposition.h"
 #include "Fleet/BotIdentityRegistry.h"
 #include "Fleet/BotPopulationManager.h"
@@ -724,6 +726,7 @@ public:
             { "logoutall",     HandleLogoutAll,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "reload",        HandleReload,        rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "create",        HandleCreate,        rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "rename",        HandleRename,        rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "spawn",         HandleSpawn,         rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "dist",          HandleDist,          rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "summonall",     HandleSummonAll,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -2705,7 +2708,7 @@ public:
     // (BotComposition) â race/class weights from public WoW census, with
     // race/class restrictions enforced (DH=NE/BE only, Evoker=Dracthyr only).
     // Race/class accept names ("warrior","nightelf","be","dh") or numeric ids.
-    static bool HandleCreate(ChatHandler* handler,
+    static bool HandleCreateClassic(ChatHandler* handler,
                              Optional<std::string> nameArg,
                              Optional<std::string> raceArg,
                              Optional<std::string> classArg,
@@ -2773,6 +2776,253 @@ public:
             return true;
         }
         handler->PSendSysMessage("Spawn-login submitted â bot enters world on next DB callback.");
+        return true;
+    }
+
+    // .playerbot create [name] [race] [class] [gender]                      (HandleCreateClassic, as before)
+    // .playerbot create Name,Surname,race,class,gender[,v1,v2,...]          (HandleCreateCustom)
+    //
+    // The comma form names everything: first name and surname apart (the surname may be left empty, quotes keep blanks:
+    // "Max","von Mustermann"), race and class by name or id, gender male/female (m/f, 0/1), then the appearance one value
+    // per option in the order the character creator shows them, each the number of the choice there (0 or left out =
+    // random). A comma is not a name character, so the older space-separated form never carries one.
+    static bool HandleCreate(ChatHandler* handler, Tail args)
+    {
+        std::string_view const text(args);
+        if (Playerbot::V2::BotCreateArgs::IsCommaForm(text))
+            return HandleCreateCustom(handler, text);
+
+        // The space-separated form, read the way the command parser read it before: up to four words, the gender a number.
+        std::vector<std::string_view> const words = Trinity::Tokenize(text, ' ', false);
+        if (words.size() > 4)
+            return false;
+        Optional<std::string> nameArg, raceArg, classArg;
+        Optional<uint32> genderArg;
+        if (words.size() > 0) nameArg = std::string(words[0]);
+        if (words.size() > 1) raceArg = std::string(words[1]);
+        if (words.size() > 2) classArg = std::string(words[2]);
+        if (words.size() > 3)
+        {
+            genderArg = Trinity::StringTo<uint32>(words[3]);
+            if (!genderArg)
+                return false;
+        }
+        return HandleCreateClassic(handler, nameArg, raceArg, classArg, genderArg);
+    }
+
+    static bool CreateRefused(ChatHandler* handler, std::string const& text)
+    {
+        handler->PSendSysMessage("create failed: %s", text.c_str());
+        handler->SetSentErrorMessage(true);
+        return false;
+    }
+
+    static bool HandleCreateCustom(ChatHandler* handler, std::string_view text)
+    {
+        if (!Playerbot::Services::Initialized())
+        {
+            handler->SendSysMessage("PlayerbotV2 not initialized.");
+            return false;
+        }
+        namespace CA = Playerbot::V2::BotCreateArgs;
+        static constexpr char const* usage = "usage: .playerbot create Name,Surname,race,class,male|female[,appearance values...]";
+
+        CA::CreateParse const parsed = CA::ParseCreate(text);
+        switch (parsed.error)
+        {
+            case CA::CreateError::None:         break;
+            case CA::CreateError::BadQuotes:    return CreateRefused(handler, fmt::format("a quote is not closed or has text around it. {}", usage));
+            case CA::CreateError::TooFewFields: return CreateRefused(handler, fmt::format("name, surname, race, class and gender are needed (the surname may stay empty: Max,,human,...). {}", usage));
+            case CA::CreateError::MissingName:  return CreateRefused(handler, "the first name is missing");
+            case CA::CreateError::MissingRace:  return CreateRefused(handler, "the race is missing");
+            case CA::CreateError::MissingClass: return CreateRefused(handler, "the class is missing");
+            case CA::CreateError::BadGender:    return CreateRefused(handler, "the gender must be male or female (m/f, 0/1)");
+            case CA::CreateError::BadValue:     return CreateRefused(handler, fmt::format("appearance value {} is not a number from 0 to 255", parsed.badField));
+        }
+        CA::CreateSpec const& spec = parsed.spec;
+
+        if (spec.name.find_first_of(" \t") != std::string::npos)
+            return CreateRefused(handler, fmt::format("the first name '{}' must be one word", spec.name));
+        std::string surname = spec.surname;
+        if (!CA::SurnameFitsCore(surname, utf8length(surname)))
+            return CreateRefused(handler, "the surname is longer than 48 characters or holds a character a name cannot have");
+
+        uint8 const race = ParseRace(spec.race);
+        if (!race)
+            return CreateRefused(handler, fmt::format("unknown race '{}'", spec.race));
+        uint8 const cls = ParseClass(spec.cls);
+        if (!cls)
+            return CreateRefused(handler, fmt::format("unknown class '{}'", spec.cls));
+
+        WorldSession* sess = handler->GetSession();
+        auto r = Playerbot::V2::BotCharacterFactory::Create(sess, spec.name, race, cls, spec.gender, surname, spec.customization);
+        if (!r.ok)
+            return CreateRefused(handler, r.reason);
+
+        std::string name;
+        sCharacterCache->GetCharacterNameByGuid(r.guid, name);
+        std::string const shown = surname.empty() ? name : name + " " + surname;
+        handler->PSendSysMessage("Created '%s' (guid %s) - race %u class %u gender %u - marked as V2 bot.",
+                                 shown.c_str(), r.guid.ToString().c_str(), race, cls, spec.gender);
+
+        auto login = Playerbot::Services::SessionMgr().LoginBot(r.guid);
+        if (!login.ok)
+        {
+            handler->PSendSysMessage("Spawn-login refused: %s - use `.playerbot login %s` later.",
+                                     login.reason.c_str(), name.c_str());
+            return true;
+        }
+        handler->PSendSysMessage("Spawn-login submitted - bot enters world on next DB callback.");
+        return true;
+    }
+
+    static bool RenameRefused(ChatHandler* handler, std::string const& text)
+    {
+        handler->PSendSysMessage("rename failed: %s", text.c_str());
+        handler->SetSentErrorMessage(true);
+        return false;
+    }
+
+    // .playerbot rename <old name> [<old surname>] <new name> [<new surname>]
+    // .playerbot rename <new name> [<new surname>]                              (the selected bot)
+    //
+    // Renames a PlayerbotV2 bot (a character of the bot account pool), name and surname, the way the core's rename does:
+    // characters.name and characters.surname in one transaction, declined names dropped, CharacterCache updated (which
+    // tells every client to ask for the name again). A bot in the world keeps playing under its new name. One or two
+    // words with a bot selected rename the selected bot; otherwise the first word, or the first two when they are a bot's
+    // name and surname, name the bot. Quotes keep a surname with blanks together. A new surname left out removes it.
+    static bool HandleRename(ChatHandler* handler, Tail args)
+    {
+        if (!Playerbot::Services::Initialized())
+        {
+            handler->SendSysMessage("PlayerbotV2 not initialized.");
+            return false;
+        }
+        namespace CA = Playerbot::V2::BotCreateArgs;
+        static constexpr char const* usage = "usage: .playerbot rename <old name> [old surname] <new name> [new surname], or select the bot: .playerbot rename <new name> [new surname]";
+
+        auto const words = CA::SplitFields(std::string_view(args), ' ');
+        if (!words)
+            return RenameRefused(handler, fmt::format("a quote is not closed or has text around it. {}", usage));
+        if (words->empty())
+            return RenameRefused(handler, usage);
+
+        // Only bots of the bot account pool: never a player's own character, also not one marked as a bot.
+        auto isManagedBot = [](ObjectGuid guid)
+        {
+            return !guid.IsEmpty() && Playerbot::Services::Lifecycle().is_bot(guid.GetCounter())
+                && Playerbot::Services::Accounts().is_pool_account(sCharacterCache->GetCharacterAccountIdByGuid(guid));
+        };
+        // A selected bot is meant when only a new name (and surname) is typed.
+        Player* selected = handler->GetSession() ? handler->getSelectedPlayer() : nullptr;
+        bool const useTarget = words->size() <= 2 && selected && isManagedBot(selected->GetGUID());
+
+        CA::RenameSplit const split = CA::SplitRename(*words, useTarget, [](std::string const& word) -> std::optional<std::string>
+        {
+            std::string name = word;
+            if (!normalizePlayerName(name))
+                return std::nullopt;
+            ObjectGuid const g = sCharacterCache->GetCharacterGuidByName(name);
+            if (g.IsEmpty())
+                return std::nullopt;
+            return sCharacterCache->GetCharacterSurnameByGuid(g);
+        });
+        if (!split.ok)
+        {
+            if (!useTarget && words->size() >= 2)
+                return RenameRefused(handler, fmt::format("no character named '{}' exists (or select the bot). {}", (*words)[0], usage));
+            return RenameRefused(handler, fmt::format("select a bot or name it and its new name. {}", usage));
+        }
+
+        ObjectGuid guid;
+        if (useTarget)
+            guid = selected->GetGUID();
+        else
+        {
+            std::string typedOld = split.oldName;
+            if (normalizePlayerName(typedOld))
+                guid = sCharacterCache->GetCharacterGuidByName(typedOld);
+        }
+        if (guid.IsEmpty())
+            return RenameRefused(handler, fmt::format("no character named '{}' exists", split.oldName));
+        std::string oldName;
+        sCharacterCache->GetCharacterNameByGuid(guid, oldName);
+        std::string const oldSurname = sCharacterCache->GetCharacterSurnameByGuid(guid);
+
+        if (!isManagedBot(guid))
+            return RenameRefused(handler, fmt::format("'{}' is not a PlayerbotV2 bot - only bots can be renamed with this command", oldName));
+        Player* online = ObjectAccessor::FindConnectedPlayer(guid);
+        if (online && !Playerbot::Services::SessionMgr().IsHeadless(guid))
+            return RenameRefused(handler, fmt::format("'{}' is played from a game client right now", oldName));
+
+        // The core's name rules, as `.character rename` and the rename screen apply them.
+        std::string newName = split.newName;
+        if (!normalizePlayerName(newName))
+            return RenameRefused(handler, fmt::format("'{}' is not a valid name", split.newName));
+        LocaleConstant const locale = handler->GetSession() ? handler->GetSession()->GetSessionDbcLocale() : sWorld->GetDefaultDbcLocale();
+        if (ResponseCodes const code = ObjectMgr::CheckPlayerName(newName, locale, true); code != CHAR_NAME_SUCCESS)
+            return RenameRefused(handler, fmt::format("the core refuses the name '{}' (code {}: too long or short, wrong letters, or not allowed)", newName, uint32(code)));
+        if (WorldSession* session = handler->GetSession())
+            if (!session->HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME) && sObjectMgr->IsReservedName(newName))
+                return RenameRefused(handler, fmt::format("the name '{}' is reserved", newName));
+        bool const nameChanges = newName != oldName;
+        if (nameChanges)
+        {
+            if (CharacterCacheEntry const* other = sCharacterCache->GetCharacterCacheByName(newName); other && other->Guid != guid)
+                return RenameRefused(handler, fmt::format("the name '{}' is already in use", newName));
+            CharacterDatabasePreparedStatement* check = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHECK_NAME);
+            check->setString(0, newName);
+            if (CharacterDatabase.Query(check))
+                return RenameRefused(handler, fmt::format("the name '{}' is already in use", newName));
+        }
+        std::string newSurname = split.newSurname;
+        if (!CA::SurnameFitsCore(newSurname, utf8length(newSurname)))
+            return RenameRefused(handler, "the surname is longer than 48 characters or holds a character a name cannot have");
+        if (!nameChanges && newSurname == oldSurname)
+            return RenameRefused(handler, fmt::format("'{}' already has that name", oldName));
+
+        // Name, surname and the dropped declined names in one transaction, as WorldSession::HandleCharRenameCallBack does.
+        ObjectGuid::LowType const lowGuid = guid.GetCounter();
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_NAME_BY_GUID);
+        stmt->setString(0, newName);
+        stmt->setUInt64(1, lowGuid);
+        trans->Append(stmt);
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_SURNAME);
+        stmt->setString(0, newSurname);
+        stmt->setUInt64(1, lowGuid);
+        trans->Append(stmt);
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_DECLINED_NAME);
+        stmt->setUInt64(0, lowGuid);
+        trans->Append(stmt);
+        CharacterDatabase.CommitTransaction(trans);
+
+        // A bot in the world saves its name with every save, so it has to carry the new one (`.character rename` does the same).
+        if (online)
+            online->SetName(newName);
+        sCharacterCache->UpdateCharacterData(guid, newName);
+        sCharacterCache->UpdateCharacterSurname(guid, newSurname);
+
+        // The old first name goes back to the bot name pool (no-op when it did not come from there), the new one is bound
+        // to this bot like a name `.playerbot create` was given.
+        if (nameChanges)
+        {
+            Playerbot::V2::Fleet::BotNamePool::Release(oldName);
+            Playerbot::V2::Fleet::BotNamePool::BindToCharacter(newName, lowGuid);
+        }
+
+        auto full = [](std::string const& name, std::string const& surname) { return surname.empty() ? name : name + " " + surname; };
+        if (WorldSession* session = handler->GetSession())
+            sLog->OutCommand(session->GetAccountId(), "GM {} (Account: {}) renamed bot {} ({}) to {}",
+                session->GetPlayerName(), session->GetAccountId(), full(oldName, oldSurname), guid.ToString(), full(newName, newSurname));
+        else
+            sLog->OutCommand(0, "CONSOLE renamed bot {} ({}) to {}", full(oldName, oldSurname), guid.ToString(), full(newName, newSurname));
+
+        handler->PSendSysMessage("Renamed '%s' to '%s' (guid %s).", full(oldName, oldSurname).c_str(), full(newName, newSurname).c_str(), guid.ToString().c_str());
+        if (!CharacterCache::AreSurnamesEnabled() && !newSurname.empty())
+            handler->SendSysMessage("Note: Classic.CharacterSurnames is off, the surname is stored but not shown.");
+        if (online && online->GetGroup())
+            handler->SendSysMessage("Note: the group list shows the new name after the bot rejoins the group (party frames ask for the name again at once).");
         return true;
     }
 

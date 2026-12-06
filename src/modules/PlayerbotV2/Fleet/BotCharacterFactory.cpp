@@ -33,6 +33,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <tuple>
 
 namespace Playerbot::V2 {
 
@@ -261,6 +262,107 @@ bool IsBotAppearanceValid(uint8 race, uint8 gender, uint8 cls, std::vector<std::
     return true;
 }
 
+using AllowedCustomizationList = std::vector<std::pair<ChrCustomizationOptionEntry const*, std::vector<ChrCustomizationChoiceEntry const*>>>;
+
+// AllowedCustomizations in the order the character creator lists them: options by their UI order, the choices of each
+// option by theirs (ids break ties). This is the numbering `.playerbot create Name,Surname,race,class,gender,v1,...` uses.
+AllowedCustomizationList CreatorOrderedCustomizations(uint8 race, uint8 gender, uint8 cls)
+{
+    AllowedCustomizationList list = AllowedCustomizations(race, gender, cls);
+    std::ranges::stable_sort(list, [](auto const& a, auto const& b)
+    {
+        return std::tie(a.first->UiOrderIndex, a.first->SortIndex, a.first->ID) < std::tie(b.first->UiOrderIndex, b.first->SortIndex, b.first->ID);
+    });
+    for (auto& [opt, choices] : list)
+        std::ranges::stable_sort(choices, [](ChrCustomizationChoiceEntry const* a, ChrCustomizationChoiceEntry const* b)
+        {
+            return std::tie(a->UiOrderIndex, a->SortOrder, a->ID) < std::tie(b->UiOrderIndex, b->SortOrder, b->ID);
+        });
+    return list;
+}
+
+std::string CustomizationOptionName(ChrCustomizationOptionEntry const* opt, LocaleConstant locale)
+{
+    char const* name = opt->Name[locale];
+    if (!name || !*name)
+        name = opt->Name[LOCALE_enUS];
+    return (name && *name) ? std::string(name) : fmt::format("option {}", opt->ID);
+}
+
+// "1 Skin Color 1-10, 2 Face 1-12, ...": what each position of the value list sets and the numbers it takes.
+std::string DescribeCustomizations(AllowedCustomizationList const& list, LocaleConstant locale)
+{
+    if (list.empty())
+        return "this race and sex have no appearance options";
+    std::string out;
+    for (size_t i = 0; i < list.size(); ++i)
+    {
+        if (i)
+            out += ", ";
+        out += fmt::format("{} {} 1-{}", i + 1, CustomizationOptionName(list[i].first, locale), list[i].second.size());
+    }
+    return out;
+}
+
+// The appearance the GM chose (`wanted`, see BotCharacterFactory::Create), the unchosen options rolled around it.
+// False with `error` set when a value does not fit the race/sex/class.
+bool PickCustomizations(uint8 race, uint8 gender, uint8 cls, std::vector<uint32> const& wanted, LocaleConstant locale,
+    std::vector<UF::ChrCustomizationChoice>& out, std::string& error)
+{
+    AllowedCustomizationList const list = CreatorOrderedCustomizations(race, gender, cls);
+
+    std::vector<CustomizationRollOption> rollOptions;
+    for (auto const& [opt, choices] : list)
+    {
+        CustomizationRollOption ro;
+        ro.id = opt->ID;
+        for (ChrCustomizationChoiceEntry const* c : choices)
+        {
+            CustomizationRollChoice rc;
+            rc.id = c->ID;
+            if (ChrCustomizationReqEntry const* req = sChrCustomizationReqStore.LookupEntry(c->ChrCustomizationReqID);
+                req && req->GetFlags().HasFlag(ChrCustomizationReqFlag::HasRequirements))
+                if (auto const* required = sDB2Manager.GetRequiredCustomizationChoices(req->ID))
+                    for (auto const& [optionId, anyOf] : *required)
+                        rc.needsOneOf.push_back(anyOf);
+            ro.choices.push_back(std::move(rc));
+        }
+        rollOptions.push_back(std::move(ro));
+    }
+
+    static thread_local std::mt19937 pick_rng{std::random_device{}()};
+    CustomizationPickResult const picked = PickCustomizationChoices(rollOptions, wanted, pick_rng);
+    switch (picked.error)
+    {
+        case CustomizationPickError::None:
+            break;
+        case CustomizationPickError::TooManyValues:
+            error = fmt::format("{} appearance values given, race {} sex {} class {} has {} options: {}",
+                wanted.size(), race, gender, cls, list.size(), DescribeCustomizations(list, locale));
+            return false;
+        case CustomizationPickError::ValueOutOfRange:
+            error = fmt::format("appearance value {} ({}) is {}, allowed 1-{} (0 = random). Options: {}",
+                picked.option + 1, CustomizationOptionName(list[picked.option].first, locale), wanted[picked.option],
+                list[picked.option].second.size(), DescribeCustomizations(list, locale));
+            return false;
+        case CustomizationPickError::DependencyUnmet:
+            error = fmt::format("appearance value {} ({}) = {} does not go with the other chosen values "
+                "(it exists only together with other choices of another option)",
+                picked.option + 1, CustomizationOptionName(list[picked.option].first, locale), wanted[picked.option]);
+            return false;
+    }
+
+    for (auto const& [optionId, choiceId] : picked.choices)
+    {
+        UF::ChrCustomizationChoice entry;
+        entry.ChrCustomizationOptionID = optionId;
+        entry.ChrCustomizationChoiceID = choiceId;
+        out.push_back(entry);
+    }
+    std::ranges::sort(out, {}, &UF::ChrCustomizationChoice::ChrCustomizationOptionID);
+    return true;
+}
+
 } // anonymous
 
 BotCharacterFactory::Result BotCharacterFactory::Create(
@@ -269,7 +371,8 @@ BotCharacterFactory::Result BotCharacterFactory::Create(
     uint8              race,
     uint8              charClass,
     uint8              gender,
-    std::string const& surname)
+    std::string const& surname,
+    std::vector<uint32> const& customization)
 {
     if (!IsRacePlayable(race))
         return {false, fmt::format("race {} is not playable", race), {}};
@@ -307,6 +410,16 @@ BotCharacterFactory::Result BotCharacterFactory::Create(
     if (sCharacterCache->GetCharacterCacheByName(normalized))
         return {false, "name already in use", {}};
 
+    // An appearance the GM chose is checked before any account slot is taken, so a refused value leaves nothing behind.
+    std::vector<UF::ChrCustomizationChoice> chosenCustomizations;
+    bool const customizationChosen = std::ranges::any_of(customization, [](uint32 v) { return v != 0; });
+    if (customizationChosen)
+    {
+        std::string error;
+        if (!PickCustomizations(race, gender, charClass, customization, nameLocale, chosenCustomizations, error))
+            return {false, error, {}};
+    }
+
     // Acquire a slot from the dedicated bot account pool. The new char
     // is owned by that pool account, NOT the GM's. AcquireSlot returns 0
     // only if pool starvation (account creation refused) — see log.
@@ -342,7 +455,7 @@ BotCharacterFactory::Result BotCharacterFactory::Create(
     createInfo->Sex   = gender;
     createInfo->Name  = normalized;
 
-    for (UF::ChrCustomizationChoice const& c : RollCustomizations(race, gender, charClass))
+    for (UF::ChrCustomizationChoice const& c : customizationChosen ? chosenCustomizations : RollCustomizations(race, gender, charClass))
         createInfo->Customizations.push_back(c);
 
     // Temporary BotSession owned by the bot account. Player::Create reads

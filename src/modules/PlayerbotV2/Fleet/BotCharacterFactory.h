@@ -14,6 +14,7 @@
 #include "ObjectGuid.h"
 #include <cstdint>
 #include <string>
+#include <vector>
 
 class WorldSession;
 
@@ -41,13 +42,20 @@ public:
     // in the same transaction as the character row — mirroring the core's
     // HandleCharCreateOpcode, which appends the surname UPDATE to the
     // create transaction rather than letting Player::Create write it.
+    //
+    // `customization` (`.playerbot create Name,Surname,race,class,gender,v1,v2,...`): the appearance the
+    // GM chose, one value per option in the order the character creator shows the options, each value
+    // the 1-based number of the choice as the creator counts them; 0 or a missing value is rolled.
+    // Empty = everything rolled, as before. Values the race/sex/class cannot take are refused (reason
+    // lists the options and their ranges) before any account slot or character is touched.
     static Result Create(
-        WorldSession*      ownerSession,
-        std::string const& name,
-        uint8              race,
-        uint8              charClass,
-        uint8              gender = 0,
-        std::string const& surname = "");
+        WorldSession*             ownerSession,
+        std::string const&        name,
+        uint8                     race,
+        uint8                     charClass,
+        uint8                     gender = 0,
+        std::string const&        surname = "",
+        std::vector<uint32> const& customization = {});
 
     // Re-roll the appearance of every bot character whose customizations the
     // client could reject (options or choices it doesn't offer) or that has
