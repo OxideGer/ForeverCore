@@ -1362,12 +1362,20 @@ void BotPopulationManager::ReleaseOfflineLoans(uint32 now_ms)
 
 void BotPopulationManager::CompanionUpkeep(BotId id, Player* p)
 {
-    if (Services::Owners().OwnerCharacter(id) == 0 || IsPlayersOwnCharacter(p))
+    if (Services::Owners().OwnerCharacter(id) == 0)
         return;
+    // A player's own alt keeps what the player gave it, unless Playerbot.AltBots.ClassQuestKit.Enable hands it the class quest kit.
+    if (IsPlayersOwnCharacter(p))
+    {
+        ApplyAltBotClassKit(id, p);
+        return;
+    }
     if (ReleaseLoan(id, p, getMSTime()))
         return;
     ::Playerbot::API api(p);
     api.learn_class_quest_spells_free();
+    if (Services::Config().class_quests_mark_done())
+        api.mark_class_quests_done();
     api.learn_trainer_spells_free();
     api.learn_weapon_skills_free();
     api.learn_riding_free();
@@ -1411,10 +1419,26 @@ static bool HunterOwnsAnyPet(Player const* p)
         || std::ranges::any_of(stable->StabledPets, [](Optional<PetStable::PetInfo> const& pet) { return pet.has_value(); });
 }
 
+// Playerbot.AltBots.ClassQuestKit.Enable: a player's own character played as a bot gets what a pool bot gets from its class quests
+// (Voidwalker, Bear Form, stances, Tame Beast...), the quests marked turned in with Playerbot.ClassQuests.MarkDone.Enable, and a
+// hunter's starter pet from level 10. Nothing else of the companion upkeep (talents, gear, trainer spells) touches an alt.
+void BotPopulationManager::ApplyAltBotClassKit(BotId id, Player* p)
+{
+    if (!p || !Services::Config().altbots_class_kit())
+        return;
+    ::Playerbot::API api(p);
+    uint32 const learned = api.learn_class_quest_spells_free();
+    uint32 const marked = Services::Config().class_quests_mark_done() ? api.mark_class_quests_done() : 0;
+    if (learned || marked)
+        TC_LOG_INFO("playerbot.v2", "[altbot_class_kit] {} L{}: +{} class quest spells, {} class quests marked turned in",
+            p->GetName(), uint32(p->GetLevel()), learned, marked);
+    GrantCompanionStarterPet(id, p);
+}
+
 void BotPopulationManager::GrantCompanionStarterPet(BotId id, Player* p)
 {
     // A player's own alt brought with `.playerbot summon` keeps what the player gave it, as in CompanionUpkeep.
-    if (p->GetClass() != CLASS_HUNTER || p->GetLevel() < 10 || IsPlayersOwnCharacter(p))
+    if (p->GetClass() != CLASS_HUNTER || p->GetLevel() < 10 || (IsPlayersOwnCharacter(p) && !Services::Config().altbots_class_kit()))
         return;
     // Granted once, but a hunter bot with no pet anywhere (none out, dismissed, stabled or unslotted) gets one again: a bot cannot tame a
     // beast of its own, so a petless hunter companion stays petless for good. The grant used to be marked even when the beast was not
@@ -2054,6 +2078,8 @@ void BotPopulationManager::FinishCompanionSetup(Player* bot, Player* owner, uint
                 bot->SetPower(POWER_MANA, bot->GetMaxPower(POWER_MANA));
         }
     }
+    else
+        ApplyAltBotClassKit(id, bot);
 
     // Its own place in a ring around the owner, so companions don't stand inside each other.
     FormationOffset slot_offset{ 5.0f, 0.0f };

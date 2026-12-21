@@ -1123,6 +1123,9 @@ public:
     // spell is its class's (and race's) in the skill data. A level 10+ hunter also learns the pet-handling spells.
     // The totem tools and other reagents come from ClassicSupplies. Returns spells learned.
     uint32 learn_class_quest_spells_free();
+    // Marks the class quests whose abilities this bot now knows as turned in, with the quests before them in their chain
+    // (Playerbot.ClassQuests.MarkDone.Enable). A quest still in the log is dropped from it first. Returns how many were marked.
+    uint32 mark_class_quests_done();
     // The pet a level 10+ hunter tames on its Taming the Beast quest, for a bot that never does the quest (owner
     // companions). The caller grants it once per bot (a persisted flag): a pet the owner abandons stays abandoned.
     //   Tamed      a pet of `entry` was tamed, summoned and saved (summonedPetNumber persisted)

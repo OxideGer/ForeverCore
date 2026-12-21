@@ -218,6 +218,7 @@ public:
     // A hunter companion's starter pet, granted once per bot (OwnerRegistry::StarterPetGranted). When it cannot be given yet (the bot is
     // still on its way to the owner, in combat, mounted...) the bot waits in pending_pet_grants_ and is tried again every second.
     void GrantCompanionStarterPet(BotId id, Player* p);
+    void ApplyAltBotClassKit(BotId id, Player* p);
     // Hunter companions whose pet grant answered "not now": bot -> first refused at (getMSTime). DrainPetGrants tries them again.
     std::unordered_map<uint64, uint32> pending_pet_grants_;
     uint32 last_pet_grant_try_ms_ = 0;

@@ -14,6 +14,7 @@
 #include "../Bot/World/ZonePicker.h"
 #include "QuestDef.h"
 #include "../Services.h"
+#include "../Util/ConfigReader.h"
 #include "OwnerRegistry.h"
 #include "../Bot/ClassTables.h"   // IsVanillaRealm, role -> spec
 #include "../Creator/CreatorProfessions.h"   // the primary professions table (skill, Apprentice spell, tool, starter recipe)
@@ -293,6 +294,8 @@ void BotSetupPipeline::LearnLevelKit(Player* bot)
     // Class quest abilities (Voidwalker, Bear Form, stances, totems...) no trainer sells; the hunter pet is
     // DoAcquireMount's, so no pet entry here.
     uint32 const quest_spells = api.learn_class_quest_spells_free();
+    if (Services::Config().class_quests_mark_done())
+        api.mark_class_quests_done();
     uint32 const spells = api.learn_trainer_spells_free();
     uint32 const weapon_skills = api.learn_weapon_skills_free();
     // Lockpicking at the level's cap (level x 5), as the rogue a player levels has it: a player raises it on the boxes and doors on the

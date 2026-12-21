@@ -12461,6 +12461,7 @@ struct ClassQuestTeach
 {
     uint32 quest_id;
     std::vector<uint32> spells;
+    bool class_quest = false;   // a class restriction or class quest sort: the quests MarkDone may turn in
 };
 
 bool IsClassSkillLineSpell(uint32 spellId)
@@ -12534,10 +12535,16 @@ std::vector<ClassQuestTeach> BuildClassQuestTeaches()
         std::ranges::sort(spells);
         spells.erase(std::unique(spells.begin(), spells.end()), spells.end());
         if (!spells.empty())
-            out.push_back({ questId, std::move(spells) });
+            out.push_back({ questId, std::move(spells), classQuest });
     }
     TC_LOG_INFO("playerbot.api", "[API::class_quest_spells] {} quests teach class abilities", out.size());
     return out;
+}
+
+std::vector<ClassQuestTeach> const& ClassQuestTeaches()
+{
+    static std::vector<ClassQuestTeach> const teaches = BuildClassQuestTeaches();
+    return teaches;
 }
 
 // Hunter pet handling (ike3 LearnPetSpells): the Taming/Training the Beast chain at level 10. Kept as ids as well as
@@ -12557,7 +12564,7 @@ bool KnowsSpellOrHigherRank(Player const* p, SpellInfo const* info)
 uint32 API::learn_class_quest_spells_free()
 {
     if (!p_) return 0;
-    static std::vector<ClassQuestTeach> const teaches = BuildClassQuestTeaches();
+    std::vector<ClassQuestTeach> const& teaches = ClassQuestTeaches();
     static bool const petSpellsChecked = []
     {
         for (uint32 spellId : kHunterPetSpells)
@@ -12641,6 +12648,64 @@ uint32 API::learn_class_quest_spells_free()
     return learned;
 }
 
+
+uint32 API::mark_class_quests_done()
+{
+    if (!p_) return 0;
+    uint8 const level = p_->GetLevel();
+    uint32 marked = 0;
+
+    auto turnIn = [&](Quest const* q)
+    {
+        uint32 const questId = q->GetQuestId();
+        if (q->IsRepeatable() || p_->IsQuestRewarded(questId))
+            return;
+        // In the log: dropped as the client's abandon does (its source item and the items it handed out go with it).
+        if (p_->GetQuestStatus(questId) != QUEST_STATUS_NONE)
+        {
+            p_->TakeQuestSourceItem(questId, false);
+            p_->RemoveActiveQuest(questId);
+            if (q->GetLimitTime())
+                p_->RemoveTimedQuest(questId);
+            p_->AbandonQuest(questId);
+        }
+        p_->SetRewardedQuest(questId);
+        ++marked;
+    };
+
+    for (ClassQuestTeach const& teach : ClassQuestTeaches())
+    {
+        if (!teach.class_quest)
+            continue;
+        Quest const* quest = sObjectMgr->GetQuestTemplate(teach.quest_id);
+        if (!quest || !p_->SatisfyQuestClass(quest, false) || !p_->SatisfyQuestRace(quest, false))
+            continue;
+        if (level < p_->GetQuestMinLevel(quest))
+            continue;
+        // Only once every ability of the quest is known (a higher rank counts): a quest sorted under a class but open to every
+        // class in its columns teaches nothing to the other classes, so it stays theirs, and a spell this data cannot teach
+        // leaves the quest open for the bot to do.
+        bool const knowsAll = std::ranges::all_of(teach.spells, [this](uint32 spellId)
+        {
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+            return info && KnowsSpellOrHigherRank(p_, info);
+        });
+        if (!knowsAll)
+            continue;
+        // The quest and the ones before it in its chain (Taming the Beast 1-3 before the quest that teaches).
+        std::unordered_set<uint32> seen;
+        for (Quest const* q = quest; q && seen.insert(q->GetQuestId()).second;)
+        {
+            turnIn(q);
+            int32 const prev = q->GetPrevQuestId();
+            q = prev ? sObjectMgr->GetQuestTemplate(uint32(std::abs(prev))) : nullptr;
+        }
+    }
+    if (marked)
+        TC_LOG_INFO("playerbot.api", "[API::class_quests_done] {} (L{}) has {} class quests marked turned in", p_->GetName(),
+            uint32(level), marked);
+    return marked;
+}
 namespace
 {
 // A granted pet is one the hunter has raised: a fresh tame is Rebellious (no training points, so no Bite or Claw), Unhappy (x0.75 damage, Pet::GetHappinessDamageMod)

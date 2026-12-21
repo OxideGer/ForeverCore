@@ -393,6 +393,8 @@ public:
     bool remote_questshare_enable() const { return remote_questshare_enable_; }
     bool remote_questshare_auto()   const { return remote_questshare_auto_; }
     bool remote_questloot_enable()  const { return remote_questloot_enable_; }
+    bool altbots_class_kit()        const { return altbots_class_kit_; }
+    bool class_quests_mark_done()   const { return class_quests_mark_done_; }
     bool behavior_formation()          const { return bhv_formation_; }
     bool behavior_distance_order()      const { return bhv_distance_order_; }
     bool behavior_owner_main_tank()     const { return bhv_owner_main_tank_; }
@@ -773,6 +775,7 @@ private:
     bool   remote_sales_enable_ = false, remote_sales_single_ = true, remote_sales_all_ = true;
     bool   remote_gearshare_enable_ = false, remote_gearshare_auto_ = false;
     bool   remote_questshare_enable_ = false, remote_questshare_auto_ = false, remote_questloot_enable_ = false;
+    bool   altbots_class_kit_ = false, class_quests_mark_done_ = false;
     bool   bhv_formation_            = true;
     bool   bhv_distance_order_       = true;
     bool   bhv_owner_main_tank_      = true;

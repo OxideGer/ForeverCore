@@ -3939,6 +3939,10 @@ void Module::OnLevelUp(Player* p, uint8 new_level)
     // Riding (vanilla: apprentice and the race's mount at 40, journeyman and the swift mount at 60). The call does nothing below 40 and
     // when the skill and mount are already there, so a level past 40 (or a jump over it) is safe to hand to it.
     uint32 const riding = new_level >= 40 ? api.learn_riding_free() : 0;
+    // Class quests whose abilities it now knows: turned in (Playerbot.ClassQuests.MarkDone.Enable); an alt only with the alt bot kit.
+    if (Services::Config().class_quests_mark_done()
+        && (Services::Accounts().is_pool_account(p->GetSession()->GetAccountId()) || Services::Config().altbots_class_kit()))
+        api.mark_class_quests_done();
     TC_LOG_INFO("playerbot.v2", "[levelup] {} reached L{} (class {} zone {}): +{} trainer spells, +{} class quest spells, +{} weapon skills, +{} riding",
         p->GetName(), uint32(new_level), uint32(p->GetClass()), p->GetZoneId(), spells, quest_spells, weapon_skills, riding);
 }

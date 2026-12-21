@@ -1087,6 +1087,15 @@ Playerbot.Remote.QuestShare.Enable = 0
 Playerbot.Remote.QuestShare.Auto.Enable = 0
 Playerbot.Remote.QuestLoot.Enable = 0
 
+#   Playerbot.AltBots.ClassQuestKit.Enable  a player's own character played as a bot (alt bot) also gets the class quest
+#                                           abilities (Voidwalker, Bear Form, stances, Tame Beast...) and, as a hunter from
+#                                           level 10, a starter pet, as pool and hired bots do. Default 0.
+#   Playerbot.ClassQuests.MarkDone.Enable   the class quests whose abilities a bot got this way are marked turned in (with
+#                                           the quests before them in the chain), so quest givers stop offering them and the
+#                                           quest log drops them. Applies to bots and, with ClassQuestKit, alt bots. Default 0.
+Playerbot.AltBots.ClassQuestKit.Enable = 0
+Playerbot.ClassQuests.MarkDone.Enable = 0
+
 #   Playerbot.Gear.MaxTier       the best raid tier RaidGear may pick, as an effective item level ceiling (approximate
 #                                Classic boundaries): 0 = pre-raid / dungeon gear only (item level 63: Dire Maul, BRS,
 #                                Scholomance, Stratholme, UBRS), 1 = Molten Core / Onyxia (76), 2 = Blackwing Lair (83),
