@@ -1,0 +1,56 @@
+[progress_together]
+
+###################################################################################################
+# PROGRESS TOGETHER
+#
+#    ProgressTogether.Enable
+#        Description: Groups progress together, led by the group leader.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+ProgressTogether.Enable = 0
+
+#    ProgressTogether.ShareAcceptedQuests
+#        Description: A quest the leader accepts is added to every member who may take it
+#                     (class, race, profession and level are checked).
+#        Default:     1
+
+ProgressTogether.ShareAcceptedQuests = 1
+
+#    ProgressTogether.ShareProgress
+#        Description: Kills, looted quest items, used objects and talks of one member count for
+#                     all members that have the quest, at any distance.
+#        Default:     1
+
+ProgressTogether.ShareProgress = 1
+
+#    ProgressTogether.ShareCompletion
+#        Description: When the leader's quest is complete, it is complete (ready to turn in)
+#                     for every member that has it. Missing quest items are given.
+#        Default:     1
+
+ProgressTogether.ShareCompletion = 1
+
+#    ProgressTogether.LevelCap
+#        Description: Members can not out-level the leader: at the leader's level they stop one
+#                     XP point short of the next level. When the leader levels up, members follow.
+#        Default:     1
+
+ProgressTogether.LevelCap = 1
+
+#    ProgressTogether.BotChat
+#        Description: Bots say in chat what they did for a shared quest and how many are left.
+#        Default:     1
+
+ProgressTogether.BotChat = 1
+
+#    ProgressTogether.DropTrashWhenFull
+#        Description: When a shared quest item does not fit, a bot or alt throws away grey (poor)
+#                     items until it fits. Off: the member shouts that its bags are full and gets
+#                     nothing. Real players never lose items.
+#        Default:     0
+
+ProgressTogether.DropTrashWhenFull = 0
+
+#
+###################################################################################################

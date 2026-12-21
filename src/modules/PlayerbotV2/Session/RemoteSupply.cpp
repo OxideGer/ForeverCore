@@ -26,6 +26,7 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "PathGenerator.h"
@@ -625,9 +626,22 @@ void HandleCancel(WorldSession* sess, uint32 seq, std::vector<std::string> const
     wire.send(sess, seq, kCancelResp, { wire.escape(token), stopped ? RI::Answer::Ok : RI::Answer::State, std::to_string(stopped) });
 }
 
+// The vendor of this leg as it stands in the world now: its spawn may walk a path or stand behind a counter, away from the
+// spawn point in the database. Null while its grid is not loaded (the bot then walks to the spawn point until it is).
+Creature* LiveVendor(Player* bot, Leg const& leg)
+{
+    auto const range = bot->GetMap()->GetCreatureBySpawnIdStore().equal_range(leg.vendor.spawn);
+    for (auto it = range.first; it != range.second; ++it)
+        if (it->second->IsAlive())
+            return it->second;
+    return bot->FindNearestCreature(leg.vendor.creature, 40.0f, true);   // same NPC from another spawn nearby
+}
+
 void BuyLeg(Player* bot, Leg& leg, ObjectGuid owner, char const* tag)
 {
-    Creature* vendor = bot->FindNearestCreature(leg.vendor.creature, 15.0f, true);
+    Creature* vendor = LiveVendor(bot, leg);
+    if (vendor && !bot->IsWithinDistInMap(vendor, INTERACTION_DISTANCE))
+        vendor = nullptr;
     bool const sells = vendor && bot->GetNPCIfCanInteractWith(vendor->GetGUID(), UNIT_NPC_FLAG_VENDOR, UNIT_NPC_FLAG_2_NONE);
     bool const repairs = vendor && leg.repair && bot->GetNPCIfCanInteractWith(vendor->GetGUID(), UNIT_NPC_FLAG_REPAIR, UNIT_NPC_FLAG_2_NONE);
     if (!sells && !repairs)
@@ -881,8 +895,17 @@ void Tick(uint32 now_ms)
         {
             Leg const& leg = r.legs[r.run.leg];
             gx = leg.vendor.x; gy = leg.vendor.y; gz = leg.vendor.z;
+            if (Creature const* live = LiveVendor(bot, leg))
+            {
+                // walk to the NPC itself; in reach counts like the game's interaction range (its body size included)
+                gx = live->GetPositionX(); gy = live->GetPositionY(); gz = live->GetPositionZ();
+                dist = bot->IsWithinDistInMap(live, INTERACTION_DISTANCE - 0.5f) ? 0.0f : bot->GetExactDist(live);
+            }
+            else
+                dist = bot->GetExactDist(gx, gy, gz);
         }
-        dist = bot->GetExactDist(gx, gy, gz);
+        if (returning)
+            dist = bot->GetExactDist(gx, gy, gz);
         uint32 const leg_before = r.run.leg;
         switch (AdvanceRun(r.run, now_ms, dist))
         {
