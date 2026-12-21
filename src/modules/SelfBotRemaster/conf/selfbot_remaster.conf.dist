@@ -1,0 +1,33 @@
+[selfbot_remaster]
+
+###################################################################################################
+# SELFBOT REMASTER
+#
+#    SelfBotRemaster.Enable
+#        Description: Players may let the server play their own character: .bot self, .selfbot and the
+#                     TortoiseForever Selfbot Panel. While this is on, the module answers these commands
+#                     instead of the older self bot of PlayerbotV2.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+SelfBotRemaster.Enable = 0
+
+#    SelfBotRemaster.TickMs
+#        Description: How often a session decides, in milliseconds (100 to 2000).
+#        Default:     250
+
+SelfBotRemaster.TickMs = 250
+
+#    SelfBotRemaster.AllowInBattlegrounds
+#        Description: Sessions also run in battlegrounds and arenas.
+#        Default:     0 - (they rest there)
+#                     1 - (they run there)
+
+SelfBotRemaster.AllowInBattlegrounds = 0
+
+#    SelfBotRemaster.AllowDrive
+#        Description: Players may choose "steer drive": the character walks to its target (up to 40 yards)
+#                     and out of dangers (up to 20 yards) by itself. Without it only short steps are taken.
+#        Default:     1
+
+SelfBotRemaster.AllowDrive = 1
