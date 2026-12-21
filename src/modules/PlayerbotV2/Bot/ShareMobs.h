@@ -2,6 +2,8 @@
 // Only a bot of the world asks (no owner, not led by a player); a player's own companions fight beside him as before.
 #pragma once
 
+#include "Bot/BotAI.h"
+#include "Bot/BotRegistry.h"
 #include "Bot/BotSnapshotView.h"
 #include "Bot/QuestObjectiveLocations.h"
 #include "Fleet/PlayerWorkAreas.h"
@@ -42,11 +44,20 @@ inline bool LeaveMob(BotSnapshotView const& s, NearbyUnit const& u)
     return c != WorkAreas::Claim::None;
 }
 
+// The world boss this bot is reserved for (Fleet/WorldBossResponder): its own fight, not one to leave to the players.
+inline bool OwnWorldBoss(BotSnapshotView const& s, NearbyUnit const& u)
+{
+    if (!u.is_elite_or_rare)
+        return false;
+    ::Playerbot::BotAI* ai = Services::Registry().ai(s.guid().GetCounter());
+    return ai && ai->world_boss_active() && ai->world_boss_order().boss == u.guid;
+}
+
 // Leave an elite or rare to the players: a bot of the world does not open on one (a quest boss with a long respawn was gone before the
 // player who needed it arrived). It still fights one that attacks it, and a player's own bots fight beside him as before.
 inline bool LeaveElite(BotSnapshotView const& s, NearbyUnit const& u)
 {
-    return u.is_elite_or_rare && Applies(s);
+    return u.is_elite_or_rare && Applies(s) && !OwnWorldBoss(s, u);
 }
 
 // LeaveElite for a mob that is not on this bot or its pet: one that attacks the bot is fought back, one that is fighting somebody else

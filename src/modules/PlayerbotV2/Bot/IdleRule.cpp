@@ -243,6 +243,7 @@ void RegisterAllIdleRules(IdleRuleRegistry& r)
     RegisterHunterPetRules(r);
     RegisterLootDrainRules(r);
     RegisterAmbientRules(r);
+    RegisterWorldBossRules(r);
     RegisterSurvivalRules(r);
     RegisterCoreFlowRules(r);
     RegisterOocConsumableRules(r);

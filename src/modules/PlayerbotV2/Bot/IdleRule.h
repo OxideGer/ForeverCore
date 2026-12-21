@@ -174,6 +174,7 @@ void RegisterHearthRules(IdleRuleRegistry& r);
 void RegisterHunterPetRules(IdleRuleRegistry& r);
 void RegisterLootDrainRules(IdleRuleRegistry& r);
 void RegisterAmbientRules(IdleRuleRegistry& r);
+void RegisterWorldBossRules(IdleRuleRegistry& r);   // idle:world_boss (Fleet/WorldBossResponder)
 void RegisterSurvivalRules(IdleRuleRegistry& r);
 void RegisterCoreFlowRules(IdleRuleRegistry& r);
 void RegisterOocConsumableRules(IdleRuleRegistry& r);

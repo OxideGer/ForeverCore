@@ -100,11 +100,12 @@ enum class CoordSignal : uint8_t
     // and form the group around the owner.
     OwnerSquadAssemble  = 30,
 
-    // ---- World boss / random encounters (publisher deferred) ----
-    // Subscribers ready; publisher needs world-boss detection
-    // infrastructure that doesn't exist yet. Stubbed here so the
-    // wiring is complete when detection lands. AGENT-AUDITED 2026-05-21:
-    // intentional pre-wired stub, not dead code.
+    // ---- World boss response ----
+    // Published by Fleet/WorldBossResponder (docs/playerbot/WORLD_BOSS_RESPONSE.md) once per boss and
+    // faction within Playerbot.WorldBoss.CooldownSeconds, when a living world boss on an open-world map
+    // fights or has stood ready for StandbySeconds. One event per faction: faction_mask has one bit.
+    // content_id = creature entry, content_name = boss name, target_low / map_id / x,y,z = the boss.
+    // BotGroupBuilder::OnWorldBossSpotted forms the faction's raid group and reports it back.
     WorldBossSpotted    = 40,
 
     // ---- M+ keystone group ----
@@ -124,6 +125,10 @@ struct CoordEvent
     uint32      faction_mask = 0;     // bit0=Alliance, bit1=Horde (0 = any)
     uint8       arena_type   = 0;     // ArenaTeamForming only: team size (2/3/5); 0 = not an arena
     std::string content_name;         // human-readable label for chat callouts ("Stormwind Adventurers raid")
+    // WorldBossSpotted only: the boss creature (guid counter; with map_id and content_id the full guid) and where it stands.
+    uint64      target_low   = 0;
+    uint32      map_id       = 0;
+    float       x = 0.f, y = 0.f, z = 0.f;
 };
 
 enum class CoordDispatch : uint8_t

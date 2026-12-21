@@ -383,6 +383,12 @@ void DispatchInGroup(BotAI& ai,
     if (ai.fallback_active() && ai.fallback_plan().map == snapshot.map_id())
         return;
 
+    // World-boss response (Fleet/WorldBossResponder): idle:world_boss walks the bot to the assembly point, holds it there until its
+    // group attacks and then sends it in by role. The follow / assist below would pull it to the bot leader or into the boss early.
+    // Once the bot fights, the group's fight runs as usual.
+    if (ai.world_boss_active() && !snapshot.in_combat())
+        return;
+
     // Auto-skull: when this bot is the group leader (or assistant in raids),
     // and the group is engaged, mark the lowest-HP attacking enemy with skull
     // (icon 7). Picks the lowest-HP target from the union of "things attacking

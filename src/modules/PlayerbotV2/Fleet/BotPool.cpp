@@ -3,6 +3,7 @@
 #include "BotAccountMgr.h"
 #include "BotPopulationManager.h"
 #include "OwnerRegistry.h"
+#include "WorldBossResponder.h"
 #include "../Services.h"
 #include "../Bot/BotAI.h"
 #include "../Bot/BotRegistry.h"
@@ -69,7 +70,9 @@ FreeFacts FreeFactsOf(Player const* bot, uint64 bot_id)
     f.teleporting = bot->IsBeingTeleported();
     Map const* map = bot->GetMap();
     f.on_instance_map = map && (map->IsDungeon() || map->IsBattlegroundOrArena());
-    f.world_busy = Services::Population().WorldSpawnerPending(bot_id) || Services::Population().IsWorldPlaced(bot_id);
+    f.world_pending = Services::Population().WorldSpawnerPending(bot_id);
+    f.world_busy = f.world_pending || Services::Population().IsWorldPlaced(bot_id);
+    f.reserved = ::Playerbot::V2::Fleet::WorldBossResponder::Get().IsReserved(bot_id);
     return f;
 }
 

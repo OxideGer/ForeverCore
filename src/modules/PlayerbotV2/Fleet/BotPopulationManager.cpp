@@ -1,4 +1,5 @@
 #include "BotPool.h"
+#include "WorldBossResponder.h"
 #include "Api/BotLanguage.h"
 #include "../Bot/Gear/WorldGearStart.h"
 #include "Creature.h"
@@ -4562,8 +4563,11 @@ bool BotPopulationManager::IsAmbientBot(BotId id, Player const* p) const
     auto it = pipeline_row_cache_.find(uint64(id));
     // A battleground JIT bot (jit tag still set) belongs to the queue filler, not to the world spawner.
     // A scenario bot is a test subject, not a resident: the world pool never recycles it, walks it away or places it.
+    // A bot reserved for a world-boss response (Fleet/WorldBossResponder) is the event's until it ends: no spawner pass logs it out,
+    // walks it off, moves it out of a crowd or drafts it elsewhere meanwhile.
     return it != pipeline_row_cache_.end() && it->second.dist_level > 0 && it->second.jit_tag.empty() && !Pool::IsScenarioBot(uint64(id))
-        && !IsPlayerOwnedAlt(id, p) && !(p && IsSoakAnchor(p->GetName()));   // a soak anchor stands in for a player, it is not a resident
+        && !IsPlayerOwnedAlt(id, p) && !(p && IsSoakAnchor(p->GetName()))   // a soak anchor stands in for a player, it is not a resident
+        && !WorldBossResponder::Get().IsReserved(uint64(id));
 }
 
 bool BotPopulationManager::AmbientFleetEnabled()

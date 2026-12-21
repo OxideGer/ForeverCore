@@ -1088,6 +1088,41 @@ public:
         fallback_plan_ = {};
         return fallback_active_.exchange(false, std::memory_order_relaxed);
     }
+    // World-boss response (Fleet/WorldBossResponder, docs/playerbot/WORLD_BOSS_RESPONSE.md): a reserved bot gathers at the
+    // assembly point near the boss and attacks only once its group has gathered (Engage). Written by the responder on the world
+    // thread, read by the bot worker (idle:world_boss, the InGroup layer), hence the mutex. Owner orders never touch it.
+    enum class WorldBossPhase : uint8 { Assemble = 0, Engage = 1 };
+    enum class WorldBossRole  : uint8 { Tank = 0, Healer = 1, Melee = 2, Ranged = 3 };
+    struct WorldBossOrder
+    {
+        bool           active   = false;
+        WorldBossPhase phase    = WorldBossPhase::Assemble;
+        WorldBossRole  role     = WorldBossRole::Melee;
+        ObjectGuid     boss;
+        uint32         map      = 0;
+        float          bx = 0.f, by = 0.f, bz = 0.f;   // the boss, refreshed every second
+        float          ax = 0.f, ay = 0.f, az = 0.f;   // the assembly point
+        bool           boss_in_combat = false;
+        uint32         engage_ms = 0;                  // when the attack was ordered (game time ms)
+    };
+    bool world_boss_active() const { return world_boss_active_.load(std::memory_order_relaxed); }
+    WorldBossOrder world_boss_order() const
+    { std::lock_guard<std::mutex> lk(fallback_mtx_); return world_boss_order_; }
+    void set_world_boss_order(WorldBossOrder o)
+    {
+        std::lock_guard<std::mutex> lk(fallback_mtx_);
+        o.active = true;
+        world_boss_order_ = o;
+        world_boss_active_.store(true, std::memory_order_relaxed);
+    }
+    // Returns true when an order was active.
+    bool end_world_boss_order()
+    {
+        std::lock_guard<std::mutex> lk(fallback_mtx_);
+        world_boss_order_ = {};
+        return world_boss_active_.exchange(false, std::memory_order_relaxed);
+    }
+
     // The owner hands the fight back (attack / assist / tank / pull / resume / run): clears both
     // the follow order and a fallback. Returns true when either was set.
     // Every order opens the 15 s order window (owner_order_window_open: a passive bot assists the owner's / the group's targets).
@@ -3813,6 +3848,8 @@ private:
     std::atomic<bool>  fallback_active_{false};
     PullBackPlan       pull_back_plan_;
     std::atomic<bool>  pull_back_active_{false};
+    WorldBossOrder     world_boss_order_;    // guarded by fallback_mtx_
+    std::atomic<bool>  world_boss_active_{false};
     OwnerUseOrder      owner_use_;
     std::atomic<bool>  use_stay_{false};
     std::atomic<bool>  owner_use_active_{false};

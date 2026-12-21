@@ -209,6 +209,7 @@ add_library(playerbot-v2-core STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/HireHooks.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/Commands/cs_playerbot_v2.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/Commands/cs_selftest.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/Commands/cs_playerbot_worldboss.cpp
 )
 target_sources(playerbot-v2-core
   PUBLIC

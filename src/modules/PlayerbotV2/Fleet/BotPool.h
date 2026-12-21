@@ -41,9 +41,11 @@ struct FreeFacts
     bool teleporting = false;
     bool on_instance_map = false;   // dungeon, raid, battleground or arena map
     bool world_busy = false;        // world spawner still setting it up, or it stands as a resident for a player
+    bool world_pending = false;     // world spawner still setting it up (part of world_busy)
+    bool reserved = false;          // reserved for a world-boss response (Fleet/WorldBossResponse.h) until that event ends
 };
 
-enum class Verdict : uint8_t { Free, NotAmbient, Committed, Absent, Dead, Grouped, Combat, Instanced, WorldBusy };
+enum class Verdict : uint8_t { Free, NotAmbient, Committed, Absent, Dead, Grouped, Combat, Instanced, WorldBusy, Reserved };
 
 // The one rule: ambient, in the world, alive, ungrouped, out of combat, not in an instance, not owner-bound, not held by
 // the world spawner. A Bg-committed bot is not free for a new fill (it is already confined to one).
@@ -51,6 +53,7 @@ constexpr Verdict CheckFree(FreeFacts const& f)
 {
     if (f.role == BotRole::Owned)  return Verdict::NotAmbient;
     if (f.role == BotRole::Bg)     return Verdict::Committed;
+    if (f.reserved)                return Verdict::Reserved;
     if (!f.in_world || f.teleporting) return Verdict::Absent;
     if (!f.alive)                  return Verdict::Dead;
     if (f.grouped)                 return Verdict::Grouped;
@@ -58,6 +61,16 @@ constexpr Verdict CheckFree(FreeFacts const& f)
     if (f.on_instance_map)         return Verdict::Instanced;
     if (f.world_busy)              return Verdict::WorldBusy;
     return Verdict::Free;
+}
+
+// The world-boss draft (Fleet/WorldBossResponse.h): the same rule, except that a resident the world spawner has placed may be drafted.
+// Those residents are the world bots near a boss; the event holds them as reserved and hands them back when it ends. A bot the spawner
+// is still setting up is not drafted.
+constexpr Verdict CheckDraftableForWorldBoss(FreeFacts f)
+{
+    if (!f.world_pending)
+        f.world_busy = false;
+    return CheckFree(f);
 }
 
 } // namespace Playerbot::Pool

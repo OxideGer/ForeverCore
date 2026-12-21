@@ -603,6 +603,43 @@ Playerbot.Lfg.BotGroups.LoginOffline = 0
 # minions and cultists there and walk to the nearest necropolis camp. 0 keeps them out of it. Read at the first use (restart).
 Playerbot.World.ScourgeInvasion = 1
 
+# World-boss response (Fleet/WorldBossResponder, docs/playerbot/WORLD_BOSS_RESPONSE.md). A living world boss (Creature::isWorldBoss) on an
+# open-world map (never a dungeon, raid, battleground or arena) that fights, or has stood ready for StandbySeconds, is answered once per
+# boss and faction within CooldownSeconds: one raid group of free world bots per faction (no owner, no player's group, not in an
+# instance, battleground or queue, not reserved for another boss, not in a fight of their own, MinLevel and up, within DetectionRadius of
+# the boss) is formed by the shared group builder. Its bots are reserved until the event ends: no spawner pass logs them out or moves
+# them, no other filler takes them. They gather at an assembly point near the boss and attack only when MinBots of the group stand
+# within AssembleRadius (tanks first, melee once the boss fights, ranged and healers at 25 y). The event ends on the boss's death,
+# despawn, reset (out of combat 30 s after the attack), EventTimeoutSeconds or a failed group (none formed in 3 min, never gathered in
+# 10 min, below MinBots, or nobody of it left within EngageRadius); the bots are released and their group is disbanded (a group a real
+# player has joined since is left alone). Real players' groups and bot companions are never drafted or changed.
+# Re-read every 15 s, so a `.reload config` takes effect without a restart. GM: .playerbot worldboss status | start [entry] | stop.
+#   Enable                1 = on, 0 = off (a running event ends at the next re-read)
+#   MinBots               smallest group that may answer (2..MaxBots); fewer free bots in reach = no response for that faction
+#   MaxBots               largest group per faction (2..40); role mix: 1 tank (2 from 15 bots), a healer per 5 bots (at least 2), rest DPS
+#   MinLevel              lowest bot level drafted
+#   DetectionRadius       yards from the boss a bot may be drafted from
+#   AssembleRadius        yards from the boss that count as gathered; the assembly point lies at half of it (at most 40 y)
+#   EngageRadius          yards from the boss that count as fighting (at least AssembleRadius)
+#   CooldownSeconds       one response per boss (creature entry) and faction within this time, counted from the start and again from the end
+#   StandbySeconds        an idle (not fighting) world boss counts as active after it has been seen this long; one in combat at once
+#   EventTimeoutSeconds   an event ends after this long whatever happens (at least 60)
+#   AllowNeutralResponse  0 = a boss hostile to neither faction is left alone; 1 = both factions answer it (they will pull it)
+#   Debug                 1 = a [world_boss] line per running event and second (phase, bots, boss in combat); 0 = only the few lines per
+#                         event (spotted, group formed, engages, released, ended), all with the prefix [world_boss]
+Playerbot.WorldBoss.Enable = 1
+Playerbot.WorldBoss.MinBots = 10
+Playerbot.WorldBoss.MaxBots = 20
+Playerbot.WorldBoss.MinLevel = 55
+Playerbot.WorldBoss.DetectionRadius = 500
+Playerbot.WorldBoss.AssembleRadius = 80
+Playerbot.WorldBoss.EngageRadius = 100
+Playerbot.WorldBoss.CooldownSeconds = 900
+Playerbot.WorldBoss.StandbySeconds = 60
+Playerbot.WorldBoss.EventTimeoutSeconds = 1800
+Playerbot.WorldBoss.AllowNeutralResponse = 0
+Playerbot.WorldBoss.Debug = 0
+
 # Small kindnesses of world bots for real players they pass: a priest's Fortitude, a mage's Intellect (mana users) or a druid's Mark
 # on a player who lacks it (one per player per BuffCooldownSec, whoever gives it), a heal from a passing priest, druid, paladin or
 # shaman for a player at or under HealHpPct health (one per player per HealCooldownSec, whoever gives it; the healer needs 40% mana,

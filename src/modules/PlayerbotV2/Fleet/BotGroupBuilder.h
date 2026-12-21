@@ -74,6 +74,15 @@ struct GroupRequest
     // 0 = not an arena. Threaded through to the deferred BgQueueIntent so
     // the leader queues the formed group via the Arena queue id.
     uint8       arena_type   = 0;
+    // Smallest group worth forming: fewer eligible bots and nothing is formed (default: a pair).
+    uint8       min_required = 2;
+    // WorldBossSpotted only: draft by Pool::CheckDraftableForWorldBoss (a resident the world spawner placed may be drafted; it
+    // is reserved for the event and handed back when it ends) and only bots on near_map within near_radius of (near_x, near_y),
+    // nearest first. near_radius 0 = no distance filter.
+    bool        world_boss   = false;
+    uint32      near_map     = 0;
+    float       near_x = 0.f, near_y = 0.f;
+    float       near_radius  = 0.f;
 };
 
 class BotGroupBuilder
