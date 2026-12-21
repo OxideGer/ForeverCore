@@ -58,7 +58,8 @@ struct Stop
 
 // The nearest vendor of the bot's map selling `item` for gold (not hostile, in Playerbot.Remote.Supply.VendorYards, a path
 // the pathfinder finds); the nearest such repair vendor.
-std::optional<Stop> VendorStop(Player* from, uint32 item);
+// `limited_range`: how far one with a limited stock of it may be.
+std::optional<Stop> VendorStop(Player* from, uint32 item, float limited_range);
 std::optional<Stop> RepairStop(Player* from);
 
 // Your last supply plan as PREP_REQ's camp status reads it.

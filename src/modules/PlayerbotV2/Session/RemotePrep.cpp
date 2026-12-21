@@ -83,6 +83,36 @@ struct BotRead
     std::vector<ToolOf> tools_missing;
 };
 
+// A vendor with a limited stock (healing and mana potions: 1 to 4, back after 2 hours) is only asked when it is this near: eight
+// bots walked 500 yards through Duskwood to the one goblin with 3 potions.
+constexpr float kLimitedStockYards = 120.0f;
+
+// What vendors sell as food, by required level: bread, meat, cheese, fish, fruit, mushrooms. The supply family knows bread only,
+// and a village inn often has no bread (Darkshire's sells cheese). Bots eat whatever restores health.
+struct FoodTier
+{
+    uint8 level;
+    std::array<uint32, 6> items;
+};
+constexpr std::array<FoodTier, 6> kFoodTiers{ {
+    { 1,  { 4540, 117, 2070, 787, 4536, 4604 } },
+    { 5,  { 4541, 2287, 414, 4592, 4537, 4605 } },
+    { 15, { 4542, 3770, 422, 4593, 4538, 4606 } },
+    { 25, { 4544, 3771, 1707, 4594, 4539, 4607 } },
+    { 35, { 4601, 4599, 3927, 21552, 4602, 4608 } },
+    { 45, { 8950, 8952, 8932, 8957, 8953, 8948 } },
+} };
+
+uint32 CarriedFood(Player* bot)
+{
+    uint32 n = 0;
+    for (FoodTier const& tier : kFoodTiers)
+        if (tier.level <= bot->GetLevel())
+            for (uint32 item : tier.items)
+                n += bot->GetItemCount(item, false);
+    return n;
+}
+
 uint32 Carried(Player* bot, CS::SupplyFamily const& fam)
 {
     uint32 n = 0;
@@ -104,7 +134,7 @@ Buy FindBuy(Player* bot, CS::SupplyFamily const& fam)
         if (!t || bot->CanUseItem(t) != EQUIP_ERR_OK)
             continue;
         ++tries;
-        if (std::optional<RemoteSupply::Stop> s = RemoteSupply::VendorStop(bot, it->item))
+        if (std::optional<RemoteSupply::Stop> s = RemoteSupply::VendorStop(bot, it->item, kLimitedStockYards))
         {
             b.item = it->item;
             b.stack = std::max<uint32>(t->GetMaxStackSize(), 1);
@@ -113,6 +143,39 @@ Buy FindBuy(Player* bot, CS::SupplyFamily const& fam)
         }
     }
     return b;
+}
+
+// The best tier of food a vendor in range sells, at the nearest vendor that has any of it.
+Buy FindFood(Player* bot)
+{
+    uint32 tries = 0;
+    for (auto tier = kFoodTiers.rbegin(); tier != kFoodTiers.rend() && tries < kRankTries; ++tier)
+    {
+        if (tier->level > bot->GetLevel())
+            continue;
+        ++tries;
+        Buy best;
+        float best_dist = 0.0f;
+        for (uint32 item : tier->items)
+        {
+            ItemTemplate const* t = sObjectMgr->GetItemTemplate(item);
+            if (!t || bot->CanUseItem(t) != EQUIP_ERR_OK)
+                continue;
+            std::optional<RemoteSupply::Stop> s = RemoteSupply::VendorStop(bot, item, kLimitedStockYards);
+            if (!s)
+                continue;
+            float const d = bot->GetExactDist(s->x, s->y, s->z);
+            if (best.stop && d >= best_dist)
+                continue;
+            best.item = item;
+            best.stack = std::max<uint32>(t->GetMaxStackSize(), 1);
+            best.stop = std::move(s);
+            best_dist = d;
+        }
+        if (best.stop)
+            return best;
+    }
+    return {};
 }
 
 BotRead Read(Player* bot, RemoteCamp::Summary const& camp)
@@ -140,7 +203,7 @@ BotRead Read(Player* bot, RemoteCamp::Summary const& camp)
         CS::SupplyFamily const* fam = CS::FindSupplyFamily(kFamily[i]);
         if (!fam)
             continue;
-        f.have[i] = Carried(bot, *fam);
+        f.have[i] = Kind(i) == Kind::Food ? CarriedFood(bot) : Carried(bot, *fam);
         bool const for_class = CS::SupplyFamilyForClass(*fam, cls);
         if (Kind(i) == Kind::Drink || Kind(i) == Kind::ManaPot)
             f.uses_mana = f.uses_mana || for_class;
@@ -161,7 +224,7 @@ BotRead Read(Player* bot, RemoteCamp::Summary const& camp)
             continue;
         if (CS::SupplyFamily const* fam = CS::FindSupplyFamily(kFamily[i]))
         {
-            r.buy[i] = FindBuy(bot, *fam);
+            r.buy[i] = Kind(i) == Kind::Food ? FindFood(bot) : FindBuy(bot, *fam);
             f.sold[i] = r.buy[i].stop.has_value();
         }
     }

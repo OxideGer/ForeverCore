@@ -205,3 +205,37 @@ TEST_CASE("RemoteSupply: no endless walking", "[remotesupply]")
     CHECK(AdvanceRun(back, kLegTimeoutMs + 1, 300.0f) == RunAction::Done);
     CHECK(std::string(back.reason) == "noreturn");
 }
+
+TEST_CASE("RemoteSupply: a fight holds the run, it does not end it", "[remotesupply]")
+{
+    Run r;
+    r.legs = 1;
+    r.started_ms = r.leg_started_ms = 1000;
+    CHECK(HoldRun(r, 1000, false, true) == HoldStep::None);
+    CHECK(AdvanceRun(r, 1000, 300.0f) == RunAction::Move);
+    CHECK(HoldRun(r, 10000, true, true) == HoldStep::Start);
+    CHECK(HoldRun(r, 200000, true, true) == HoldStep::Held);
+    CHECK(HoldRun(r, 201000, false, true) == HoldStep::Held);
+    CHECK(HoldRun(r, 203000, true, true) == HoldStep::Held);     // the next mob: the calm starts over
+    CHECK(HoldRun(r, 204000, false, true) == HoldStep::Held);
+    CHECK(HoldRun(r, 206999, false, true) == HoldStep::Held);
+    CHECK(HoldRun(r, 207000, false, true) == HoldStep::Resume);
+    CHECK(AdvanceRun(r, 207000, 200.0f) == RunAction::Move);     // the walk's time limit did not run during the fight
+    CHECK(HoldRun(r, 207500, false, true) == HoldStep::None);
+}
+
+TEST_CASE("RemoteSupply: a hurt bot rests before it walks on, not for ever", "[remotesupply]")
+{
+    Run r;
+    CHECK(HoldRun(r, 1000, true, false) == HoldStep::Start);
+    CHECK(HoldRun(r, 2000, false, false) == HoldStep::Held);
+    CHECK(HoldRun(r, 20000, false, false) == HoldStep::Held);
+    CHECK(HoldRun(r, 2000 + kHoldRestMs, false, false) == HoldStep::Resume);
+}
+
+TEST_CASE("RemoteSupply: endless fighting gives the run up", "[remotesupply]")
+{
+    Run r;
+    CHECK(HoldRun(r, 1000, true, true) == HoldStep::Start);
+    CHECK(HoldRun(r, 1001 + kHoldMaxMs, true, true) == HoldStep::Over);
+}

@@ -238,8 +238,51 @@ struct Run
     std::uint32_t leg_started_ms = 0;
     std::uint32_t last_move_ms = 0;
     std::uint32_t bought_ms = 0;
+    std::uint32_t held_since_ms = 0; // a fight interrupted the run (0 = not held)
+    std::uint32_t calm_since_ms = 0; // the fight is over since
+    std::uint32_t held_total_ms = 0;
     char const* reason = "";
 };
+
+constexpr std::uint32_t kHoldCalmMs = 3000;       // quiet this long after a fight before it walks on
+constexpr std::uint32_t kHoldRestMs = 30000;      // a hurt bot rests at most this long before it walks on
+constexpr std::uint32_t kHoldMaxMs = 300000;      // all fights of one run together; past it the run is given up
+
+enum class HoldStep : std::uint8_t { None, Start, Held, Resume, Over };
+
+// A fight on the way holds the run instead of ending it: the clocks stand still meanwhile and the walk goes on after it.
+// `fit` = healthy enough to walk on. Call before AdvanceRun, which must not run while the answer is Start or Held.
+inline HoldStep HoldRun(Run& r, std::uint32_t now_ms, bool fighting, bool fit)
+{
+    if (!r.held_since_ms)
+    {
+        if (!fighting)
+            return HoldStep::None;
+        r.held_since_ms = now_ms ? now_ms : 1;
+        r.calm_since_ms = 0;
+        return HoldStep::Start;
+    }
+    std::uint32_t const held = now_ms - r.held_since_ms;
+    if (r.held_total_ms + held > kHoldMaxMs)
+        return HoldStep::Over;
+    if (fighting)
+    {
+        r.calm_since_ms = 0;
+        return HoldStep::Held;
+    }
+    if (!r.calm_since_ms)
+        r.calm_since_ms = now_ms ? now_ms : 1;
+    std::uint32_t const calm = now_ms - r.calm_since_ms;
+    if (calm < kHoldCalmMs || (!fit && calm < kHoldRestMs))
+        return HoldStep::Held;
+    r.held_total_ms += held;
+    r.started_ms += held;
+    r.leg_started_ms += held;
+    r.bought_ms += held;
+    r.last_move_ms = 0;
+    r.held_since_ms = r.calm_since_ms = 0;
+    return HoldStep::Resume;
+}
 
 // One step: `distance` to the current goal (the vendor of this leg, or you on the way back). Check = the leg's buying is done,
 // count what came in (then the run goes on to the next vendor or back).

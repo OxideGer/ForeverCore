@@ -81,6 +81,7 @@ struct VendorSpot
     uint32 map = 0;
     float x = 0, y = 0, z = 0;
     uint32 faction = 0;
+    uint32 stock = 0;   // of the item asked for: how many it has at most (0 = no limit)
 };
 
 std::unordered_map<uint32, std::vector<VendorSpot>> const& VendorsByItem()
@@ -102,7 +103,10 @@ std::unordered_map<uint32, std::vector<VendorSpot>> const& VendorsByItem()
             ++spots;
             for (uint32 i = 0; i < items->GetItemCount(); ++i)
                 if (VendorItem const* vi = items->GetItem(i); vi && vi->item && !vi->ExtendedCost)   // gold only
+                {
                     out[vi->item].push_back(spot);
+                    out[vi->item].back().stock = vi->maxcount;
+                }
         }
         TC_LOG_INFO("playerbot.v2", "[remote_supply] vendor index: {} vendor spawns, {} items", spots, out.size());
         return out;
@@ -160,7 +164,7 @@ bool Reachable(Player* from, VendorSpot const& v)
     return ok;
 }
 
-std::optional<VendorSpot> NearestReachable(Player* from, std::vector<VendorSpot> const& spots, float range)
+std::optional<VendorSpot> NearestReachable(Player* from, std::vector<VendorSpot> const& spots, float range, float limited_range)
 {
     FactionTemplateEntry const* mine = from->GetFactionTemplateEntry();
     std::vector<std::pair<float, VendorSpot const*>> near;
@@ -172,7 +176,7 @@ std::optional<VendorSpot> NearestReachable(Player* from, std::vector<VendorSpot>
         if (mine && theirs && theirs->IsHostileTo(mine))
             continue;
         float const d = from->GetExactDist(v.x, v.y, v.z);
-        if (d <= range)
+        if (d <= (v.stock ? std::min(range, limited_range) : range))
             near.emplace_back(d, &v);
     }
     std::sort(near.begin(), near.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
@@ -183,12 +187,12 @@ std::optional<VendorSpot> NearestReachable(Player* from, std::vector<VendorSpot>
 }
 
 // The vendor for `item` nearest to `from` (NearestReachable).
-std::optional<VendorSpot> VendorFor(Player* from, uint32 item, float range)
+std::optional<VendorSpot> VendorFor(Player* from, uint32 item, float range, float limited_range)
 {
     auto it = VendorsByItem().find(item);
     if (it == VendorsByItem().end())
         return std::nullopt;
-    return NearestReachable(from, it->second, range);
+    return NearestReachable(from, it->second, range, limited_range);
 }
 
 uint64 PriceEach(ItemTemplate const* t)
@@ -423,7 +427,7 @@ void HandlePlan(WorldSession* sess, uint32 seq, std::vector<std::string> const& 
         for (Access const& a : bots)
             if (a.guid.GetCounter() == in.user)
                 from = a.bot;
-        if (std::optional<VendorSpot> v = VendorFor(from, n.entry, range))
+        if (std::optional<VendorSpot> v = VendorFor(from, n.entry, range, range))
         {
             in.price_each = std::max<uint64>(PriceEach(t), 1);
             vendor_of[n.entry] = *v;
@@ -647,6 +651,8 @@ void BuyLeg(Player* bot, Leg& leg, ObjectGuid owner, char const* tag)
     if (!sells && !repairs)
     {
         Tell(owner, bot->GetGUID().GetCounter(), fmt::format("novendor:{}", leg.vendor.creature), tag);
+        TC_LOG_INFO("playerbot.v2", "[remote_supply] {} cannot trade with vendor {} ({} yd from its spawn point, npc {})", bot->GetName(),
+            leg.vendor.creature, uint32(bot->GetExactDist(leg.vendor.x, leg.vendor.y, leg.vendor.z)), vendor ? "refuses" : "not in reach");
         leg.repair = false;   // what it should have bought is reported as 0 got
         return;
     }
@@ -663,7 +669,13 @@ void BuyLeg(Player* bot, Leg& leg, ObjectGuid owner, char const* tag)
     {
         leg.before[item] = bot->GetItemCount(item, false);
         ItemTemplate const* t = sObjectMgr->GetItemTemplate(item);
-        uint32 const stack = t ? std::max<uint32>(t->GetMaxStackSize(), 1) : 1;
+        uint32 stack = t ? std::max<uint32>(t->GetMaxStackSize(), 1) : 1;
+        // Limited stock (a potion vendor has 1 to 4): one at a time. The game refuses a buy above what is left as a whole, so an
+        // order of 5 at a vendor with 3 came back with nothing.
+        if (VendorItemData const* list = vendor->GetVendorItems())
+            for (uint32 i = 0; i < list->GetItemCount(); ++i)
+                if (VendorItem const* vi = list->GetItem(i); vi && vi->item == item && vi->maxcount)
+                    stack = 1;
         for (uint32 left = count; left; )
         {
             uint32 const n = std::min(left, stack);
@@ -679,6 +691,8 @@ void CheckLeg(Player* bot, Leg const& leg, ObjectGuid owner, char const* tag)
     {
         uint64 const now = bot->GetMoney();
         Tell(owner, bot->GetGUID().GetCounter(), fmt::format("repaired:{}", leg.copper_before > now ? leg.copper_before - now : 0), tag);
+        TC_LOG_INFO("playerbot.v2", "[remote_supply] {} repaired at {} for {} copper (with its buys there)", bot->GetName(),
+            leg.vendor.creature, leg.copper_before > now ? leg.copper_before - now : 0);
     }
     for (auto const& [item, count] : leg.items)
     {
@@ -740,11 +754,11 @@ Stop StopAt(VendorSpot const& v)
 float Range() { return Services::Initialized() ? Services::Config().remote_supply_vendor_yards() : 1000.0f; }
 } // namespace
 
-std::optional<Stop> VendorStop(Player* from, uint32 item)
+std::optional<Stop> VendorStop(Player* from, uint32 item, float limited_range)
 {
     if (!from)
         return std::nullopt;
-    if (std::optional<VendorSpot> v = VendorFor(from, item, Range()))
+    if (std::optional<VendorSpot> v = VendorFor(from, item, Range(), limited_range))
         return StopAt(*v);
     return std::nullopt;
 }
@@ -753,7 +767,7 @@ std::optional<Stop> RepairStop(Player* from)
 {
     if (!from)
         return std::nullopt;
-    if (std::optional<VendorSpot> v = NearestReachable(from, Repairers(), Range()))
+    if (std::optional<VendorSpot> v = NearestReachable(from, Repairers(), Range(), Range()))
     {
         Stop s = StopAt(*v);
         s.repair = true;
@@ -831,6 +845,14 @@ char const* StartErrand(Player* owner, uint32 account, Player* bot, std::vector<
         ai->enter_manual(BotAI::OwnerCommand::Stay, ObjectGuid::Empty, now, kRunTimeoutMs + kLegTimeoutMs);
     TC_LOG_INFO("playerbot.v2", "[remote_supply] {} -> {}: {} run, {} vendor(s)", owner->GetName(), bot->GetName(), g_runs[low].tag,
         g_runs[low].legs.size());
+    for (Leg const& leg : g_runs[low].legs)
+    {
+        std::string what = leg.repair ? "repair" : "";
+        for (auto const& [item, count] : leg.items)
+            what += fmt::format("{}{} x{}", what.empty() ? "" : ", ", item, count);
+        TC_LOG_INFO("playerbot.v2", "[remote_supply]   {} to vendor {}, {:.0f} yd: {}", bot->GetName(), leg.vendor.creature,
+            bot->GetExactDist(leg.vendor.x, leg.vendor.y, leg.vendor.z), what);
+    }
     return nullptr;
 }
 
@@ -874,10 +896,35 @@ void Tick(uint32 now_ms)
             end(false, "offline");
             continue;
         }
-        if (!bot->IsInWorld() || bot->GetMapId() != r.map || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight())
+        if (char const* gone = !bot->IsInWorld() || bot->GetMapId() != r.map ? "map" : !bot->IsAlive() ? "dead"
+            : bot->IsInFlight() ? "flight" : nullptr)
         {
-            end(false, "state");
+            end(false, gone);
             continue;
+        }
+        // A fight on the way (its own, or it helps its group): the run waits and goes on after it. The bot fights by itself under
+        // the run's Stay.
+        HoldStep const hold = HoldRun(r.run, now_ms, bot->IsInCombat() || bot->GetVictim(), bot->HealthAbovePct(60));
+        if (hold == HoldStep::Over)
+        {
+            end(false, "combat");
+            continue;
+        }
+        if (hold == HoldStep::Start)
+        {
+            Tell(r.owner, low, "fighting", r.tag);
+            TC_LOG_INFO("playerbot.v2", "[remote_supply] {} fights on the way, the run waits", bot->GetName());
+        }
+        if (hold == HoldStep::Start || hold == HoldStep::Held)
+            continue;
+        if (hold == HoldStep::Resume)
+        {
+            // a fresh Stay: the group's fight lifts the old one and would walk the bot back to where it stood
+            if (BotAI* ai = Services::Registry().ai(BotId(low)))
+                ai->enter_manual(BotAI::OwnerCommand::Stay, ObjectGuid::Empty, now_ms, kRunTimeoutMs + kLegTimeoutMs);
+            r.told_leg = ~0u;
+            r.told_return = false;
+            TC_LOG_INFO("playerbot.v2", "[remote_supply] {} goes on with the run", bot->GetName());
         }
         bool const returning = r.run.phase == RunPhase::Return;
         if (returning && (!owner || !owner->IsInWorld() || owner->GetMapId() != r.map))
