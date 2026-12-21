@@ -244,6 +244,14 @@ void ConfigReader::apply_from_loaded_config()
     remote_supply_vendor_yards_ = std::clamp(c.GetFloatDefault("Playerbot.Remote.Supply.VendorYards", 1000.0f, true), 50.0f, 5000.0f);
     remote_prep_min_durability_ = uint8(std::clamp<int32>(c.GetIntDefault("Playerbot.Remote.Prep.MinDurability", 50, true), 1, 100));
     remote_prep_min_free_slots_ = uint32(std::clamp<int32>(c.GetIntDefault("Playerbot.Remote.Prep.MinFreeSlots", 4, true), 0, 100));
+    remote_sales_enable_      = c.GetBoolDefault("Playerbot.Remote.Sales.Enable", false, true);
+    remote_sales_single_      = c.GetBoolDefault("Playerbot.Remote.Sales.Single.Enable", true, true);
+    remote_sales_all_         = c.GetBoolDefault("Playerbot.Remote.Sales.All.Enable", true, true);
+    remote_gearshare_enable_  = c.GetBoolDefault("Playerbot.Remote.GearShare.Enable", false, true);
+    remote_gearshare_auto_    = c.GetBoolDefault("Playerbot.Remote.GearShare.Auto.Enable", false, true);
+    remote_questshare_enable_ = c.GetBoolDefault("Playerbot.Remote.QuestShare.Enable", false, true);
+    remote_questshare_auto_   = c.GetBoolDefault("Playerbot.Remote.QuestShare.Auto.Enable", false, true);
+    remote_questloot_enable_  = c.GetBoolDefault("Playerbot.Remote.QuestLoot.Enable", false, true);
     bhv_formation_            = c.GetBoolDefault("Playerbot.Behavior.Formation", true, true);
     bhv_distance_order_       = c.GetBoolDefault("Playerbot.Behavior.DistanceOrder", true, true);
     bhv_owner_main_tank_      = c.GetBoolDefault("Playerbot.Behavior.OwnerMainTank", true, true);

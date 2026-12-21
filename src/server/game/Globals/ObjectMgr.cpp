@@ -9415,8 +9415,11 @@ bool ObjectMgr::LoadTrinityStrings()
 
         data.Content.resize(DEFAULT_LOCALE + 1);
 
+        // Load.Locales = 0: the English text only, so a client in another language reads the same messages as the realm.
+        bool const allLocales = sWorld->getBoolConfig(CONFIG_LOAD_LOCALES);
         for (int8 i = OLD_TOTAL_LOCALES - 1; i >= 0; --i)
-            AddLocaleString(fields[i + 1].GetStringView(), LocaleConstant(i), data.Content);
+            if (allLocales || LocaleConstant(i) == LOCALE_enUS)
+                AddLocaleString(fields[i + 1].GetStringView(), LocaleConstant(i), data.Content);
     }
     while (result->NextRow());
 

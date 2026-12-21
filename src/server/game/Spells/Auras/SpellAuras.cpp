@@ -1946,6 +1946,14 @@ uint32 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo
         }
     }
 
+    // A periodic tick has no Spell, so the check above misses it: a set bonus that triggers a heal over time (Rotmending) would proc
+    // again from each tick of its own heal and loop. Not from a spell this aura's own effects trigger.
+    if (!eventInfo.GetProcSpell())
+        if (SpellInfo const* by = eventInfo.GetSpellInfo())
+            for (SpellEffectInfo const& eff : m_spellInfo->GetEffects())
+                if (eff.TriggerSpell && eff.TriggerSpell == by->Id)
+                    return 0;
+
     // check don't break stealth attr present
     if (m_spellInfo->HasAura(SPELL_AURA_MOD_STEALTH))
     {

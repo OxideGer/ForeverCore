@@ -1069,6 +1069,24 @@ Playerbot.Remote.Supply.VendorYards = 1000
 Playerbot.Remote.Prep.MinDurability = 50
 Playerbot.Remote.Prep.MinFreeSlots = 4
 
+# All Bots (ForeverBots Panel, Session/GroupOrders.cpp): your own bots in your party or raid.
+#   Playerbot.Remote.Sales.Enable            sell from the panel (Sell on one stack, Sell All for picked items). Default 0.
+#   Playerbot.Remote.Sales.Single.Enable     the single stack sale (under Sales.Enable). Default 1.
+#   Playerbot.Remote.Sales.All.Enable        Sell All on all group bots (under Sales.Enable). Default 1.
+#   Playerbot.Remote.GearShare.Enable        Distribute Gear: the weakest geared bot gets its best upgrade first. Default 0.
+#   Playerbot.Remote.GearShare.Auto.Enable   also by itself when the group is calm (at most every 15 s). Default 0.
+#   Playerbot.Remote.QuestShare.Enable       Share Quest Items: extra quest items go to bots that still need them. Default 0.
+#   Playerbot.Remote.QuestShare.Auto.Enable  also by itself when the group is calm. Default 0.
+#   Playerbot.Remote.QuestLoot.Enable        bots also loot ordinary drops an open quest of theirs still needs. Default 0.
+Playerbot.Remote.Sales.Enable = 0
+Playerbot.Remote.Sales.Single.Enable = 1
+Playerbot.Remote.Sales.All.Enable = 1
+Playerbot.Remote.GearShare.Enable = 0
+Playerbot.Remote.GearShare.Auto.Enable = 0
+Playerbot.Remote.QuestShare.Enable = 0
+Playerbot.Remote.QuestShare.Auto.Enable = 0
+Playerbot.Remote.QuestLoot.Enable = 0
+
 #   Playerbot.Gear.MaxTier       the best raid tier RaidGear may pick, as an effective item level ceiling (approximate
 #                                Classic boundaries): 0 = pre-raid / dungeon gear only (item level 63: Dire Maul, BRS,
 #                                Scholomance, Stratholme, UBRS), 1 = Molten Core / Onyxia (76), 2 = Blackwing Lair (83),

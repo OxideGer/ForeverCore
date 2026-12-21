@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// GroupOrders - "All Bots" over the PBC add-on channel (ForeverBots Remote, group inventory).
+//
+// "All Bots" are the asking player's own bots that are logged in as bots and are in his current party or raid (all subgroups);
+// never players, his own character, other players' bots or plain alts of his account.
+//
+//   GROUP_CAPS_REQ                    ->  GROUP_CAPS_RESP <version>|<state>|<bots>|<actions a,b,..>|<quest loot 0/1>|<max ids>
+//   GROUP_INV_REQ <page>              ->  GROUP_INV_RESP <state>|<page>|<pages>|<bots>|<rec>...
+//            rec  B,<bot>,<name>,<class>,<level>,<free bag slots>
+//                 I,<entry>,<quality>,<ilvl>,<total>,<holders>,<sellable>,<reasons a:b>,<bot:count:sellable;...>
+//   GROUP_PLAN <request>|<action>|<page>|<args...>
+//                                     ->  GROUP_PLAN_RESP <request>|<state>|<action>|<plan id>|<valid ms>|<bots>|<page>|<pages>|<rec>..
+//            rec  L,<line>,<bot>,<item guid>,<entry>,<count>,<stack>,<container>,<slot>,<target bot>,<value>,<flags>,<run 0/1>,
+//                   <reason>,<variant>
+//            actions  SELL_ONE <bot>|<item guid>|<container>|<slot>|<count>      SELL_ALL <entry,entry,...> (at most 32)
+//                     GEAR_SHARE                                                QUEST_SHARE
+//            flags  1 better than grey, 2 soulbound, 4 binds when equipped. The same request id reads the same plan (pages).
+//   GROUP_RUN <token>|<plan id>       ->  GROUP_RUN_RESP <token>|<answer>|<plan id>|<tasks>
+//   GROUP_STATUS <plan id, 0 = last>|<page>
+//                                     ->  GROUP_STATUS_RESP <state>|<plan id>|<action>|<job>|<page>|<pages>|<rec>...
+//            rec  T,<task>,<bot>,<partner>,<state>,<entry>,<planned>,<done>,<copper>,<reason>
+//   GROUP_CANCEL <token>|<plan id, 0 = all yours>  ->  GROUP_CANCEL_RESP <token>|<answer>|<stopped>
+//   EVENT_PUSH info|<bot>|group|<plan>:<task>:<state>:<done>:<reason>      and  <plan>:end  when a run is over
+//
+// A plan changes nothing and runs once within 60 seconds; the run checks every item again (guid, entry, place, count). Selling is the
+// game's own vendor sale (money to the bot that sold); handing over is a trade between the two bots that only this plan arms.
+//
+// Switches (playerbot.conf): Playerbot.Remote.Sales.Enable (+ .Single.Enable, .All.Enable), Playerbot.Remote.GearShare.Enable
+// (+ .Auto.Enable), Playerbot.Remote.QuestShare.Enable (+ .Auto.Enable), Playerbot.Remote.QuestLoot.Enable. All default 0.
+
+#pragma once
+
+#include "AddonRemote.h"
+
+#include <string>
+#include <vector>
+
+namespace Playerbot::V2::GroupOrders {
+
+bool Handles(std::string const& mtype);
+void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vector<std::string> const& fields,
+              AddonRemote::Wire const& wire);
+void Tick(uint32 now_ms);
+void OnSessionLogout(uint32 account);
+
+// The bot is busy with a group order (sale or hand-over) now.
+bool Busy(uint64 bot_low);
+
+} // namespace Playerbot::V2::GroupOrders
