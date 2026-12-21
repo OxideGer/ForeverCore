@@ -883,4 +883,21 @@ inline Mask IdleRuleSelfFeatures(std::string_view name)
     return need;
 }
 
+// GroupMemberSummary::is_bot: a member counts as a bot when the bot logic
+// marks it (Lifecycle::is_bot) and nobody plays it as a person. Two marked
+// characters still count as the player: a player-led scenario's stand-in
+// (Scenario::IsScenarioHuman), and a human at the keyboard with his self bot
+// on (`.playerbot self on`, SelfBotController: a transient mark on a real,
+// non-bot session). Counted as a bot, the self bot's player made the group
+// "bots only": no human lead hold, so in a 5-man the tank ran the route and
+// pulled every pack although the player had said "lead off" (2026-12-07).
+// The raid plan (PveGroupCoordinator) reads Lifecycle::is_bot itself and
+// still plans the self bot like any V2 bot.
+inline bool GroupMemberIsBot(bool marked_bot, bool online, bool bot_session, bool scenario_human)
+{
+    if (!marked_bot || scenario_human)
+        return false;
+    return !online || bot_session;   // offline: no session to tell, keep the mark (a self bot's mark ends at logout)
+}
+
 } // namespace Playerbot::SelfControl

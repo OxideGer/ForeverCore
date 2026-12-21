@@ -913,3 +913,19 @@ TEST_CASE("SelfControl: a self bot leaves the player's gear alone unless autoequ
     std::string const em = ReadSourceFile(ModuleDir() / "Bot/BotIntentEmitter.h");
     CHECK(em.find("std::is_same_v<W, EquipItemIntent>") != std::string::npos);
 }
+
+TEST_CASE("SelfControl: a player with his self bot on still counts as a human in his group", "[SelfControl]")
+{
+    // A V2 bot: marked, on a bot session (or offline, where the mark is all there is).
+    CHECK(GroupMemberIsBot(/*marked_bot=*/true, /*online=*/true, /*bot_session=*/true, /*scenario_human=*/false));
+    CHECK(GroupMemberIsBot(true, false, false, false));
+    // A plain human: no mark.
+    CHECK_FALSE(GroupMemberIsBot(false, true, false, false));
+    // The self bot's player: a transient mark on a real session. He leads; "lead off" must hold the tank to him (2026-12-07).
+    CHECK_FALSE(GroupMemberIsBot(true, true, false, false));
+    // A player-led scenario's stand-in is the player.
+    CHECK_FALSE(GroupMemberIsBot(true, true, true, true));
+
+    std::string const builder = ReadSourceFile(ModuleDir() / "Group/GroupSnapshotBuilder.cpp");
+    CHECK(builder.find("m.is_bot = SelfControl::GroupMemberIsBot(") != std::string::npos);
+}

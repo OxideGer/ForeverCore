@@ -32,6 +32,7 @@
 #include <string_view>
 #include <unordered_map>
 #include "SharedDefines.h"
+#include "Bot/SelfControl.h"              // GroupMemberIsBot: a human with his self bot on is the player
 #include "Diagnostics/ScenarioHuman.h"   // Scenario::PlaysAsHuman: a player-led scenario's stand-in counts as the player
 #include "Bot/ClassicHealCover.h"           // DamageRate: a member's damage taken per second
 
@@ -417,9 +418,13 @@ std::shared_ptr<GroupSnapshot const> GroupSnapshotBuilder::Build(Player* p, Snap
         m.name    = slot.name;
         m.cls     = slot._class;
         m.subgroup = slot.group;
-        m.is_bot  = Services::Initialized() &&
-                    Services::Lifecycle().is_bot(slot.guid.GetCounter()) &&
-                    !Scenario::IsScenarioHuman(slot.guid.GetCounter());   // a player-led scenario's stand-in is the player
+        {
+            // A player-led scenario's stand-in and a human playing with his self bot on are the player (SelfControl::GroupMemberIsBot).
+            Player const* const sp = ObjectAccessor::FindConnectedPlayer(slot.guid);
+            m.is_bot = SelfControl::GroupMemberIsBot(Services::Initialized() && Services::Lifecycle().is_bot(slot.guid.GetCounter()),
+                                        sp != nullptr, sp && sp->GetSession() && sp->GetSession()->IsBot(),
+                                        Scenario::IsScenarioHuman(slot.guid.GetCounter()));
+        }
 
         // Live state from the actual Player if they're online & in-world.
         if (Player* mp = ObjectAccessor::FindConnectedPlayer(slot.guid))

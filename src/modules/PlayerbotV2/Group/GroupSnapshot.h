@@ -64,11 +64,11 @@ struct GroupMemberSummary
     // The ship or zeppelin the member rides (a type-15 Transport), empty when on none. His bots do not chase him on the ground
     // while he rides: they ride with him (PlayerbotV2.cpp DriveRideWithOwner) or are brought to him when he steps off.
     ObjectGuid             ship_guid;
-    // V2-managed bot vs real player (Lifecycle::is_bot at build time).
-    // Drives human-aware behavior: dungeon-complete auto-leave must not
-    // hearth the bots out while a HUMAN group member is still inside the
-    // instance (2026-06-12: Hogger died with Overheat alive → "complete"
-    // → bots tried to hearth out from under the user mid-run).
+    // V2-managed bot vs real player (Lifecycle::is_bot at build time, see
+    // SelfControl::GroupMemberIsBot). Drives human-aware behavior: dungeon-complete
+    // auto-leave must not hearth the bots out while a HUMAN group member is
+    // still inside the instance (2026-06-12: Hogger died with Overheat alive
+    // → "complete" → bots tried to hearth out from under the user mid-run).
     bool                   is_bot  = false;
     // A real game client plays this character: a person, also while his character is a self bot (`.playerbot self`, is_bot true).
     // The dungeon-complete exit counts it as a person inside: a self bot never leaves an instance on its own, and its group stays.
