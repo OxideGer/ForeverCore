@@ -2,7 +2,7 @@
 
 Module: `src/modules/SelfBotRemaster` (CMake `BUILD_SELFBOT_REMASTER`, config `SelfBotRemaster.Enable`, both off by default).
 Branch: `feature/selfbot-remaster-pbv2`, from `feature/region-hunter-pet` (76a10d02e2). Written 2026-12-22.
-Status: concept only, no module code yet.
+Status: module and panel 3.0.0 built; not tested in the client. What is done and what is open: [STATUS.md](STATUS.md).
 
 ## 1. Why a rewrite
 
@@ -56,6 +56,23 @@ target > rotation or heal > resurrect > eat / drink > loot window > quest window
    with the Shadow Bolt filler back.
 5. Trees: every class has a list for each of its three trees. Holy, Discipline and Restoration heal and fight with their class's
    damage list when nobody is hurt; Protection and bear are the tank lists.
+
+## 4a. Own rotations: editor and sharing (planned, idea of the user, 2026-12-22)
+
+A rotation is a priority list, so a player can write one: lines of *spell + conditions*, tried from top to bottom.
+
+- **Editor** in the panel: add, move and delete lines; pick a spell from the spell book; pick conditions from a fixed list (own health,
+  mana, rage, energy, combo points; target health; DoT or debuff missing or running out; buff or proc up; number of enemies; moving;
+  boss; group or solo). One rotation belongs to a class and, if wanted, to a talent tree.
+- **Sharing** as a text to copy and paste (`TFR1:...` with version, class, tree, name, author and a checksum). An add-on cannot write
+  files into its own folder, only its saved variables, so the text is the thing to post on Discord. The panel shows every line before
+  an import is stored.
+- **Server decides.** The panel sends the list in parts; the module checks every line against known spells and conditions, with limits
+  on length, and evaluates it as data. Nothing in a shared text is ever run as code, neither Lua nor SQL.
+- The feature switches, avoidance, healing scope and all cast checks of the server apply to own rotations too. When no line fits, the
+  standard rotation can fill in (a switch per rotation).
+- Rotations are stored per account like profiles, with their own limit.
+
 
 ## 5. Avoidance
 
@@ -116,7 +133,7 @@ Bits are the panel's and never change. *Session only* = asks for confirmation, o
 | group status with lead interrupt and heal groups | yes |
 | Raid Plan: heal groups, interrupts | yes |
 | Raid Plan: boss tactics | open; `rule=-` is reported |
-| Lazy Key page (`.bot lazy`) | unchanged, LazyKey module |
+| Lazy Key page (`.bot lazy`) | yes, passed on to the LazyKey module (needs `LazyKey.Enable = 1`) |
 | ForeverBots `/fbself`: GO, Stop, questing, Polestar guide, announcements | **decision needed**, section 9 |
 
 New in the remaster: `steer assist|drive`, `style auto|dots|standard`, `build` (what was recognised and why).
@@ -137,7 +154,8 @@ Some client builds do not raise the add-on event for whispers to oneself; the pa
 | 2 | LazyKey options, sessions, commands, panel protocol, profiles | module takes the self commands only while enabled |
 | 3 | Panel 3.0.0 with the new functions | untouched |
 | 4 | Test in the client by the user | untouched |
-| 5 | Remove the old self bot from PlayerbotV2 | needs the decision on questing |
+| 5 | Own rotations: condition engine, storage, editor, export and import (section 4a) | untouched |
+| 6 | Remove the old self bot from PlayerbotV2 | needs the decision on questing |
 
 **Decision on questing.** Questing on its own (`go`, `quest`, `guide`) is the part of the old self bot that needs the bot life
 simulation. It cannot run on an unregistered character; it would have to be rebuilt as an own activity in the module or dropped.

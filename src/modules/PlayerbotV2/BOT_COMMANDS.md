@@ -79,6 +79,8 @@ Group size is capped by the map you stand in, see [Instance rules](#8-instance-r
 
 ### Playing your own character as a bot (`.playerbot self`)
 
+With the module SelfBotRemaster enabled (`SelfBotRemaster.Enable = 1`) these commands are answered by it, except the questing words; see `docs/selfbot-remaster/STATUS.md`.
+
 `.playerbot self on` hands your own character to the bot logic; `.playerbot self off` takes it back (logging out does too).
 You can keep parts of the play for yourself: each feature below can be switched on or off on its own, before or while the
 self bot runs. Your choice is kept per character until the server restarts.

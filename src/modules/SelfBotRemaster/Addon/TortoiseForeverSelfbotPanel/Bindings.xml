@@ -1,0 +1,12 @@
+<Bindings>
+    <Binding name="TFSP_TOGGLE_BOT" header="TFSP" category="ADDONS">
+        TortoiseForeverSelfbotPanel_ToggleBot()
+    </Binding>
+    <Binding name="TFSP_TOGGLE_WINDOW" category="ADDONS">
+        TortoiseForeverSelfbotPanel_Toggle()
+    </Binding>
+    <Binding name="CLICK TFSPLazyAuto:LeftButton" category="ADDONS"/>
+    <Binding name="CLICK TFSPLazyDps:LeftButton" category="ADDONS"/>
+    <Binding name="CLICK TFSPLazyTank:LeftButton" category="ADDONS"/>
+    <Binding name="CLICK TFSPLazyHeal:LeftButton" category="ADDONS"/>
+</Bindings>
