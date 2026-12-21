@@ -384,6 +384,15 @@ public:
     // Playerbot.Remote.Prep.*: Prepare for Adventure (phase 7): repair below this durability %, bag room wanted.
     uint8  remote_prep_min_durability() const { return remote_prep_min_durability_; }
     uint32 remote_prep_min_free_slots() const { return remote_prep_min_free_slots_; }
+    // Playerbot.Remote.Sales/GearShare/QuestShare/QuestLoot.*: All Bots (Session/GroupOrders.cpp). All off by default.
+    bool remote_sales_enable()      const { return remote_sales_enable_; }
+    bool remote_sales_single()      const { return remote_sales_single_; }
+    bool remote_sales_all()         const { return remote_sales_all_; }
+    bool remote_gearshare_enable()  const { return remote_gearshare_enable_; }
+    bool remote_gearshare_auto()    const { return remote_gearshare_auto_; }
+    bool remote_questshare_enable() const { return remote_questshare_enable_; }
+    bool remote_questshare_auto()   const { return remote_questshare_auto_; }
+    bool remote_questloot_enable()  const { return remote_questloot_enable_; }
     bool behavior_formation()          const { return bhv_formation_; }
     bool behavior_distance_order()      const { return bhv_distance_order_; }
     bool behavior_owner_main_tank()     const { return bhv_owner_main_tank_; }
@@ -761,6 +770,9 @@ private:
     float  remote_supply_vendor_yards_ = 1000.0f;
     uint8  remote_prep_min_durability_ = 50;
     uint32 remote_prep_min_free_slots_ = 4;
+    bool   remote_sales_enable_ = false, remote_sales_single_ = true, remote_sales_all_ = true;
+    bool   remote_gearshare_enable_ = false, remote_gearshare_auto_ = false;
+    bool   remote_questshare_enable_ = false, remote_questshare_auto_ = false, remote_questloot_enable_ = false;
     bool   bhv_formation_            = true;
     bool   bhv_distance_order_       = true;
     bool   bhv_owner_main_tank_      = true;

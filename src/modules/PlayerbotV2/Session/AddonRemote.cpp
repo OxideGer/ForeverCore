@@ -5,6 +5,7 @@
 #include "AddonRemoteAccess.h"
 #include "RemoteCamp.h"
 #include "RemotePrep.h"
+#include "GroupOrders.h"
 #include "RemoteSupply.h"
 
 #include "Api/BotItemScorer.h"
@@ -1074,7 +1075,7 @@ bool Handles(std::string const& mtype)
 {
     return mtype == kInvReq || mtype == kInvAct || mtype == kEquipReq || mtype == kEquipCmp ||
         mtype == kProfReq || mtype == kMatFind || mtype == kCraftPlan || mtype == kCraftOrder || RemoteCamp::Handles(mtype) ||
-        RemoteSupply::Handles(mtype) || RemotePrep::Handles(mtype);
+        RemoteSupply::Handles(mtype) || RemotePrep::Handles(mtype) || GroupOrders::Handles(mtype);
 }
 
 void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vector<std::string> const& fields, Wire const& wire)
@@ -1101,6 +1102,8 @@ void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vec
         RemoteCamp::Dispatch(sess, seq, mtype, fields, wire);
     else if (RemoteSupply::Handles(mtype))
         RemoteSupply::Dispatch(sess, seq, mtype, fields, wire);
+    else if (GroupOrders::Handles(mtype))
+        GroupOrders::Dispatch(sess, seq, mtype, fields, wire);
     else if (RemotePrep::Handles(mtype))
         RemotePrep::Dispatch(sess, seq, mtype, fields, wire);
 }
@@ -1113,6 +1116,7 @@ void OnSessionLogout(uint32 account)
     RemoteCamp::OnSessionLogout(account);
     RemoteSupply::OnSessionLogout(account);
     RemotePrep::OnSessionLogout(account);
+    GroupOrders::OnSessionLogout(account);
 }
 
 } // namespace Playerbot::V2::AddonRemote

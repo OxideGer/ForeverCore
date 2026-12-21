@@ -6,6 +6,8 @@
 #include "Group.h"
 #include "Loot.h"
 #include "Player.h"
+#include "Services.h"
+#include "Util/ConfigReader.h"
 
 namespace Playerbot
 {
@@ -44,10 +46,21 @@ namespace Playerbot
     return 0;
 }
 
+// Playerbot.Remote.QuestLoot.Enable: also an ordinary drop (no quest flag, e.g. a trade good) that an open quest of the bot still
+// needs, when it is the bot's to take (a group's single drop a player still needs stays his, as above).
+[[nodiscard]] inline bool QuestCollectLoot(Player* p, Loot* loot, LootItem const& it)
+{
+    if (it.needs_quest || !Services::Initialized() || !Services::Config().remote_enable() || !Services::Config().remote_questloot_enable())
+        return false;
+    return p->HasQuestForItem(it.itemid) && !QuestLootIsAPlayers(p, loot, it);
+}
+
 [[nodiscard]] inline bool IsPendingQuestLoot(Player* p, Loot* loot, uint8 slot)
 {
     NotNormalLootItem* ffa = nullptr;
     LootItem* it = loot->LootItemInSlot(slot, p, &ffa);
+    if (it && !it->needs_quest && !it->is_looted && !it->is_blocked && !(ffa && ffa->is_looted) && it->HasAllowedLooter(p->GetGUID()))
+        return QuestCollectLoot(p, loot, *it);
     return it && it->needs_quest && !it->is_looted && !it->is_blocked && !(ffa && ffa->is_looted) && it->HasAllowedLooter(p->GetGUID()) &&
            !QuestLootIsAPlayers(p, loot, *it);
 }
