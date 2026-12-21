@@ -22,6 +22,7 @@
 #include "SharedDefines.h"
 #include <array>
 
+class Item;
 class Player;
 class Unit;
 
@@ -46,20 +47,33 @@ namespace LazyKeyModule
     bool IsReady(Player const* player, uint32 spellId);
 
     // Casts the highest known rank as the player, without sending the client an error text on a refusal.
-    CastOutcome CastSpell(Player* player, uint32 spellId, Unit* target);
+    struct CastOptions
+    {
+        bool face = true;       // turn the character to the target first
+        uint32 rank = 0;        // this rank instead of the highest known one
+    };
+    CastOutcome CastSpell(Player* player, uint32 spellId, Unit* target, CastOptions options = {});
+
+    // The lowest known rank of a direct heal that fills what `target` is missing (the highest when none does, or for any other spell).
+    uint32 FittingHealRank(Player const* player, uint32 spellId, Unit* target);
 
     // The player's last casts on an enemy are remembered from the cast until it lands plus a global cooldown (the aura of a debuff
     // can arrive a moment after the cast, or the cast missed): a press in that window treats the debuff as on the target, so the
     // next press doesn't cast it a second time. A missed debuff is cast again once the window is over.
     bool CastRecentlyOn(Player const* player, uint32 spellId, Unit const* target);
 
-    void StartMeleeAttack(Player* player, Unit* target);
+    void StartMeleeAttack(Player* player, Unit* target, bool face = true);
     void SendPetToAttack(Player* player, Unit* target);
 
     // On-use spell of the item in an equipment slot (0 when none), whether it is ready, and using it.
     uint32 EquippedOnUseSpell(Player const* player, uint8 equipmentSlot);
     bool IsEquippedItemReady(Player const* player, uint8 equipmentSlot);
     CastOutcome UseEquippedItem(Player* player, uint8 equipmentSlot);
+
+    // The same for any item the player carries (a potion, food); the item's spell goes on the player.
+    uint32 OnUseSpell(Item const* item);
+    bool IsItemReady(Player const* player, Item const* item);
+    CastOutcome UseItem(Player* player, Item* item);
 
     // Talent points the player spent in each of the class's three trees, left to right (0 each when unknown).
     std::array<int32, 3> TalentPointsPerTree(Player const* player);

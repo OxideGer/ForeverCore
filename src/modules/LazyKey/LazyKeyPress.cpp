@@ -107,6 +107,16 @@ LazyKey::Role RoleOf(Player const* p, std::string const& arg, uint32 spec)
     }
 }
 
+// Time left (ms) of what the unit casts or channels.
+int32 CastTimeLeft(Unit const* u)
+{
+    int32 left = 0;
+    for (CurrentSpellTypes type : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
+        if (Spell const* spell = u->GetCurrentSpell(type))
+            left = std::max(left, spell->GetTimer());
+    return left;
+}
+
 bool HasWand(Player const* p)
 {
     Item const* ranged = p->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
@@ -124,6 +134,13 @@ bool MainHandImbued(Player const* p)
 
 std::string LazyKeyPress(Player* p, std::string const& roleArg)
 {
+    PressOptions options;
+    options.role = roleArg;
+    return LazyKeyPress(p, options);
+}
+
+std::string LazyKeyPress(Player* p, PressOptions const& options)
+{
     if (!p || !p->IsAlive() || !p->GetMap())
         return {};
     uint8 const cls = p->GetClass();
@@ -131,22 +148,22 @@ std::string LazyKeyPress(Player* p, std::string const& roleArg)
     if (spells.empty())
         return "Lazy key: there is no rotation for your class.";
 
-    Unit* target = p->GetSelectedUnit();
+    Unit* target = options.ownTarget ? options.target : p->GetSelectedUnit();
     bool const valid_target = target && target->IsAlive() && p->IsValidAttackTarget(target);
 
     uint32 const spec = EffectiveSpecId(p);
     LazyKey::Input in;
     in.cls  = cls;
-    in.role = RoleOf(p, roleArg, spec);
+    in.role = RoleOf(p, options.role, spec);
     in.form = FormOf(p);
-    in.tree = LazyKey::TreeOfSpec(cls, spec);
+    in.tree = options.tree ? options.tree : LazyKey::TreeOfSpec(cls, spec);
 
     // The heal target: the most hurt friendly player in reach, the player included.
     Player* healee = nullptr;
     int32 lowest = 101;
     auto consider = [&](Player* m)
     {
-        if (!m || !m->IsAlive() || m->GetMap() != p->GetMap())
+        if (!m || !m->IsAlive() || m->GetMap() != p->GetMap() || (options.mayHeal && !options.mayHeal(m)))
             return;
         if (m != p && (p->GetDistance(m) > kHealRange || !p->IsWithinLOSInMap(m) || !p->IsValidAssistTarget(m)))
             return;
@@ -302,7 +319,8 @@ std::string LazyKeyPress(Player* p, std::string const& roleArg)
         in.target_in_melee        = p->IsWithinMeleeRange(target);
         in.target_in_range        = dist <= (cls == CLASS_HUNTER ? kShotRange : kSpellRange);
         in.target_behind          = target->isInBackInMap(p, kCloseRange);
-        in.target_casting         = target->IsNonMeleeSpellCast(false, false, true);
+        in.target_casting         = options.interrupt && target->IsNonMeleeSpellCast(false, false, true)
+                                 && (options.interruptLastMs <= 0 || CastTimeLeft(target) <= options.interruptLastMs);
         in.target_boss            = (c && (c->IsDungeonBoss() || c->isWorldBoss())) || target->GetMaxHealth() >= 100000;
         in.target_player          = target->IsPlayer();
         in.target_on_me           = target->GetVictim() == p;
@@ -334,11 +352,11 @@ std::string LazyKeyPress(Player* p, std::string const& roleArg)
         // Melee swing and the pet join the fight; neither costs a global cooldown. The swing is armed at any range, like the
         // client's /startattack: it lands once the player is in reach, so a press while closing in (or with every spell on
         // cooldown) still starts it. Only an enemy: StartMeleeAttack refuses a friendly target.
-        if (LazyKey::WantsAutoAttack(in) && p->GetVictim() != target)
-            StartMeleeAttack(p, target);
+        if (options.autoAttack && LazyKey::WantsAutoAttack(in) && p->GetVictim() != target)
+            StartMeleeAttack(p, target, options.face);
         // The pet goes in with the first press on an enemy (the press is the pull), not only once the player is in combat.
         Pet* pet = p->GetPet();
-        if (pet && pet->IsAlive() && pet->GetVictim() != target)
+        if (options.pet && pet && pet->IsAlive() && pet->GetVictim() != target)
             SendPetToAttack(p, target);
     }
     else
@@ -362,10 +380,16 @@ std::string LazyKeyPress(Player* p, std::string const& roleArg)
     uint32 const now = GameTime::GetGameTimeMS();
     std::unordered_map<uint32, uint32>& blocked_until = s_blocked[p->GetGUID().GetCounter()];
 
+    std::vector<uint32> switched_off;
+    if (options.allow)
+        for (uint32 id : spells)
+            if (!options.allow(id))
+                switched_off.push_back(id);
+
     std::string refused;
     for (int attempt = 0; attempt < kMaxPicks; ++attempt)
     {
-        in.blocked.clear();
+        in.blocked = switched_off;
         for (auto const& [id, until] : blocked_until)
             if (until > now)
                 in.blocked.push_back(id);
@@ -408,7 +432,11 @@ std::string LazyKeyPress(Player* p, std::string const& roleArg)
                 break;
             }
         }
-        CastOutcome const r = CastSpell(p, pick.spell, cast_at);
+        CastOptions how;
+        how.face = options.face;
+        if (options.fitHealRank && healee && in.role == LazyKey::Role::Heal && (pick.at == LazyKey::At::Healee || pick.at == LazyKey::At::Self))
+            how.rank = FittingHealRank(p, pick.spell, healee);
+        CastOutcome const r = CastSpell(p, pick.spell, cast_at, how);
         TC_LOG_DEBUG("module.lazykey", "[lazykey] {}: {} ({}) -> {} role={} tree={} points={}/{}/{} hp={} mana={} rage={} energy={} combo={} target_hp={} healee_hp={}",
                      p->GetName(), SpellName(HighestKnownRank(p, pick.spell)), pick.why, uint32(r), uint32(in.role), in.tree,
                      in.points[0], in.points[1], in.points[2], in.hp_pct,

@@ -113,6 +113,11 @@ std::unordered_map<uint64, BlockTimes> s_blocked;   // per warlock: game time (m
 
 std::string LazyLockPress(Player* p)
 {
+    return LazyLockPress(p, PressOptions());
+}
+
+std::string LazyLockPress(Player* p, PressOptions const& options)
+{
     if (!p || p->GetClass() != CLASS_WARLOCK)
         return "Lazy lock is for warlocks.";
     if (!p->IsAlive() || !p->GetMap())
@@ -120,7 +125,7 @@ std::string LazyLockPress(Player* p)
 
     using namespace LazyLock;
 
-    Unit* target = p->GetSelectedUnit();
+    Unit* target = options.ownTarget ? options.target : p->GetSelectedUnit();
     bool const valid_target = target && target->IsAlive() && p->IsValidAttackTarget(target);
 
     auto known = [&](uint32 id) { return p->HasSpell(HighestKnownRank(p, id)); };
@@ -270,14 +275,23 @@ std::string LazyLockPress(Player* p)
 
         // The pet fights what the warlock fights, from the first press on an enemy (the press is the pull); no global cooldown.
         ::Pet* pet = p->GetPet();
-        if (pet && pet->IsAlive() && pet->GetVictim() != target)
+        if (options.pet && pet && pet->IsAlive() && pet->GetVictim() != target)
             SendPetToAttack(p, target);
     }
+
+    in.dots_only = options.dotsOnly;
+    uint64 switched_off = options.trinkets ? 0 : Bit(Trinket1) | Bit(Trinket2);
+    if (options.allow)
+        for (uint32 s = DemonArmor; s < Count; ++s)
+            if (!is_item(s) && !options.allow(ids[s]))
+                switched_off |= Bit(Cast(s));
+    CastOptions how;
+    how.face = options.face;
 
     std::string refused;
     for (int attempt = 0; attempt < kMaxPicks; ++attempt)
     {
-        in.blocked = 0;
+        in.blocked = switched_off;
         for (uint32 s = DemonArmor; s < Count; ++s)
             if (blocked_until[s] > now)
                 in.blocked |= Bit(Cast(s));
@@ -296,7 +310,7 @@ std::string LazyLockPress(Player* p)
                             || pick == HowlOfTerror || pick == Hellfire;
         Unit* const cast_at = self_cast ? nullptr : target;
         CastOutcome const r = is_item(pick) ? UseEquippedItem(p, pick == Trinket1 ? EQUIPMENT_SLOT_TRINKET1 : EQUIPMENT_SLOT_TRINKET2)
-                                            : CastSpell(p, ids[pick], cast_at);
+                                            : CastSpell(p, ids[pick], cast_at, how);
         TC_LOG_DEBUG("module.lazykey", "[lazy] {}: {} ({}) -> {} build={} hp={} mana={} target_hp={} shards={} pet={}", p->GetName(),
                      SpellName(is_item(pick) ? ids[pick] : HighestKnownRank(p, ids[pick])), why, uint32(r), uint32(BuildOf(in)), in.hp_pct, in.mana_pct,
                      in.target_hp_pct, in.soul_shards, in.has_pet);

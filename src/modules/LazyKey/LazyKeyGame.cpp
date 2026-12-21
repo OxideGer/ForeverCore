@@ -250,6 +250,36 @@ uint32 HighestKnownRank(Player const* player, uint32 spellId)
     return bestId ? bestId : spellId;
 }
 
+uint32 FittingHealRank(Player const* player, uint32 spellId, Unit* target)
+{
+    uint32 const highest = HighestKnownRank(player, spellId);
+    SpellInfo const* base = sSpellMgr->GetSpellInfo(highest, DIFFICULTY_NONE);
+    char const* baseName = NameInDefaultLocale(base);
+    if (!target || !baseName || base->GetEffects().empty() || !base->GetEffect(EFFECT_0).IsEffect(SPELL_EFFECT_HEAL))
+        return highest;
+
+    // A little over the gap: the target goes on taking damage while the heal is cast.
+    int64 const missing = int64(target->GetMaxHealth() - target->GetHealth()) * 11 / 10;
+    uint32 best = 0;
+    int32 bestHeal = 0;
+    for (auto const& [knownId, known] : player->GetSpellMap())
+    {
+        if (known.state == PLAYERSPELL_REMOVED || !known.active || known.disabled)
+            continue;
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(knownId, DIFFICULTY_NONE);
+        if (!info || !IsSameSpellRanks(base, baseName, info) || (knownId != spellId && IsHelperOnly(knownId)))
+            continue;
+        SpellEffectInfo const& effect = info->GetEffect(EFFECT_0);
+        int32 const heal = player->SpellHealingBonusDone(target, info, int32(effect.CalcValue(player)), HEAL, effect);
+        if (heal >= missing && (!best || heal < bestHeal))
+        {
+            best = knownId;
+            bestHeal = heal;
+        }
+    }
+    return best ? best : highest;
+}
+
 bool IsReady(Player const* player, uint32 spellId)
 {
     if (!player)
@@ -310,12 +340,12 @@ bool CastRecentlyOn(Player const* player, uint32 spellId, Unit const* target)
 
 // Modelled on WorldSession::HandleCastSpellOpcode -> Player::ExecutePendingSpellCastRequest, with the check-then-prepare
 // of WorldSession::HandlePetActionHelper so that a refusal reaches no client error text.
-CastOutcome CastSpell(Player* player, uint32 spellId, Unit* target)
+CastOutcome CastSpell(Player* player, uint32 spellId, Unit* target, CastOptions options)
 {
     if (!player || !player->IsInWorld())
         return CastOutcome::Refused;
 
-    uint32 const rankId = HighestKnownRank(player, spellId);
+    uint32 const rankId = options.rank ? options.rank : HighestKnownRank(player, spellId);
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(rankId, DifficultyOf(player));
     if (!spellInfo)
         return CastOutcome::Refused;
@@ -349,7 +379,8 @@ CastOutcome CastSpell(Player* player, uint32 spellId, Unit* target)
     if (player->IsAlive() && !player->IsStandState() && !IsEatOrDrink(spellInfo))
         player->SetStandState(UNIT_STAND_STATE_STAND);
 
-    FaceTarget(player, target);
+    if (options.face)
+        FaceTarget(player, target);
 
     SpellCastTargets targets;
     if (target)
@@ -404,7 +435,7 @@ CastOutcome CastSpell(Player* player, uint32 spellId, Unit* target)
 }
 
 // Modelled on WorldSession::HandleAttackSwingOpcode.
-void StartMeleeAttack(Player* player, Unit* target)
+void StartMeleeAttack(Player* player, Unit* target, bool face)
 {
     if (!player || !target || target == player || !target->IsAlive() || player->IsMounted())
         return;
@@ -420,7 +451,8 @@ void StartMeleeAttack(Player* player, Unit* target)
             return;
     }
 
-    FaceTarget(player, target);
+    if (face)
+        FaceTarget(player, target);
     player->Attack(target, true);
 }
 
@@ -456,6 +488,11 @@ void SendPetToAttack(Player* player, Unit* target)
         session->HandlePetActionHelper(unit, petGuid, COMMAND_ATTACK, ACT_COMMAND, targetGuid, targetPos);
 }
 
+uint32 OnUseSpell(Item const* item)
+{
+    return OnUseSpellOf(item);
+}
+
 uint32 EquippedOnUseSpell(Player const* player, uint8 equipmentSlot)
 {
     return OnUseSpellOf(EquippedItem(player, equipmentSlot));
@@ -463,7 +500,11 @@ uint32 EquippedOnUseSpell(Player const* player, uint8 equipmentSlot)
 
 bool IsEquippedItemReady(Player const* player, uint8 equipmentSlot)
 {
-    Item const* item = EquippedItem(player, equipmentSlot);
+    return IsItemReady(player, EquippedItem(player, equipmentSlot));
+}
+
+bool IsItemReady(Player const* player, Item const* item)
+{
     uint32 const spellId = OnUseSpellOf(item);
     if (!spellId)
         return false;
@@ -475,7 +516,11 @@ bool IsEquippedItemReady(Player const* player, uint8 equipmentSlot)
 // Modelled on WorldSession::HandleUseItemOpcode -> Player::ProcessItemCast.
 CastOutcome UseEquippedItem(Player* player, uint8 equipmentSlot)
 {
-    Item* item = EquippedItem(player, equipmentSlot);
+    return UseItem(player, EquippedItem(player, equipmentSlot));
+}
+
+CastOutcome UseItem(Player* player, Item* item)
+{
     if (!item)
         return CastOutcome::Refused;
 
@@ -494,7 +539,7 @@ CastOutcome UseEquippedItem(Player* player, uint8 equipmentSlot)
         return CastOutcome::Wait;
 
     // Spell::prepare would answer these with an error text.
-    if (!IsEquippedItemReady(player, equipmentSlot) || player->GetSpellHistory()->HasGlobalCooldown(spellInfo))
+    if (!IsItemReady(player, item) || player->GetSpellHistory()->HasGlobalCooldown(spellInfo))
         return CastOutcome::Wait;
     if (player->IsNonMeleeSpellCast(false, true, true))
         return CastOutcome::Wait;

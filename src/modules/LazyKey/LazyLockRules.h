@@ -157,6 +157,7 @@ struct Input
     int mana_pct = 100;
     int target_hp_pct = 100;
     int soul_shards = 0;
+    bool dots_only = false;      // play damage over time only: no hard-cast Shadow Bolt (SelfBotRemaster)
 };
 
 // A spell with a cast time or a channel: not while moving.
@@ -514,8 +515,29 @@ inline Picked LevelingDps(Input const& in)
     return {};
 }
 
+// Damage over time only (Input::dots_only), for an Affliction warlock without Wrack: every DoT kept up, the free Shadow Trance bolt, and
+// Drain Life as the channel between them. Before Drain Life is learned (level 14) Shadow Bolt fills, or the character would stand still.
+inline Picked AfflictionDotsDps(Input const& in)
+{
+    LAZYLOCK_STEP(BaneStep(in, false));
+    LAZYLOCK_STEP(CurseStep(in));
+    LAZYLOCK_STEP(DotStep(in, Corruption, 1500, "Corruption missing"));
+    LAZYLOCK_STEP(DotStep(in, SiphonLife, 1500, "Siphon Life missing"));
+    LAZYLOCK_STEP(DotStep(in, Immolate, 2000, "Immolate missing"));
+    LAZYLOCK_STEP(TranceStep(in));
+    LAZYLOCK_STEP(CooldownStep(in));
+    LAZYLOCK_STEP(HellfireStep(in));
+    LAZYLOCK_RULE(in.mana_pct < 40 && in.hp_pct >= 50 && Can(in, LifeTap), LifeTap, "mana <40% before the channel");
+    LAZYLOCK_STEP(DrainSoulStep(in));
+    LAZYLOCK_RULE(in.mana_pct >= 10 && Can(in, DrainLife), DrainLife, "filler: Drain Life");
+    LAZYLOCK_RULE(!Knows(in, DrainLife) && in.mana_pct >= 5 && Can(in, ShadowBolt), ShadowBolt, "filler: Shadow Bolt (no Drain Life yet)");
+    return {};
+}
+
 inline Picked BuildDps(Input const& in, Build b)
 {
+    if (in.dots_only && b != Build::Wrack)
+        return AfflictionDotsDps(in);
     switch (b)
     {
         case Build::Wrack: return WrackDps(in);
