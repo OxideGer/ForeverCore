@@ -34,6 +34,9 @@
 #include "../Bot/ClassTables.h"  // IsTankSpec / TankSpecForClass etc.
 #include "../Bot/Formation.h"   // companion slots
 #include "../Bot/World/HunterPetsByRace.h"   // companion hunter pet
+#include "../Bot/World/RegionPet.h"
+#include "PhasingHandler.h"
+#include "TerrainMgr.h"
 #include "PetDefines.h"   // PetStable (HunterOwnsAnyPet)
 #include "../Threading/IntentQueue.h"
 #include "../Threading/SnapshotPublisher.h"   // `.bot delete`: forget the bot before its row goes
@@ -1435,6 +1438,69 @@ void BotPopulationManager::ApplyAltBotClassKit(BotId id, Player* p)
     GrantCompanionStarterPet(id, p);
 }
 
+// The beasts of the zone the hunter stands in, else (a city) of the zone of the nearest beast. From the creature spawns, once per zone
+// and server run: creature.zoneId is not filled in this data, so the zone of a spawn comes from the terrain.
+static std::vector<World::RegionBeast> const& RegionBeasts(Player const* p, uint32& zone)
+{
+    struct Region { uint32 zone = 0; std::vector<World::RegionBeast> beasts; };
+    static std::map<std::pair<uint32, uint32>, Region> s_regions;   // world thread only
+    uint32 const here = p->GetZoneId();
+    auto const [it, fresh] = s_regions.try_emplace({ p->GetMapId(), here });
+    Region& region = it->second;
+    if (fresh)
+    {
+        constexpr float kRangeYards = 4000.0f;
+        std::vector<std::pair<float, CreatureData const*>> spawns;
+        for (auto const& [spawn, data] : sObjectMgr->GetAllCreatureData())
+        {
+            if (data.mapId != p->GetMapId())
+                continue;
+            CreatureTemplate const* t = sObjectMgr->GetCreatureTemplate(data.id);
+            if (!t || uint32(t->Classification) != 0 || !t->IsTameable(false, t->GetDifficulty(DIFFICULTY_NONE)))
+                continue;
+            if (float const d = p->GetExactDist2d(data.spawnPoint.GetPositionX(), data.spawnPoint.GetPositionY()); d <= kRangeYards)
+                spawns.emplace_back(d, &data);
+        }
+        std::ranges::sort(spawns, {}, [](auto const& s) { return s.first; });
+        std::map<uint32, std::map<uint32, World::RegionBeast>> by_zone;
+        uint32 nearest = 0;
+        for (auto const& [dist, data] : spawns)
+        {
+            uint32 const z = sTerrainMgr.GetZoneId(PhasingHandler::GetEmptyPhaseShift(), data->mapId, data->spawnPoint);
+            if (!z)
+                continue;
+            if (!nearest)
+                nearest = z;
+            CreatureTemplate const* t = sObjectMgr->GetCreatureTemplate(data->id);
+            by_zone[z].try_emplace(data->id, World::RegionBeast{ data->id, uint32(t->family), t->BaseAttackTime ? t->BaseAttackTime : 2000u });
+        }
+        region.zone = by_zone.contains(here) ? here : nearest;
+        for (auto const& [entry, beast] : by_zone[region.zone])
+            region.beasts.push_back(beast);
+        TC_LOG_INFO("playerbot.v2", "[hunter_pet] zone {}: {} kinds of tameable beasts in zone {}", here, region.beasts.size(), region.zone);
+    }
+    zone = region.zone;
+    return region.beasts;
+}
+
+// The region's pet for this hunter, 0 = none (switch off, or no beasts around): the race's starter pet then.
+static uint32 RegionPetEntry(Player const* p)
+{
+    if (!Services::Config().region_pet_enable() || !p->IsInWorld())
+        return 0;
+    uint32 zone = 0;
+    std::vector<World::RegionBeast> const& beasts = RegionBeasts(p, zone);
+    std::map<uint32, uint32> const wishes = World::ParseRegionFamilies(Services::Config().region_pet_families());
+    auto const wish = wishes.find(zone);
+    return World::PickRegionPet(beasts, wish != wishes.end() ? wish->second : 0, p->GetLevel(), urand(0, 1000000));
+}
+
+void BotPopulationManager::QueuePetGrant(BotId id)
+{
+    std::lock_guard<std::mutex> lock(levelup_pets_mutex_);
+    levelup_pets_.push_back(id);
+}
+
 void BotPopulationManager::GrantCompanionStarterPet(BotId id, Player* p)
 {
     // A player's own alt brought with `.playerbot summon` keeps what the player gave it, as in CompanionUpkeep.
@@ -1452,7 +1518,10 @@ void BotPopulationManager::GrantCompanionStarterPet(BotId id, Player* p)
     }
     using PetResult = ::Playerbot::API::StarterPetResult;
     bool const alliance = p->GetTeam() == ALLIANCE;
-    PetResult r = ::Playerbot::API(p).grant_starter_hunter_pet(World::StarterHunterPetEntry(p->GetRace(), alliance));
+    uint32 const region_entry = RegionPetEntry(p);
+    PetResult r = region_entry ? ::Playerbot::API(p).grant_starter_hunter_pet(region_entry) : PetResult::Unavailable;
+    if (r == PetResult::Unavailable)
+        r = ::Playerbot::API(p).grant_starter_hunter_pet(World::StarterHunterPetEntry(p->GetRace(), alliance));
     if (r == PetResult::Unavailable)
         r = ::Playerbot::API(p).grant_starter_hunter_pet(alliance ? World::GenericAllianceHunterPet : World::GenericHordeHunterPet);
     if (r == PetResult::Tamed && granted)
@@ -1471,6 +1540,13 @@ void BotPopulationManager::GrantCompanionStarterPet(BotId id, Player* p)
 
 void BotPopulationManager::DrainPetGrants()
 {
+    {
+        std::lock_guard<std::mutex> lock(levelup_pets_mutex_);
+        for (uint64 const id : levelup_pets_)
+            if (Services::Owners().OwnerCharacter(id) != 0)
+                pending_pet_grants_.try_emplace(id, getMSTime());
+        levelup_pets_.clear();
+    }
     if (pending_pet_grants_.empty())
         return;
     constexpr uint32 kPetGrantRetryMs = 1000u;

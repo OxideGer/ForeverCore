@@ -254,6 +254,8 @@ void ConfigReader::apply_from_loaded_config()
     remote_questloot_enable_  = c.GetBoolDefault("Playerbot.Remote.QuestLoot.Enable", false, true);
     altbots_class_kit_        = c.GetBoolDefault("Playerbot.AltBots.ClassQuestKit.Enable", false, true);
     class_quests_mark_done_   = c.GetBoolDefault("Playerbot.ClassQuests.MarkDone.Enable", false, true);
+    region_pet_enable_        = c.GetBoolDefault("Playerbot.HunterPet.Region.Enable", false, true);
+    region_pet_families_      = c.GetStringDefault("Playerbot.HunterPet.Region.Families", "12:4,40:1", true);
     bhv_formation_            = c.GetBoolDefault("Playerbot.Behavior.Formation", true, true);
     bhv_distance_order_       = c.GetBoolDefault("Playerbot.Behavior.DistanceOrder", true, true);
     bhv_owner_main_tank_      = c.GetBoolDefault("Playerbot.Behavior.OwnerMainTank", true, true);

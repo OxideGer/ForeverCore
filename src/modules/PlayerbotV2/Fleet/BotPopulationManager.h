@@ -205,6 +205,8 @@ public:
     // A world bot (no owner) whose group no longer holds a player: it leaves the leftover bots-only group, hands in the quests it finished
     // if the giver is beside it, drops the rest, and goes back to the world (grinding). Next tick, world thread.
     void QueueLedWorldBotRelease(BotId bot) { pending_led_releases_.push_back(bot); }
+    // A hunter companion that just levelled: its pet on the next DrainPetGrants. Any thread.
+    void QueuePetGrant(BotId id);
 
     // One bot's step of RunGearBackfill (also RegearNow). Increments regear_count when the bot is processed.
     void BackfillOne(BotId id, Player* p, uint32 now_ms, uint32& regear_count, bool ignore_cooldown);
@@ -219,6 +221,8 @@ public:
     // still on its way to the owner, in combat, mounted...) the bot waits in pending_pet_grants_ and is tried again every second.
     void GrantCompanionStarterPet(BotId id, Player* p);
     void ApplyAltBotClassKit(BotId id, Player* p);
+    std::mutex levelup_pets_mutex_;
+    std::vector<uint64> levelup_pets_;   // QueuePetGrant -> DrainPetGrants
     // Hunter companions whose pet grant answered "not now": bot -> first refused at (getMSTime). DrainPetGrants tries them again.
     std::unordered_map<uint64, uint32> pending_pet_grants_;
     uint32 last_pet_grant_try_ms_ = 0;

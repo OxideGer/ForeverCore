@@ -1096,6 +1096,21 @@ Playerbot.Remote.QuestLoot.Enable = 0
 Playerbot.AltBots.ClassQuestKit.Enable = 0
 Playerbot.ClassQuests.MarkDone.Enable = 0
 
+#   Playerbot.HunterPet.Region.Enable    a hunter companion (hired bot, or alt bot with ClassQuestKit) without any pet gets a beast
+#                                        that lives in the zone it stands in, at its own level, instead of its race's starter
+#                                        beast: the best one below level 60, a random one from 60 on. In a city or a zone without
+#                                        beasts: the nearest zone that has some. No rares or elites. A pet it has is never replaced.
+#                                        A warlock companion from 60 on has one of its demons at random (stable per bot) outside
+#                                        instances; below 60 and in instances its usual choice.
+#                                        Default 0.
+#   Playerbot.HunterPet.Region.Families  zone:family wishes for hunters below 60, comma separated; a zone not listed gives its best
+#                                        beast. Default "12:4,40:1" = Elwynn Forest a bear, Westfall a wolf (coyote).
+#                                        Families: 1 wolf, 2 cat, 3 spider, 4 bear, 5 boar, 6 crocolisk, 7 carrion bird, 8 crab,
+#                                        9 gorilla, 11 raptor, 12 tallstrider, 20 scorpid, 21 turtle, 24 bat, 25 hyena, 26 owl,
+#                                        27 wind serpent.
+Playerbot.HunterPet.Region.Enable = 0
+Playerbot.HunterPet.Region.Families = "12:4,40:1"
+
 #   Playerbot.Gear.MaxTier       the best raid tier RaidGear may pick, as an effective item level ceiling (approximate
 #                                Classic boundaries): 0 = pre-raid / dungeon gear only (item level 63: Dire Maul, BRS,
 #                                Scholomance, Stratholme, UBRS), 1 = Molten Core / Onyxia (76), 2 = Blackwing Lair (83),

@@ -3943,6 +3943,9 @@ void Module::OnLevelUp(Player* p, uint8 new_level)
     if (Services::Config().class_quests_mark_done()
         && (Services::Accounts().is_pool_account(p->GetSession()->GetAccountId()) || Services::Config().altbots_class_kit()))
         api.mark_class_quests_done();
+    // An owned hunter that reaches 10 gets its pet now, not at the next 5 minute upkeep.
+    if (new_level >= 10 && p->GetClass() == CLASS_HUNTER && Services::Config().region_pet_enable())
+        Services::Population().QueuePetGrant(p->GetGUID().GetCounter());
     TC_LOG_INFO("playerbot.v2", "[levelup] {} reached L{} (class {} zone {}): +{} trainer spells, +{} class quest spells, +{} weapon skills, +{} riding",
         p->GetName(), uint32(new_level), uint32(p->GetClass()), p->GetZoneId(), spells, quest_spells, weapon_skills, riding);
 }

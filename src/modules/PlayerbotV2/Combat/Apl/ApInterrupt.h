@@ -477,8 +477,8 @@ inline uint32 ClassicWarlockPet(BotSnapshotView const& s, GroupSnapshotView cons
     // An ambient (world / pool) warlock has its own demon out, stable per bot: a street full of voidwalkers looked uniform (the owner,
     // Ironforge 2026-10-12). One of the demons it has learned, picked by its guid (Imp L1, Voidwalker L10, Succubus L20, Felhunter L30).
     // Without the soul shard the Succubus / Felhunter / Voidwalker cost, and with no demon out, the Imp comes out instead; a demon already
-    // out is kept. Owned companions keep the rule above and below.
-    if (!s.has_owner_character())
+    // out is kept. Owned companions keep the rule above and below; from 60 on with Playerbot.HunterPet.Region.Enable they pick like this too.
+    if (!s.has_owner_character() || (s.level() >= 60 && Services::Config().region_pet_enable()))
     {
         uint32 known[4];
         uint32 n = 0;
