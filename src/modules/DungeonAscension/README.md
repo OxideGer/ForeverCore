@@ -43,7 +43,7 @@ Factor = tier x (members / 5) ^ exponent, with the exponents 0.8 (health) and 0.
 ## Limits
 
 - Not tested in the game yet.
-- Extra loot, the level 60 mode and mounts are not built yet.
+- The level 60 mode and mounts are not built yet. Extra loot is an extension of its own: `src/modules/DungeonAscensionLoot`.
 - Spells with "ignore caster modifiers" keep their damage, as with the server's spell rate.
 - A maximum health that a script sets by hand is replaced when the tier changes.
 - Dungeons whose last boss is not in the list (new Forever dungeons) end a run only by a wipe or when everyone leaves. Add the

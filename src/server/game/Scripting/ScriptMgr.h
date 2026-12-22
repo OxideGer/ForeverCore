@@ -76,6 +76,7 @@ struct Condition;
 struct CreatureTemplate;
 struct CreatureData;
 struct ItemTemplate;
+struct Loot;
 struct MapEntry;
 struct PlayerChoice;
 struct PlayerChoiceResponse;
@@ -609,6 +610,12 @@ class TC_GAME_API AllCreatureScript : public ScriptObject
         // server's values are then not applied at all. The first script that returns true wins. Runs on the creature's map thread
         // (or while it is created, before it is in the world), and often: keep it cheap and read-only.
         virtual bool OverrideCreatureRates(Creature const* creature, CreatureRates& rates);
+
+        // Called when the loot of a dead creature was rolled from its loot table (creature_loot_template `lootId`), before the core
+        // decides who may take which item and before group rolls start. A script may add to loot.items (at most MAX_NR_LOOT_ITEMS,
+        // LootListId = position in the list). Not called for a creature without a loot table, for skinning, pickpocketing and
+        // chests, nor for the personal boss loot used when shared encounter loot is off. Runs on the creature's map thread.
+        virtual void OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode);
 };
 
 class TC_GAME_API CreatureScript : public ScriptObject
@@ -1562,6 +1569,7 @@ class TC_GAME_API ScriptMgr
         void OnCreatureJustDied(Creature* creature, Unit* killer);
         void OnCreatureAppear(Creature* creature);
         bool OverrideCreatureRates(Creature const* creature, CreatureRates& rates);
+        void OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode);
 
     public: /* CreatureScript */
 

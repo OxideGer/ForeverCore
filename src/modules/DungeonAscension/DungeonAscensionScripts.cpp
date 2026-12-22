@@ -28,6 +28,7 @@
 #include "Config.h"
 #include "Creature.h"
 #include "DB2Structure.h"
+#include "DungeonAscension.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "Log.h"
@@ -341,6 +342,19 @@ namespace
         s_finalBosses = std::move(finalBosses);
         s_enabled = sConfigMgr->GetBoolDefault("DungeonAscension.Enable", false);
     }
+}
+
+Optional<RunInfo> Ascension::GetRunInfo(Map const* map)
+{
+    if (!IsManaged(map))
+        return {};
+
+    std::shared_lock<std::shared_mutex> guard(s_lock);
+    auto const itr = s_runs.find(map->GetInstanceId());
+    if (itr == s_runs.end())
+        return RunInfo();
+    Run const& run = itr->second.State;
+    return RunInfo{ run.GetTier(), run.GetMembers(), run.IsActive() };
 }
 
 class dungeon_ascension_world : public WorldScript

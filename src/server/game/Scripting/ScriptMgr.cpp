@@ -1840,6 +1840,13 @@ bool ScriptMgr::OverrideCreatureRates(Creature const* creature, CreatureRates& r
     return false;
 }
 
+void ScriptMgr::OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode)
+{
+    ASSERT(creature);
+
+    FOREACH_SCRIPT(AllCreatureScript)->OnCreatureLootRolled(creature, loot, lootId, lootMode);
+}
+
 bool ScriptMgr::CanCreateCreatureAI(uint32 scriptId) const
 {
     return !!ScriptRegistry<CreatureScript>::Instance()->GetScriptById(scriptId);
@@ -3260,6 +3267,10 @@ void AllCreatureScript::OnCreatureAppear(Creature* /*creature*/)
 bool AllCreatureScript::OverrideCreatureRates(Creature const* /*creature*/, CreatureRates& /*rates*/)
 {
     return false;
+}
+
+void AllCreatureScript::OnCreatureLootRolled(Creature* /*creature*/, Loot& /*loot*/, uint32 /*lootId*/, uint16 /*lootMode*/)
+{
 }
 
 CreatureScript::CreatureScript(char const* name) noexcept

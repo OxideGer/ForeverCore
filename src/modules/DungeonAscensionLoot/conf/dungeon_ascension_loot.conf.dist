@@ -1,0 +1,54 @@
+[dungeon_ascension_loot]
+
+###################################################################################################
+# DUNGEON ASCENSION: EXTRA LOOT
+#
+#    DungeonAscension.Loot.Enable
+#        Description: Bigger groups and higher tiers find more loot in dungeons. Needs
+#                     DungeonAscension.Enable = 1. Casual keeps the original loot.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+DungeonAscension.Loot.Enable = 0
+
+#    DungeonAscension.Loot.RequireLevel
+#        Description: Extra loot only from enemies that still give experience to the highest member
+#                     inside (not grey), so nobody farms low dungeons with a level 60.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+DungeonAscension.Loot.RequireLevel = 1
+
+#    DungeonAscension.Loot.ItemsPerMember
+#        Description: A boss leaves this many pieces of equipment per member (rounded up), plus the
+#                     BonusItems of the tier. A corpse holds 18 items at most.
+#        Default:     0.4 - (10 members: 4, 40 members on Mythic: 18)
+
+DungeonAscension.Loot.ItemsPerMember = 0.4
+
+#    DungeonAscension.Loot.<Tier>.BonusItems
+#        Description: Pieces of equipment on top of those for the group size.
+#    DungeonAscension.Loot.<Tier>.TrashChance
+#        Description: Chance in percent that an ordinary enemy's loot is rolled a second time.
+#    DungeonAscension.Loot.<Tier>.BetterChance
+#        Description: Chance in percent that an extra piece is the better one of two.
+
+DungeonAscension.Loot.Challenging.BonusItems = 0
+DungeonAscension.Loot.Challenging.TrashChance = 15
+DungeonAscension.Loot.Challenging.BetterChance = 10
+
+DungeonAscension.Loot.Hard.BonusItems = 1
+DungeonAscension.Loot.Hard.TrashChance = 30
+DungeonAscension.Loot.Hard.BetterChance = 20
+
+DungeonAscension.Loot.Heroic.BonusItems = 1
+DungeonAscension.Loot.Heroic.TrashChance = 45
+DungeonAscension.Loot.Heroic.BetterChance = 30
+
+DungeonAscension.Loot.VeryHard.BonusItems = 2
+DungeonAscension.Loot.VeryHard.TrashChance = 60
+DungeonAscension.Loot.VeryHard.BetterChance = 45
+
+DungeonAscension.Loot.Mythic.BonusItems = 2
+DungeonAscension.Loot.Mythic.TrashChance = 80
+DungeonAscension.Loot.Mythic.BetterChance = 60
