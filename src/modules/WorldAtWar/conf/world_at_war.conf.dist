@@ -147,10 +147,13 @@ WorldAtWar.Grudge.Minutes = 60
 #        Description: Kills without dying that put a price on a head. 0 - off.
 #    WorldAtWar.Bounty.SameVictimMin
 #        Description: The same victim counts again after this many minutes.
+#    WorldAtWar.Bounty.NewsSec
+#        Description: Bounties among bots are announced once in this time. A player's always are.
 #    WorldAtWar.Bounty.CopperPerLevel
 #        Description: The player who claims it gets this much copper x level x kills (50 at most).
 
-WorldAtWar.Bounty.Kills          = 5
+WorldAtWar.Bounty.Kills          = 10
+WorldAtWar.Bounty.NewsSec        = 120
 WorldAtWar.Bounty.SameVictimMin  = 10
 WorldAtWar.Bounty.CopperPerLevel = 100
 

@@ -340,7 +340,8 @@ void Director::LoadConfig()
     c.TeasePct = number("WorldAtWar.Taunts.TeasePct", 15, 0, 100);
 
     c.GrudgeS = number("WorldAtWar.Grudge.Minutes", 60, 0, 1440) * 60;
-    c.BountyKills = number("WorldAtWar.Bounty.Kills", 5, 0, 1000);
+    c.BountyKills = number("WorldAtWar.Bounty.Kills", 10, 0, 1000);
+    c.BountyNewsMs = number("WorldAtWar.Bounty.NewsSec", 120, 0, 86400) * 1000;
     c.BountyRepeatS = number("WorldAtWar.Bounty.SameVictimMin", 10, 0, 1440) * 60;
     c.BountyCopper = number("WorldAtWar.Bounty.CopperPerLevel", 100, 0, 100000);
 
@@ -594,7 +595,11 @@ void Director::HandleKills()
         if (!_cfg.BountyKills)
             continue;
         BountyBoard::Result const bounty = _bounties.Killed(k.Killer, k.Victim, nowS, _cfg.BountyKills, _cfg.BountyRepeatS);
-        if (bounty.Claimed && killer && victim)
+        // Bots hunting bots make the news now and then only. A player in it always does.
+        bool const news = k.KillerReal || k.VictimReal || !_bountyNews || _now - _bountyNews >= _cfg.BountyNewsMs;
+        if (news && killer && ((bounty.Claimed && victim) || bounty.Posted))
+            _bountyNews = _now;
+        if (bounty.Claimed && killer && victim && news)
         {
             u32 const reward = k.KillerReal ? std::min(bounty.Claimed, 50u) * victim->GetLevel() * _cfg.BountyCopper : 0;
             if (reward)
@@ -603,7 +608,7 @@ void Director::HandleKills()
             Announce(Trinity::StringFormat("[Bounty] {} brought down {} ({} kills).{}", killer->GetName(), victim->GetName(), bounty.Claimed, reward ? " Reward: " + money : ""),
                 Trinity::StringFormat("[Kopfgeld] {} hat {} zur Strecke gebracht ({} Siege).{}", killer->GetName(), victim->GetName(), bounty.Claimed, reward ? " Belohnung: " + money : ""), true);
         }
-        if (bounty.Posted && killer)
+        if (bounty.Posted && killer && news)
             Announce(Trinity::StringFormat("[Bounty] {} of the {} has killed {} enemies. There is a price on that head!", killer->GetName(),
                     SideName(Side(killer->GetTeamId() == TEAM_HORDE), false), _cfg.BountyKills),
                 Trinity::StringFormat("[Kopfgeld] {} ({}) hat {} Gegner getötet. Auf diesen Kopf ist ein Preis ausgesetzt!", killer->GetName(),

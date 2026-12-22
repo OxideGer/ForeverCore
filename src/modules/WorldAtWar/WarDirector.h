@@ -66,7 +66,7 @@ namespace WorldAtWar
         u32 TauntBotMs = 30000, TauntTargetMs = 15000, TauntsPerSecond = 6, TeasePct = 15;
 
         u32 GrudgeS = 3600;
-        u32 BountyKills = 5, BountyRepeatS = 600, BountyCopper = 100;   // copper per level and kill of the streak
+        u32 BountyKills = 10, BountyNewsMs = 120000, BountyRepeatS = 600, BountyCopper = 100;   // copper per level and kill of the streak
 
         bool Reports = true;
         std::string Webhook;
@@ -145,6 +145,7 @@ namespace WorldAtWar
         double _tickAverage = 0;
         u32 _windowMs = 0, _windowTicks = 0;
         double _ownAverage = 0, _ownMax = 0;    // what the director itself costs
+        u32 _bountyNews = 0;
         bool _full = false;                     // the bot limit is reached
         u32 _over = 0;                          // bots above it
         LoadGuard _guard;

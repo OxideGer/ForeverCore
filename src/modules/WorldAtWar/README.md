@@ -14,7 +14,7 @@ Build with `-DBUILD_WORLD_AT_WAR=1` (off by default). Switch on with `WorldAtWar
 | Faction wars | One at a time: recruit, gather, march, battle, aftermath. The size follows the bot limit, up to 40 a side. Fallen bots are out for the rest of the war. |
 | Eastern Plaguelands | Four towers change hands. While a player is in the zone they are fought over every few minutes. Players there get Echoes of Lordaeron for the towers of their faction. |
 | Taunts | Emotes at enemies, at the own faction and at players, chosen by race and occasion. |
-| Arch-enemies, bounties | A bot remembers its killer and attacks on sight. Five kills without dying put a price on a head. |
+| Arch-enemies, bounties | A bot remembers its killer and attacks on sight. Ten kills without dying put a price on a head. |
 | Reports | In chat (English, German) and, with a webhook address, on Discord. |
 
 ## Commands
