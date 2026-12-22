@@ -1,4 +1,4 @@
-// WarBoard - the orders an outside module (src/modules/WorldAtWar) gives to world bots.
+// WarBoard - the orders an outside module (src/modules/LivingFactions) gives to world bots.
 //
 // The module's director writes on the world thread; the bot workers read (Bot/States/Rules/WarRules.cpp, State_InGroup, State_InCombat)
 // and the world spawner counts. Empty unless the module is built and enabled: every reader then costs one relaxed atomic load.

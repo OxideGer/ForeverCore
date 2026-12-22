@@ -1,4 +1,4 @@
-// idle:war_* - carries out the orders of Fleet/WarBoard.h (module src/modules/WorldAtWar). Never fires while the board is empty.
+// idle:war_* - carries out the orders of Fleet/WarBoard.h (module src/modules/LivingFactions). Never fires while the board is empty.
 // Out of combat the idle rules walk, hold and open the attack; in combat WarCombatTick (top of DispatchInCombat) breaks off a fight
 // on Flee and gives a bot without a living victim its next one. The fight itself is the bot's own rotation.
 // Worker thread: reads the snapshot and the board, emits intents.

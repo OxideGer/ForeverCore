@@ -1,8 +1,8 @@
-# World at War
+# Living Factions
 
 Optional module. World bots roam alone, in groups of 5 and in raids of 10, fight the other faction in the contested zones and wage raid wars at level 60. It needs PlayerbotV2 with the world bots switched on.
 
-Build with `-DBUILD_WORLD_AT_WAR=1` (off by default). Switch on with `WorldAtWar.Enable = 1` in `worldserver.conf.d/world_at_war.conf`. `.reload config` applies changes. There are no database changes: grudges, bounties, towers and guild records live in memory and end with a restart.
+Build with `-DBUILD_LIVING_FACTIONS=1` (off by default). Switch on with `LivingFactions.Enable = 1` in `worldserver.conf.d/living_factions.conf`. `.reload config` applies changes. There are no database changes: grudges, bounties, towers and guild records live in memory and end with a restart.
 
 ## What it does
 
@@ -36,7 +36,7 @@ The guard watches the memory of the process and the mean world tick. Yellow (85%
 
 | File | Content |
 |---|---|
-| `WarRules.h` | the rules without the server, tested in `tests/game/WorldAtWarRules.cpp` |
+| `WarRules.h` | the rules without the server, tested in `tests/game/LivingFactionsRules.cpp` |
 | `WarDirector.*` | the director: one pass a second on the world thread |
 | `WarDiscord.cpp` | Discord posts in a thread of their own |
 | `PlayerbotV2/Fleet/WarBoard.h` | orders from the director to the bots |

@@ -34,7 +34,7 @@
 #include <wincrypt.h>
 #endif
 
-namespace WorldAtWar
+namespace LivingFactions
 {
 namespace
 {
@@ -96,7 +96,7 @@ namespace
         unsigned status = 0;
         http::request<http::string_body> request(http::verb::post, webhook.substr(slash), 11);
         request.set(http::field::host, host);
-        request.set(http::field::user_agent, "WorldAtWar");
+        request.set(http::field::user_agent, "LivingFactions");
         request.set(http::field::content_type, "application/json");
         request.body() = "{\"content\":" + Quote(text) + ",\"allowed_mentions\":{\"parse\":[]}}";
         request.prepare_payload();
@@ -177,11 +177,11 @@ namespace
                 {
                     // the address is a secret: it never goes to the log
                     if (unsigned const status = Send(webhook, text); status < 200 || status >= 300)
-                        TC_LOG_WARN("scripts.worldatwar", "Discord refused a war report: HTTP {}", status);
+                        TC_LOG_WARN("scripts.livingfactions", "Discord refused a war report: HTTP {}", status);
                 }
                 catch (std::exception const& e)
                 {
-                    TC_LOG_WARN("scripts.worldatwar", "A war report did not reach Discord: {}", e.what());
+                    TC_LOG_WARN("scripts.livingfactions", "A war report did not reach Discord: {}", e.what());
                 }
                 lock.lock();
                 _wake.wait_for(lock, std::chrono::seconds(2), [this] { return _stop; });    // Discord allows about 30 a minute

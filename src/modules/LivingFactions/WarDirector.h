@@ -15,8 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef WORLD_AT_WAR_DIRECTOR_H
-#define WORLD_AT_WAR_DIRECTOR_H
+#ifndef LIVING_FACTIONS_DIRECTOR_H
+#define LIVING_FACTIONS_DIRECTOR_H
 
 #include "DatabaseEnvFwd.h"
 #include "AsyncCallbackProcessor.h"
@@ -35,7 +35,7 @@ class Group;
 class Map;
 class Player;
 
-namespace WorldAtWar
+namespace LivingFactions
 {
     struct Settings
     {

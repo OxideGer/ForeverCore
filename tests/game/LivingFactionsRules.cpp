@@ -17,11 +17,11 @@
 
 #include "tc_catch2.h"
 
-#include "../../src/modules/WorldAtWar/WarRules.h"
+#include "../../src/modules/LivingFactions/WarRules.h"
 
-using namespace WorldAtWar;
+using namespace LivingFactions;
 
-TEST_CASE("The group plan never uses more bots than there are", "[WorldAtWar]")
+TEST_CASE("The group plan never uses more bots than there are", "[LivingFactions]")
 {
     Sizes const sizes;
     for (u32 bots = 0; bots <= 1500; ++bots)
@@ -38,7 +38,7 @@ TEST_CASE("The group plan never uses more bots than there are", "[WorldAtWar]")
         }
 }
 
-TEST_CASE("The group plan of the concept", "[WorldAtWar]")
+TEST_CASE("The group plan of the concept", "[LivingFactions]")
 {
     GroupPlan const small = PlanGroups(100, Shares{}, Sizes{}, 40);
     CHECK(small.Solo == 40); CHECK(small.Party == 6); CHECK(small.Raid10 == 3); CHECK(small.Raid25 == 0); CHECK(small.Raid40 == 0);
@@ -53,7 +53,7 @@ TEST_CASE("The group plan of the concept", "[WorldAtWar]")
     CHECK(WarSize(GroupPlan{}, Sizes{}, 40) == 0);
 }
 
-TEST_CASE("The load guard rises at once and falls slowly", "[WorldAtWar]")
+TEST_CASE("The load guard rises at once and falls slowly", "[LivingFactions]")
 {
     CHECK(LoadGuard::Rate(80, 100, 0, 150) == Load::Green);
     CHECK(LoadGuard::Rate(85, 100, 0, 150) == Load::Yellow);
@@ -73,7 +73,7 @@ TEST_CASE("The load guard rises at once and falls slowly", "[WorldAtWar]")
     CHECK(guard.Update(Load::Green, 242000, 60000) == Load::Green);
 }
 
-TEST_CASE("Outnumbered groups call for help or run", "[WorldAtWar]")
+TEST_CASE("Outnumbered groups call for help or run", "[LivingFactions]")
 {
     CHECK(Judge({ 5, 40, 100 }, { 5, 40, 100 }) == Stance::Attack);
     CHECK(Judge({ 5, 40, 100 }, { 8, 40, 100 }) == Stance::CallHelp);
@@ -86,7 +86,7 @@ TEST_CASE("Outnumbered groups call for help or run", "[WorldAtWar]")
     CHECK(EscalationSize(900000, 20000, 5) == 5);
 }
 
-TEST_CASE("A war runs through its phases", "[WorldAtWar]")
+TEST_CASE("A war runs through its phases", "[LivingFactions]")
 {
     WarTimes const t;
     WarClock war(0);
@@ -110,7 +110,7 @@ TEST_CASE("A war runs through its phases", "[WorldAtWar]")
     CHECK(war.Step(f, t, 141000) == Phase::Done);
 }
 
-TEST_CASE("A war without enough fighters or under load ends", "[WorldAtWar]")
+TEST_CASE("A war without enough fighters or under load ends", "[LivingFactions]")
 {
     WarTimes const t;
     WarFacts f;
@@ -134,7 +134,7 @@ TEST_CASE("A war without enough fighters or under load ends", "[WorldAtWar]")
     CHECK(timeout.Winner == Side::Alliance);
 }
 
-TEST_CASE("A tower changes hands through neutral", "[WorldAtWar]")
+TEST_CASE("A tower changes hands through neutral", "[LivingFactions]")
 {
     Tower tower;
     CHECK_FALSE(tower.Step(5, 5, 100));
@@ -149,7 +149,7 @@ TEST_CASE("A tower changes hands through neutral", "[WorldAtWar]")
     CHECK(tower.Owner() == Side::Horde);
 }
 
-TEST_CASE("Grudges end with revenge or time", "[WorldAtWar]")
+TEST_CASE("Grudges end with revenge or time", "[LivingFactions]")
 {
     GrudgeBook book;
     book.Killed(1, 2, 100);
@@ -164,7 +164,7 @@ TEST_CASE("Grudges end with revenge or time", "[WorldAtWar]")
     CHECK(book.Size() == 0);
 }
 
-TEST_CASE("A bounty needs different victims", "[WorldAtWar]")
+TEST_CASE("A bounty needs different victims", "[LivingFactions]")
 {
     BountyBoard board;
     for (u32 i = 0; i < 10; ++i)
@@ -181,7 +181,7 @@ TEST_CASE("A bounty needs different victims", "[WorldAtWar]")
     CHECK(board.Killed(9, 1, 121, 5, 600).Claimed == 0);
 }
 
-TEST_CASE("Guild rivals are the ones with the most blood between them", "[WorldAtWar]")
+TEST_CASE("Guild rivals are the ones with the most blood between them", "[LivingFactions]")
 {
     GuildBook book;
     CHECK(book.RivalOf(1) == 0);
@@ -198,7 +198,7 @@ TEST_CASE("Guild rivals are the ones with the most blood between them", "[WorldA
     CHECK(book.Find(1)->Wins == 2);
 }
 
-TEST_CASE("Every race has a taunt for every other", "[WorldAtWar]")
+TEST_CASE("Every race has a taunt for every other", "[LivingFactions]")
 {
     for (Mood mood : { Mood::Sight, Mood::Kill, Mood::Victory, Mood::Flee, Mood::Revenge, Mood::Tease })
         for (std::uint8_t race = 1; race <= 8; ++race)
@@ -209,7 +209,7 @@ TEST_CASE("Every race has a taunt for every other", "[WorldAtWar]")
     CHECK(PickTaunt(Mood::Sight, 3, 5, 0) == Emotes::Laugh);
 }
 
-TEST_CASE("Taunts keep their pauses", "[WorldAtWar]")
+TEST_CASE("Taunts keep their pauses", "[LivingFactions]")
 {
     TauntLimiter limit;
     CHECK(limit.Allow(1, 9, 100000, 30000, 15000, 2));

@@ -391,7 +391,7 @@ void DispatchInGroup(BotAI& ai,
     // Once the bot fights, the group's fight runs as usual.
     if (ai.world_boss_active() && !snapshot.in_combat())
         return;
-    // The same for an order of the WorldAtWar module (Fleet/WarBoard.h, idle:war).
+    // The same for an order of the LivingFactions module (Fleet/WarBoard.h, idle:war).
     if (!snapshot.in_combat() && ::Playerbot::V2::War::Board::Get().Busy(uint64(snapshot.bot_id())))
         return;
 

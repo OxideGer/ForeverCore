@@ -2887,7 +2887,7 @@ void DispatchInCombat(BotAI& ai,
                       BotIntentEmitter& emit)
 {
     NoFightTick(ai, snapshot, emit);
-    // An order of the WorldAtWar module (Fleet/WarBoard.h): flee, or the next enemy of the war raid.
+    // An order of the LivingFactions module (Fleet/WarBoard.h): flee, or the next enemy of the war raid.
     if (WarCombatTick(snapshot, ai, emit, GameTime::GetGameTimeMS()))
         return;
     // The chase leash of a led melee bot, for every enemy out of its melee reach, before any rule picks a target (BotAI::chase_leashed).

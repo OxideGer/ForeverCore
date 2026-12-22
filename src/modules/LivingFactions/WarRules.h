@@ -15,10 +15,10 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef WORLD_AT_WAR_RULES_H
-#define WORLD_AT_WAR_RULES_H
+#ifndef LIVING_FACTIONS_RULES_H
+#define LIVING_FACTIONS_RULES_H
 
-// The module's decisions without server types, tested in tests/game/WorldAtWarRules.cpp.
+// The module's decisions without server types, tested in tests/game/LivingFactionsRules.cpp.
 
 #include <algorithm>
 #include <array>
@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-namespace WorldAtWar
+namespace LivingFactions
 {
     using u8 = std::uint8_t;
     using u32 = std::uint32_t;

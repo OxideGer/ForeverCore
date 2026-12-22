@@ -26,28 +26,28 @@
 
 using namespace Trinity::ChatCommands;
 
-class world_at_war_world : public WorldScript
+class living_factions_world : public WorldScript
 {
 public:
-    world_at_war_world() : WorldScript("world_at_war_world") { }
+    living_factions_world() : WorldScript("living_factions_world") { }
 
-    void OnConfigLoad(bool /*reload*/) override { WorldAtWar::Director::Get().LoadConfig(); }
-    void OnUpdate(uint32 diff) override { WorldAtWar::Director::Get().Update(diff); }
-    void OnShutdown() override { WorldAtWar::Director::Get().Shutdown(); }
+    void OnConfigLoad(bool /*reload*/) override { LivingFactions::Director::Get().LoadConfig(); }
+    void OnUpdate(uint32 diff) override { LivingFactions::Director::Get().Update(diff); }
+    void OnShutdown() override { LivingFactions::Director::Get().Shutdown(); }
 };
 
-class world_at_war_player : public PlayerScript
+class living_factions_player : public PlayerScript
 {
 public:
-    world_at_war_player() : PlayerScript("world_at_war_player") { }
+    living_factions_player() : PlayerScript("living_factions_player") { }
 
-    void OnPVPKill(Player* killer, Player* killed) override { WorldAtWar::Director::Get().OnKill(killer, killed); }
+    void OnPVPKill(Player* killer, Player* killed) override { LivingFactions::Director::Get().OnKill(killer, killed); }
 };
 
-class world_at_war_command : public CommandScript
+class living_factions_command : public CommandScript
 {
 public:
-    world_at_war_command() : CommandScript("world_at_war_command") { }
+    living_factions_command() : CommandScript("living_factions_command") { }
 
     std::span<ChatCommandBuilder const> GetCommands() const override
     {
@@ -66,7 +66,7 @@ public:
 
     static bool HandleStatus(ChatHandler* handler)
     {
-        for (std::string const& line : WorldAtWar::Director::Get().Status(handler->GetSessionDbcLocale() == LOCALE_deDE))
+        for (std::string const& line : LivingFactions::Director::Get().Status(handler->GetSessionDbcLocale() == LOCALE_deDE))
             handler->SendSysMessage(line);
         return true;
     }
@@ -74,14 +74,14 @@ public:
     static bool HandleJoin(ChatHandler* handler)
     {
         ObjectGuid const player = handler->GetSession()->GetPlayer()->GetGUID();
-        WorldAtWar::Director::Get().Post([player] { WorldAtWar::Director::Get().Join(player); });
+        LivingFactions::Director::Get().Post([player] { LivingFactions::Director::Get().Join(player); });
         return true;
     }
 
     static bool HandleLeave(ChatHandler* handler)
     {
         ObjectGuid const player = handler->GetSession()->GetPlayer()->GetGUID();
-        WorldAtWar::Director::Get().Post([player] { WorldAtWar::Director::Get().Leave(player); });
+        LivingFactions::Director::Get().Post([player] { LivingFactions::Director::Get().Leave(player); });
         return true;
     }
 
@@ -90,8 +90,8 @@ public:
         if (!IsStaff(handler))
             return false;
         std::string const name(theatre);
-        WorldAtWar::Director::Get().Post([name] { WorldAtWar::Director::Get().StartWarAt(name); });
-        handler->SendSysMessage("World at War: the next war is called, see .war");
+        LivingFactions::Director::Get().Post([name] { LivingFactions::Director::Get().StartWarAt(name); });
+        handler->SendSysMessage("Living Factions: the next war is called, see .war");
         return true;
     }
 
@@ -99,8 +99,8 @@ public:
     {
         if (!IsStaff(handler))
             return false;
-        WorldAtWar::Director::Get().Post([] { WorldAtWar::Director::Get().StopAll(); });
-        handler->SendSysMessage("World at War: every war, fight and group ends.");
+        LivingFactions::Director::Get().Post([] { LivingFactions::Director::Get().StopAll(); });
+        handler->SendSysMessage("Living Factions: every war, fight and group ends.");
         return true;
     }
 
@@ -115,9 +115,9 @@ private:
     }
 };
 
-void AddSC_world_at_war()
+void AddSC_living_factions()
 {
-    new world_at_war_world();
-    new world_at_war_player();
-    new world_at_war_command();
+    new living_factions_world();
+    new living_factions_player();
+    new living_factions_command();
 }

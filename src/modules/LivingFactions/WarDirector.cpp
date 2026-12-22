@@ -76,7 +76,7 @@
 #include <fstream>
 #endif
 
-namespace WorldAtWar
+namespace LivingFactions
 {
 namespace
 {
@@ -288,79 +288,79 @@ void Director::LoadConfig()
         return u32(std::clamp(sConfigMgr->GetIntDefault(key, standard), low, high));
     };
     Settings c;
-    c.Enable = sConfigMgr->GetBoolDefault("WorldAtWar.Enable", false);
+    c.Enable = sConfigMgr->GetBoolDefault("LivingFactions.Enable", false);
 
-    std::string const profile = sConfigMgr->GetStringDefault("WorldAtWar.Profile", "Medium");
+    std::string const profile = sConfigMgr->GetStringDefault("LivingFactions.Profile", "Medium");
     u32 const biggest = profile == "Small" ? 10 : profile == "Large" || profile == "Custom" ? 40 : 25;
-    c.MaxGroupSize = std::min(number("WorldAtWar.Groups.MaxSize", 40, 1, 40), biggest);
-    c.Share.Party = number("WorldAtWar.Groups.PartyPct", 25, 0, 100);
-    c.Share.Raid10 = number("WorldAtWar.Groups.Raid10Pct", 15, 0, 100);
-    c.Share.Raid25 = number("WorldAtWar.Groups.Raid25Pct", 8, 0, 100);
-    c.Share.Raid40 = number("WorldAtWar.Groups.Raid40Pct", 12, 0, 100);
+    c.MaxGroupSize = std::min(number("LivingFactions.Groups.MaxSize", 40, 1, 40), biggest);
+    c.Share.Party = number("LivingFactions.Groups.PartyPct", 25, 0, 100);
+    c.Share.Raid10 = number("LivingFactions.Groups.Raid10Pct", 15, 0, 100);
+    c.Share.Raid25 = number("LivingFactions.Groups.Raid25Pct", 8, 0, 100);
+    c.Share.Raid40 = number("LivingFactions.Groups.Raid40Pct", 12, 0, 100);
     if (c.Share.Party + c.Share.Raid10 + c.Share.Raid25 + c.Share.Raid40 > 100)
     {
-        TC_LOG_ERROR("scripts.worldatwar", "WorldAtWar.Groups.*Pct add up to more than 100: the standard values are used.");
+        TC_LOG_ERROR("scripts.livingfactions", "LivingFactions.Groups.*Pct add up to more than 100: the standard values are used.");
         c.Share = Shares{};
     }
-    c.MinLevel = number("WorldAtWar.Groups.MinLevel", 10, 1, 60);
-    c.KeepYards = float(number("WorldAtWar.Groups.PlayerYards", 2000, 0, 20000));
-    c.FormYards = float(number("WorldAtWar.Groups.GatherYards", 400, 50, 2000));
-    c.LifeMs = number("WorldAtWar.Groups.LifeMin", 45, 5, 600) * 60000;
+    c.MinLevel = number("LivingFactions.Groups.MinLevel", 10, 1, 60);
+    c.KeepYards = float(number("LivingFactions.Groups.PlayerYards", 2000, 0, 20000));
+    c.FormYards = float(number("LivingFactions.Groups.GatherYards", 400, 50, 2000));
+    c.LifeMs = number("LivingFactions.Groups.LifeMin", 45, 5, 600) * 60000;
 
-    c.Pvp = sConfigMgr->GetBoolDefault("WorldAtWar.Pvp.Enable", true);
-    c.AttackPlayers = sConfigMgr->GetBoolDefault("WorldAtWar.Pvp.AttackPlayers", true);
-    c.Zones = ReadZones("WorldAtWar.Pvp.Zones", DefaultZones);
-    c.WarZones = ReadZones("WorldAtWar.War.Zones", DefaultWarZones);
-    c.SoloPct = number("WorldAtWar.Pvp.SoloPct", 35, 0, 100);
-    c.SoloAttackPct = number("WorldAtWar.Pvp.SoloAttackPct", 40, 0, 100);
-    c.GroupAttackPct = number("WorldAtWar.Pvp.GroupAttackPct", 80, 0, 100);
-    c.LevelsBelow = number("WorldAtWar.Pvp.LevelsBelow", 5, 0, 60);
-    c.LevelsAbove = number("WorldAtWar.Pvp.LevelsAbove", 3, 0, 60);
-    c.EscalateMs = number("WorldAtWar.Pvp.EscalateSec", 20, 5, 600) * 1000;
-    c.FightMaxPerSide = number("WorldAtWar.Pvp.MaxPerSide", 10, 1, 20);
-    c.RestMs = number("WorldAtWar.Pvp.RestSec", 60, 5, 3600) * 1000;
-    c.PlayerGraceMs = number("WorldAtWar.Pvp.PlayerGraceSec", 120, 0, 3600) * 1000;
-    c.Hunt = sConfigMgr->GetBoolDefault("WorldAtWar.Hunt.Enable", true);
-    c.HuntMs = number("WorldAtWar.Hunt.IntervalMin", 10, 1, 1440) * 60000;
+    c.Pvp = sConfigMgr->GetBoolDefault("LivingFactions.Pvp.Enable", true);
+    c.AttackPlayers = sConfigMgr->GetBoolDefault("LivingFactions.Pvp.AttackPlayers", true);
+    c.Zones = ReadZones("LivingFactions.Pvp.Zones", DefaultZones);
+    c.WarZones = ReadZones("LivingFactions.War.Zones", DefaultWarZones);
+    c.SoloPct = number("LivingFactions.Pvp.SoloPct", 35, 0, 100);
+    c.SoloAttackPct = number("LivingFactions.Pvp.SoloAttackPct", 40, 0, 100);
+    c.GroupAttackPct = number("LivingFactions.Pvp.GroupAttackPct", 80, 0, 100);
+    c.LevelsBelow = number("LivingFactions.Pvp.LevelsBelow", 5, 0, 60);
+    c.LevelsAbove = number("LivingFactions.Pvp.LevelsAbove", 3, 0, 60);
+    c.EscalateMs = number("LivingFactions.Pvp.EscalateSec", 20, 5, 600) * 1000;
+    c.FightMaxPerSide = number("LivingFactions.Pvp.MaxPerSide", 10, 1, 20);
+    c.RestMs = number("LivingFactions.Pvp.RestSec", 60, 5, 3600) * 1000;
+    c.PlayerGraceMs = number("LivingFactions.Pvp.PlayerGraceSec", 120, 0, 3600) * 1000;
+    c.Hunt = sConfigMgr->GetBoolDefault("LivingFactions.Hunt.Enable", true);
+    c.HuntMs = number("LivingFactions.Hunt.IntervalMin", 10, 1, 1440) * 60000;
 
-    c.War = sConfigMgr->GetBoolDefault("WorldAtWar.War.Enable", true);
-    c.WarNeedsPlayer = sConfigMgr->GetBoolDefault("WorldAtWar.War.NeedsPlayer", true);
-    c.WarMinLevel = number("WorldAtWar.War.MinLevel", 58, 10, 60);
-    c.WarMaxPerSide = number("WorldAtWar.War.MaxPerSide", 40, 5, 40);
-    c.WarIntervalMs = number("WorldAtWar.War.IntervalMin", 120, 1, 1440) * 60000;
-    c.PlaguelandsIntervalMs = number("WorldAtWar.War.PlaguelandsIntervalMin", 8, 1, 1440) * 60000;
-    c.Times.BattleMs = number("WorldAtWar.War.DurationMin", 20, 2, 120) * 60000;
-    c.WinnerHonor = number("WorldAtWar.War.WinnerHonor", 100, 0, 10000);
-    c.TowerBuff = sConfigMgr->GetBoolDefault("WorldAtWar.War.TowerBuff", true);
+    c.War = sConfigMgr->GetBoolDefault("LivingFactions.War.Enable", true);
+    c.WarNeedsPlayer = sConfigMgr->GetBoolDefault("LivingFactions.War.NeedsPlayer", true);
+    c.WarMinLevel = number("LivingFactions.War.MinLevel", 58, 10, 60);
+    c.WarMaxPerSide = number("LivingFactions.War.MaxPerSide", 40, 5, 40);
+    c.WarIntervalMs = number("LivingFactions.War.IntervalMin", 120, 1, 1440) * 60000;
+    c.PlaguelandsIntervalMs = number("LivingFactions.War.PlaguelandsIntervalMin", 8, 1, 1440) * 60000;
+    c.Times.BattleMs = number("LivingFactions.War.DurationMin", 20, 2, 120) * 60000;
+    c.WinnerHonor = number("LivingFactions.War.WinnerHonor", 100, 0, 10000);
+    c.TowerBuff = sConfigMgr->GetBoolDefault("LivingFactions.War.TowerBuff", true);
 
-    c.Taunts = sConfigMgr->GetBoolDefault("WorldAtWar.Taunts.Enable", true);
-    c.TauntBotMs = number("WorldAtWar.Taunts.BotCooldownSec", 30, 1, 3600) * 1000;
-    c.TauntTargetMs = number("WorldAtWar.Taunts.TargetCooldownSec", 15, 1, 3600) * 1000;
-    c.TauntsPerSecond = number("WorldAtWar.Taunts.PerSecond", 6, 1, 50);
-    c.TeasePct = number("WorldAtWar.Taunts.TeasePct", 15, 0, 100);
+    c.Taunts = sConfigMgr->GetBoolDefault("LivingFactions.Taunts.Enable", true);
+    c.TauntBotMs = number("LivingFactions.Taunts.BotCooldownSec", 30, 1, 3600) * 1000;
+    c.TauntTargetMs = number("LivingFactions.Taunts.TargetCooldownSec", 15, 1, 3600) * 1000;
+    c.TauntsPerSecond = number("LivingFactions.Taunts.PerSecond", 6, 1, 50);
+    c.TeasePct = number("LivingFactions.Taunts.TeasePct", 15, 0, 100);
 
-    c.GrudgeS = number("WorldAtWar.Grudge.Minutes", 60, 0, 1440) * 60;
-    c.BountyKills = number("WorldAtWar.Bounty.Kills", 10, 0, 1000);
-    c.BountyNewsMs = number("WorldAtWar.Bounty.NewsSec", 120, 0, 86400) * 1000;
-    c.BountyRepeatS = number("WorldAtWar.Bounty.SameVictimMin", 10, 0, 1440) * 60;
-    c.BountyCopper = number("WorldAtWar.Bounty.CopperPerLevel", 100, 0, 100000);
+    c.GrudgeS = number("LivingFactions.Grudge.Minutes", 60, 0, 1440) * 60;
+    c.BountyKills = number("LivingFactions.Bounty.Kills", 10, 0, 1000);
+    c.BountyNewsMs = number("LivingFactions.Bounty.NewsSec", 120, 0, 86400) * 1000;
+    c.BountyRepeatS = number("LivingFactions.Bounty.SameVictimMin", 10, 0, 1440) * 60;
+    c.BountyCopper = number("LivingFactions.Bounty.CopperPerLevel", 100, 0, 100000);
 
-    c.Reports = sConfigMgr->GetBoolDefault("WorldAtWar.Reports.Chat", true);
-    c.Webhook = sConfigMgr->GetStringDefault("WorldAtWar.Reports.DiscordWebhook", "");
+    c.Reports = sConfigMgr->GetBoolDefault("LivingFactions.Reports.Chat", true);
+    c.Webhook = sConfigMgr->GetStringDefault("LivingFactions.Reports.DiscordWebhook", "");
 
-    int32 const memory = sConfigMgr->GetIntDefault("WorldAtWar.Guard.MaxMemoryMb", -1);
+    int32 const memory = sConfigMgr->GetIntDefault("LivingFactions.Guard.MaxMemoryMb", -1);
     c.MemoryLimitMb = memory < 0 ? MachineMemoryMb() * 0.6 : double(memory);
-    c.TickLimitMs = double(number("WorldAtWar.Guard.MaxTickMs", 150, 0, 10000));
-    c.GuardHoldMs = number("WorldAtWar.Guard.HoldSec", 60, 5, 3600) * 1000;
+    c.TickLimitMs = double(number("LivingFactions.Guard.MaxTickMs", 150, 0, 10000));
+    c.GuardHoldMs = number("LivingFactions.Guard.HoldSec", 60, 5, 3600) * 1000;
 
     std::unordered_set<u32> mixed = c.Zones;
     mixed.insert(c.WarZones.begin(), c.WarZones.end());
-    War::Board::Get().SetMix(c.Enable && c.Pvp ? number("WorldAtWar.Pvp.FriendlyPct", 50, 20, 100) : 100, std::move(mixed));
+    War::Board::Get().SetMix(c.Enable && c.Pvp ? number("LivingFactions.Pvp.FriendlyPct", 50, 20, 100) : 100, std::move(mixed));
 
     if (_cfg.Enable && !c.Enable)
         StopAll();
     if (c.Enable != _cfg.Enable)
-        TC_LOG_INFO("scripts.worldatwar", "World at War is {} (profile {}, groups up to {}, memory limit {:.0f} MB, tick limit {:.0f} ms).",
+        TC_LOG_INFO("scripts.livingfactions", "Living Factions is {} (profile {}, groups up to {}, memory limit {:.0f} MB, tick limit {:.0f} ms).",
             c.Enable ? "on" : "off", profile, c.MaxGroupSize, c.MemoryLimitMb, c.TickLimitMs);
     _cfg = std::move(c);
 }
@@ -509,7 +509,7 @@ void Director::Guard(u32 /*diff*/)
     Load const before = _guard.Level();
     Load const now = _guard.Update(LoadGuard::Rate(_memoryMb, _cfg.MemoryLimitMb, _tickAverage, _cfg.TickLimitMs), _now, _cfg.GuardHoldMs);
     if (now != before)
-        TC_LOG_INFO("scripts.worldatwar", "Load guard: {} -> {} (memory {:.0f} of {:.0f} MB, world tick {:.0f} of {:.0f} ms).",
+        TC_LOG_INFO("scripts.livingfactions", "Load guard: {} -> {} (memory {:.0f} of {:.0f} MB, world tick {:.0f} of {:.0f} ms).",
             LoadNames[std::size_t(before)], LoadNames[std::size_t(now)], _memoryMb, _cfg.MemoryLimitMb, _tickAverage, _cfg.TickLimitMs);
 
     // More bots than the limit allows: it was lowered while they were online. The spawner does not send them away, the guard does.
@@ -711,7 +711,7 @@ void Director::FormSquad()
             if (float const d = Dist(a->X, a->Y, seed.X, seed.Y); d <= _cfg.FormYards
                 || (hidden && !a->Busy && !SeenByPlayer(a->MapId, a->X, a->Y, HiddenYards)))
                 near.emplace_back(guild && a->Who->GetGuildId() == guild ? d * 0.3f : d, a);      // guild mates first
-    TC_LOG_DEBUG("scripts.worldatwar", "Group of {} around {} (level {}, zone {}{}): {} of {} free bots fit. Plan {}/{}, there are {}/{}.", size,
+    TC_LOG_DEBUG("scripts.livingfactions", "Group of {} around {} (level {}, zone {}{}): {} of {} free bots fit. Plan {}/{}, there are {}/{}.", size,
         seed.Who->GetName(), seed.Level, seed.Zone, hidden ? "" : ", seen", near.size(), free.size(), _plan.Party, _plan.Raid10, parties, tens);
     if (near.size() < size)
         return;
@@ -764,7 +764,7 @@ void Director::FormSquad()
         order.map = a->MapId;
         War::Board::Get().Set(a->Id, order);
     }
-    TC_LOG_DEBUG("scripts.worldatwar", "Group of {} ({}, level {}) formed: {}.", squad->Bots.size(), SideName(Side(squad->SideIndex), false),
+    TC_LOG_DEBUG("scripts.livingfactions", "Group of {} ({}, level {}) formed: {}.", squad->Bots.size(), SideName(Side(squad->SideIndex), false),
         seed.Level, ZoneName(seed.Zone, false));
     _squads.push_back(std::move(squad));
 }
@@ -1114,7 +1114,7 @@ void Director::EndFight(Fight& fight, Side winner)
             if (a && a->Alive && winner == Side(s))
                 Taunt(a->Who, nullptr, Mood::Victory);
         }
-    TC_LOG_DEBUG("scripts.worldatwar", "Fight in {} ended after {} s: {}.", ZoneName(fight.Zone, false), (_now - fight.Since) / 1000, SideName(winner, false));
+    TC_LOG_DEBUG("scripts.livingfactions", "Fight in {} ended after {} s: {}.", ZoneName(fight.Zone, false), (_now - fight.Since) / 1000, SideName(winner, false));
     fight.Contact = 0;      // removed by StepFights
 }
 
@@ -1162,7 +1162,7 @@ std::string Director::StartWarAt(std::string const& name)
             break;
         }
     if (!why.empty())
-        TC_LOG_INFO("scripts.worldatwar", "No war: {}.", why);
+        TC_LOG_INFO("scripts.livingfactions", "No war: {}.", why);
     return why;
 }
 
@@ -1273,7 +1273,7 @@ std::string Director::BeginWar(u32 index, float const* at)
     Theatre const& place = Theatres[index];
     Announce(Trinity::StringFormat("[War] Alliance and Horde gather their raids: {}. Join with .war join", at ? ZoneName(t.Zone, false) : PlaceName(place, false)),
         Trinity::StringFormat("[Krieg] Allianz und Horde sammeln ihre Raids: {}. Mitkämpfen mit .war join", at ? ZoneName(t.Zone, true) : PlaceName(place, true)), true);
-    TC_LOG_INFO("scripts.worldatwar", "War {} at {}: {} a side, camps {:.0f} {:.0f} and {:.0f} {:.0f}.", _war->Serial, t.Name, size,
+    TC_LOG_INFO("scripts.livingfactions", "War {} at {}: {} a side, camps {:.0f} {:.0f} and {:.0f} {:.0f}.", _war->Serial, t.Name, size,
         _war->Camp[0][0], _war->Camp[0][1], _war->Camp[1][0], _war->Camp[1][1]);
     return {};
 }
@@ -1506,7 +1506,7 @@ void Director::StepWar()
     std::string const de = _war->Custom ? ZoneName(t.Zone, true) : PlaceName(t, true);
     if (next != phase)
     {
-        TC_LOG_INFO("scripts.worldatwar", "War {}: {} -> {} (alive {} : {} of {} : {}, load {}, memory {:.0f} MB, world tick {:.0f} ms).", _war->Serial,
+        TC_LOG_INFO("scripts.livingfactions", "War {}: {} -> {} (alive {} : {} of {} : {}, load {}, memory {:.0f} MB, world tick {:.0f} ms).", _war->Serial,
             PhaseNames[std::size_t(phase)], PhaseNames[std::size_t(next)], facts.Alive[0], facts.Alive[1], facts.Total[0], facts.Total[1],
             LoadNames[std::size_t(_guard.Level())], _memoryMb, _tickAverage);
         if (next >= Phase::Gather)
@@ -1734,7 +1734,7 @@ void Director::Taunt(Player* bot, Player* target, Mood mood)
     if (target)
         packet.TargetGUID = target->GetGUID();
     packet.EmoteID = int32(text);
-    TC_LOG_DEBUG("scripts.worldatwar", "{} taunts {} (mood {}, emote {}).", bot->GetName(), target ? target->GetName() : "nobody", u32(mood), text);
+    TC_LOG_DEBUG("scripts.livingfactions", "{} taunts {} (mood {}, emote {}).", bot->GetName(), target ? target->GetName() : "nobody", u32(mood), text);
     bot->SendMessageToSetInRange(packet.Write(), sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_TEXTEMOTE), true);
 }
 
@@ -1777,7 +1777,7 @@ void Director::ChatterRound()
 
 void Director::Announce(std::string const& en, std::string const& de, bool discord)
 {
-    TC_LOG_INFO("scripts.worldatwar", "{}", en);
+    TC_LOG_INFO("scripts.livingfactions", "{}", en);
     if (_cfg.Reports)
     {
         std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
@@ -1795,7 +1795,7 @@ std::vector<std::string> Director::Status(bool german) const
     std::vector<std::string> out;
     if (!_cfg.Enable)
     {
-        out.push_back(german ? "World at War ist ausgeschaltet." : "World at War is off.");
+        out.push_back(german ? "Living Factions ist ausgeschaltet." : "Living Factions is off.");
         return out;
     }
     if (_war)
