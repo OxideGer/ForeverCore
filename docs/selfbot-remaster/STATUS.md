@@ -8,6 +8,7 @@ Concept: [CONCEPT.md](CONCEPT.md). Nothing here was played in the client yet: "b
 2. The updater creates the table `selfbot_profile` (`sql/custom/characters/2026_12_22_10_characters_selfbot_profile.sql`).
 3. Set `SelfBotRemaster.Enable = 1` in `selfbot_remaster.conf` (and `LazyKey.Enable = 1` for the panel's Lazy Key page).
 4. Copy `src/modules/SelfBotRemaster/Addon/TortoiseForeverSelfbotPanel` (3.0.0) into the client's `Interface/AddOns`.
+   It replaces the old panel (same folder and saved settings). New pictures load only after a full restart of the client, not /reload.
 
 Commands: `.selfbot <words>`, `.bot self <words>` or `.playerbot self <words>`:
 `on`, `off`, `status [raid]`, `build`, `mode auto|combat|raid|custom`, `role auto|tank|healer|dps`, `steer assist|drive`,
@@ -24,15 +25,21 @@ Commands: `.selfbot <words>`, `.bot self <words>` or `.playerbot self <words>`:
 | Avoidance geometry, order of the behaviour tree | same as the first row |
 | Hazard scan, movement, target choice, potions, food, curing, resurrection, loot and quest window, trinkets, raid heal groups and interrupts | compiled only |
 | Profiles in the database | compiled only |
-| Panel 3.0.0 with the page "Playstyle" | `luac` syntax, and a mock client that plays the protocol; not seen in the game |
+| ForeverCore Selfbot Panel 3.0.0, rebuilt from scratch: own window, pages Overview, Abilities, Profiles, Group & Raid, Lazy Key, Settings; 12 languages | `luac` syntax, a mock client that plays the protocol, checks the layout and renders every page as a picture; not seen in the game |
+| Who steers (`Rules/Steering.h`): after a movement key no step and no turn for 1.5 s, a gap for the keys after every step, `off` ends a step at once on every map | `tests/game/SelfBotRemasterRules.cpp`; `Mover::Halt` compiled only |
 
 ## Open
 
-- **Client test** of everything marked "compiled only".
-- **The old self bot is still in PlayerbotV2.** While the module is enabled it answers the self commands instead. Removal waits for the
-  decision on questing and for the client test.
-- **Questing on its own** (`go`, `stop`, `quest`, `guide`, `say`, `announce`; panel `/fbself`): not in the module. These words still reach
-  the old self bot, which then registers the character as a bot; a running session of the module ends in that moment.
+- **Client test** of everything marked "compiled only". First the three complaints about the old self bot (2026-12-22):
+  1. Run on while a mob attacks: the character must keep running where you steer it, with "Short Steps" and "Facing" off and on.
+  2. A group member is attacked: no turning round and no running there. Only a tank with "Pick Up Mobs" picks such an enemy as target,
+     and not while you run.
+  3. Battleground: `off` and the panel's Stop must work there, and by default (`AllowInBattlegrounds = 0`) the self bot does nothing.
+- **The old self bot is still in PlayerbotV2.** While the module is enabled it answers the self commands instead. Removal waits only
+  for the client test.
+- **Questing on its own** (`go`, `stop`, `quest`, `guide`, `say`, `announce`; panel `/fbself`): dropped by the user on 2026-12-22, no
+  replacement. Until the old self bot is removed these words still reach it; a running session of the module ends in that moment.
+- **Dungeon mode and farming mode**: ideas for later, not started.
 - **Raid Plan, boss tactics**: not built (`rule=-`). Heal groups and interrupts are.
 - **Own rotations with an editor and sharing**: concept only (CONCEPT.md, section 4a).
 - Avoidance knows ground effects that exist in the world. It does not see frontal cones, cleaves or a spell still being cast.

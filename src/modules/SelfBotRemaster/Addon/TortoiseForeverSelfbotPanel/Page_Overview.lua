@@ -1,166 +1,124 @@
--- TortoiseForever Selfbot Panel — page "Overview": the big on/off switch, what the server reports, mode, role, quick actions.
+-- ForeverCore Selfbot Panel — page "Overview": the recognised build, and the four choices that shape how the self bot plays.
 
-local ADDON, ns = ...
+local _, ns = ...
 if not ns.forever then return end
-local C = ns.C
-local T = function(s) return ns.T(s) end
-local I = "Interface\\Icons\\"
+local T, C = ns.T, ns.C
 
-local function ModeName(k)
-    for _, m in ipairs(ns.MODES) do if m.key == k then return T(m.label) end end
-    return tostring(k or "?")
-end
-local function RoleName(k)
-    for _, r in ipairs(ns.ROLES) do if r.key == k then return T(r.label) end end
-    return tostring(k or "?")
-end
-ns.ModeName, ns.RoleName = ModeName, RoleName
+local STEERS = {
+    { key = "assist", label = "I Steer", tip = "You walk. With Short Steps on, the bot only closes the last yards to your selected target." },
+    { key = "drive", label = "Bot Steers", tip = "With Short Steps on, the bot walks to its target (up to 40 yards) and out of danger (up to 20 yards). Press a movement key to take over." },
+}
+local STYLES = {
+    { key = "auto", label = "By Talents", tip = "Follows your talent tree. An Affliction warlock plays damage over time only." },
+    { key = "dots", label = "DoTs Only", tip = "Warlock: keeps every damage-over-time spell up and channels Drain Life instead of Shadow Bolt.", why = "Only for warlocks." },
+    { key = "standard", label = "Standard", tip = "The standard rotation of your class, for Affliction too." },
+}
+local FROM = { talents = "Most talent points", assigned = "Assigned to your bot", spells = "Known spells" }
 
 ns.AddPage({
-    key = "overview", icon = ns.LOGO, label = "Overview",
-    tip = "Start and stop the self bot, mode, role and quick actions.",
+    key = "overview", glyph = "overview", label = "Overview", tip = "How the self bot plays your character.",
+    onShow = function() ns.QueryBuild() end,
     build = function(f)
         local W = ns.PAGE_W
-        local y = 0
 
-        -- status card ------------------------------------------------------------------------------
-        local card = ns.Card(f, W, 112)
-        card:SetPoint("TOPLEFT", 0, y)
-        local big = ns.Button(card, 196, 46, "Start Self Bot", "primary", ns.LOGO, C.ok)
-        big:SetPoint("TOPLEFT", 12, -14)
-        big.onClick = function() ns.ToggleActive() end
-        big.tipFn = function(self)
-            ns.Tip(self, T(ns.state.attached and "Stop Self Bot" or "Start Self Bot"),
-                T(ns.state.attached and "The bot logic lets go of your character. You steer yourself again."
-                    or "Combat assistance starts with your selected settings. Sensitive actions require individual confirmation."),
-                C.green, T("Command: ") .. ".bot self " .. (ns.state.attached and "off" or "on"))
+        -- the build -------------------------------------------------------------------------------------
+        local card = ns.Card(f, W, 78)
+        card:SetPoint("TOPLEFT")
+        local facts = {}
+        for i, fact in ipairs({
+            { "Talent tree", function(b) return ns.SpecName(b.spec) end },
+            { "Talent points", function(b) return (b.points or "?"):gsub("/", " / ") end },
+            { "Chosen by", function(b) return T(FROM[b.from] or "?") end },
+            { "Role", function(b) return ns.RoleName(b.played) end },
+        }) do
+            local x, w = 18 + (i - 1) * 168, 156
+            ns.Text(card, 11, C.muted, fact[1], { fit = w }):SetPoint("TOPLEFT", x, -17)
+            local value = ns.Text(card, 15, C.text, nil, { fit = w })
+            value:SetPoint("TOPLEFT", x, -37)
+            facts[i] = { text = value, get = fact[2] }
         end
-        local bindHint = ns.Text(card, 9, C.muted, "Key binding: Options > Key Bindings > AddOns")
-        bindHint:SetPoint("TOPLEFT", big, "BOTTOMLEFT", 0, -8)
-        bindHint:SetWidth(196)
 
-        -- the reported values in two columns
-        local rows = {
-            { "State",          function(st) return st.attached and ("|cff" .. ns.HEX.ok .. T("Active") .. "|r") or ("|cff" .. ns.HEX.bad .. T("Off") .. "|r") end },
-            { "Movement keys",  function(st) return st.keys == "server" and T("the bot") or T("you") end },
-            { "Features on",    function(st) return ("%d / %d"):format(ns.CountOn(st.features), ns.COUNT) end },
-            { "Mode",           function(st) return ModeName(st.mode) end },
-            { "Role",           function(st) return RoleName(st.role) end },
-            { "Character",      function() return (UnitName and UnitName("player") or "?") .. "  " .. (UnitClass and UnitClass("player") or "") end },
-        }
-        local vals = {}
-        for i, r in ipairs(rows) do
-            local col, row = math.floor((i - 1) / 3), (i - 1) % 3
-            local x, yy = 236 + col * 210, -14 - row * 28
-            local lbl = ns.Text(card, 10, C.muted, r[1])
-            lbl:SetPoint("TOPLEFT", x, yy)
-            local v = ns.Text(card, 13, C.text)
-            v:SetPoint("TOPLEFT", x, yy - 12)
-            v:SetWidth(200)
-            if v.SetWordWrap then v:SetWordWrap(false) end
-            vals[i] = v
-        end
-        local refresh = ns.IconButton(card, 22, "Interface\\Buttons\\UI-RefreshButton", "Refresh",
-            "Asks the server for the self bot's state now.")
-        refresh:SetPoint("TOPRIGHT", -8, -8)
-        refresh.onClick = function() ns.QueryStatus() end
-
-        local function PaintCard()
-            local st = ns.state
-            big:SetKey(st.attached and "Stop Self Bot" or "Start Self Bot")
-            big.style = st.attached and "danger" or "primary"
-            big.accent = st.attached and C.bad or C.ok
-            ns.PaintButton(big)
-            for i, r in ipairs(rows) do
-                if st.known or i == 6 then vals[i]:SetText(r[2](st)) else vals[i]:SetText("|cff" .. ns.HEX.muted .. "?|r") end
+        -- the four choices -----------------------------------------------------------------------------
+        local ROW = 72
+        local box = ns.Card(f, W, 4 * ROW)
+        box:SetPoint("TOPLEFT", 0, -90)
+        local function Choice(i, label, word, list, pick)
+            local items = {}
+            for _, it in ipairs(list) do
+                items[#items + 1] = { key = it.key, label = it.label, tip = it.tip, why = it.why, cmd = ".bot self " .. word .. " " .. it.key }
             end
+            local top = -(i - 1) * ROW
+            if i > 1 then
+                local rule = ns.Line(box)
+                rule:SetPoint("TOPLEFT", 1, top)
+                rule:SetPoint("TOPRIGHT", -1, top)
+            end
+            ns.Text(box, 14, C.text, label, { fit = 210 }):SetPoint("TOPLEFT", 18, top - 14)
+            local bar = ns.Segments(box, 430, 34, items, pick)
+            bar:SetPoint("TOPRIGHT", -16, top - 9)
+            bar.note = ns.Text(box, 11, C.muted, nil, { fit = W - 36 })
+            bar.note:SetPoint("TOPLEFT", 18, top - 50)
+            bar.list = list
+            function bar:Show_(key)
+                self:SetValue(key)
+                local text = ""
+                for _, it in ipairs(self.list) do if it.key == key then text = T(it.tip) end end
+                ns.SetFitted(self.note, text)
+            end
+            return bar
         end
-        y = y - 112 - 12
+        local mode = Choice(1, "Mode", "mode", ns.MODES, ns.SetMode)
+        local role = Choice(2, "Role", "role", ns.ROLES, ns.SetRole)
+        local steer = Choice(3, "Steering", "steer", STEERS, ns.SetSteer)
+        local style = Choice(4, "Rotation", "style", STYLES, ns.SetStyle)
+        for _, r in ipairs(ns.ROLES) do role.buttons[r.key]:SetOff(not ns.RoleAllowed(r.key)) end
+        local _, class = UnitClass("player")
+        style.buttons.dots:SetOff(class ~= "WARLOCK")
 
-        -- mode --------------------------------------------------------------------------------------
-        local tw, th, gap = 159, 36, 8           -- 4 * 159 + 3 * 8 = 660
-        local h1 = ns.Heading(f, "MODE", C.green, W)
-        h1:SetPoint("TOPLEFT", 0, y)
-        y = y - 22
-        local modeDefs = {}
-        for _, m in ipairs(ns.MODES) do
-            modeDefs[#modeDefs + 1] = { icon = m.icon, key = m.label, tip = m.tip, cmd = ".bot self mode " .. m.key,
-                onClick = function() ns.SetMode(m.key) end }
+        -- what needs attention, and shortcuts ----------------------------------------------------------
+        local warn = ns.Text(f, 12, C.warn, nil, { width = W - 4 })
+        warn:SetPoint("TOPLEFT", 2, -392)
+        local x = 0
+        for _, a in ipairs({
+            { "All On", "Restores all standard features. Session-only actions stay off.", ".bot self set " .. ("%.0f"):format(ns.DEFAULT), function() ns.SetMask(ns.DEFAULT) end },
+            { "All Off", "Switches every feature off. The self bot stays on but does nothing until you switch features on again.", ".bot self set 0", function() ns.SetMask(0) end },
+            { "Status in Chat", "The server writes the full status line into your chat.", ".bot self status", function() ns.SendChat(".bot self status") end },
+            { "Help in Chat", "The server lists every self-bot command and feature in your chat.", ".bot self help", function() ns.SendChat(".bot self help") end },
+        }) do
+            local b = ns.Button(f, 169, 32, a[1], a[4], { tip = { a[1], a[2], a[3] } })
+            b:SetPoint("BOTTOMLEFT", x, 8)
+            x = x + 177
         end
-        local modeTiles, mh = ns.TileGrid(f, 0, y, 4, tw, th, gap, modeDefs, C.green)
-        y = y - mh - 14
-
-        -- role --------------------------------------------------------------------------------------
-        local h2 = ns.Heading(f, "ROLE", C.blue, W)
-        h2:SetPoint("TOPLEFT", 0, y)
-        y = y - 22
-        local roleDefs = {}
-        for _, r in ipairs(ns.ROLES) do
-            roleDefs[#roleDefs + 1] = { icon = r.icon, key = r.label, cmd = ".bot self role " .. r.key,
-                tipFn = function(self)
-                    local extra = ns.RoleAllowed(r.key) and "" or ("\n|cff" .. ns.HEX.bad .. T("Your class cannot play this role.") .. "|r")
-                    ns.Tip(self, T(r.label), T(r.tip) .. extra, C.blue, T("Command: ") .. ".bot self role " .. r.key)
-                end,
-                onClick = function() ns.SetRole(r.key) end }
-        end
-        local roleTiles, rh = ns.TileGrid(f, 0, y, 4, tw, th, gap, roleDefs, C.blue)
-        y = y - rh - 14
-
-        -- quick actions -----------------------------------------------------------------------------
-        local h3 = ns.Heading(f, "QUICK ACTIONS", C.teal, W)
-        h3:SetPoint("TOPLEFT", 0, y)
-        y = y - 22
-        local _, qh = ns.TileGrid(f, 0, y, 4, tw, 32, gap, {
-            { icon = I .. "Spell_Holy_PowerInfusion", key = "All On", cmd = ".bot self set " .. tostring(ns.DEFAULT),
-              tip = "Restores all standard features. Session-only actions stay off.",
-              onClick = function() ns.SetMask(ns.DEFAULT) end },
-            { icon = I .. "Spell_Shadow_SacrificialShield", key = "All Off", cmd = ".bot self set 0",
-              tip = "Switches every feature off. The self bot stays on but does nothing until you switch features on again.",
-              onClick = function() ns.SetMask(0) end },
-            { icon = I .. "INV_Misc_Spyglass_02", key = "Status in Chat", cmd = ".bot self status",
-              tip = "The server writes the full status line into your chat.",
-              onClick = function() ns.SendChat(".bot self status") end },
-            { icon = I .. "INV_Misc_Book_09", key = "Help in Chat", cmd = ".bot self help",
-              tip = "The server lists every self-bot command and feature in your chat.",
-              onClick = function() ns.SendChat(".bot self help") end },
-        }, C.teal)
-        y = y - qh - 12
-
-        -- warnings ----------------------------------------------------------------------------------
-        local warnIcon = f:CreateTexture(nil, "OVERLAY")
-        warnIcon:SetSize(16, 16)
-        warnIcon:SetPoint("TOPLEFT", 0, y)
-        warnIcon:SetTexture(ns.WARN_ICON)
-        local warn = ns.Text(f, 11, C.amber)
-        warn:SetPoint("TOPLEFT", warnIcon, "TOPRIGHT", 6, -1)
-        warn:SetWidth(W - 24)
-        warn:SetJustifyV("TOP")
-        local hint = ns.Text(f, 11, C.muted)
-        hint:SetPoint("TOPLEFT", 0, y)
-        hint:SetWidth(W)
-        hint:SetJustifyV("TOP")
 
         local function Paint()
-            PaintCard()
-            local st = ns.state
-            for i, m in ipairs(ns.MODES) do modeTiles[i]:SetState(st.known and st.mode == m.key and "on" or nil) end
-            for i, r in ipairs(ns.ROLES) do
-                roleTiles[i]:SetState(st.known and st.role == r.key and "on" or nil)
-                roleTiles[i]:SetDisabled(not ns.RoleAllowed(r.key))
+            local st, b = ns.state, ns.build
+            for _, fact in ipairs(facts) do
+                ns.SetFitted(fact.text, b and (fact.get(b)) or ns.Paint("faint", st.known and not st.remaster and "–" or "?"))
             end
-            local w = st.known and ns.Warnings() or {}
-            if #w > 0 then
-                warn:SetText(table.concat(w, "\n", 1, math.min(#w, 4)))
-                warn:Show(); warnIcon:Show(); hint:Hide()
+            mode:Show_(st.known and st.mode)
+            role:Show_(st.known and st.role)
+            steer:Show_(st.remaster and st.steer)
+            style:Show_(st.remaster and st.style)
+            local lines = {}
+            if not st.known then lines[1] = T("Not known yet: the server has not answered. Click Refresh, or start the self bot.")
             else
-                warn:Hide(); warnIcon:Hide()
-                hint:SetText(st.known and T("Every switch takes effect at once. While the self bot is off, changes wait for the next start.")
-                    or T("Not known yet: the server has not answered. Click Refresh, or start the self bot."))
-                hint:Show()
+                if not st.remaster then lines[1] = T("This server runs an older self bot without these settings.")
+                elseif st.steer == "drive" and not ns.Has(st.features, ns.FEATURE_BY_KEY.move.bit) then lines[1] = T("Short Steps is off: the bot never moves you.") end
+                for _, w in ipairs(ns.Warnings()) do if #lines < 3 then lines[#lines + 1] = w end end
             end
+            warn:SetText(table.concat(lines, "\n"))
         end
-        ns.On("STATE", Paint)
-        ns.On("LANG", Paint)
+        local seen      -- another style, role or talent tree changes the build line
+        ns.On("STATE", function()
+            local st = ns.state
+            local now = table.concat({ tostring(st.role), tostring(st.style), tostring(st.tree) }, " ")
+            if now ~= seen and st.remaster and f:IsVisible() then
+                seen = now
+                C_Timer.After(0.1, ns.QueryBuild)
+            end
+            Paint()
+        end)
+        ns.On("BUILD", Paint)
         Paint()
     end,
 })

@@ -1,16 +1,16 @@
 ## Interface: 16001
-## Title: TortoiseForever Selfbot Panel |cff9fd4ffBeta v3.0.0|r
-## Notes: Switch board for the TortoiseBotsForever self bot: start and stop it, every feature, mode, role, profiles and group status with one click. |n/tfsb — open; Options > AddOns — settings.
-## Notes-deDE: Schaltzentrale für den TortoiseBotsForever-Selfbot: starten und stoppen, jede Funktion, Modus, Rolle, Profile und Gruppenstatus per Klick. |n/tfsb – öffnen; Optionen > AddOns – Einstellungen.
-## Notes-esES: Panel de control del self-bot de TortoiseBotsForever: activarlo, cada función, modo, rol, perfiles y estado del grupo con un clic. |n/tfsb: abrir; Opciones > Accesorios: ajustes.
-## Notes-esMX: Panel de control del self-bot de TortoiseBotsForever: activarlo, cada función, modo, rol, perfiles y estado del grupo con un clic. |n/tfsb: abrir; Opciones > Accesorios: ajustes.
-## Notes-frFR: Tableau de bord du self-bot TortoiseBotsForever : démarrage, chaque fonction, mode, rôle, profils et état du groupe en un clic. |n/tfsb : ouvrir ; Options > AddOns : réglages.
-## Notes-itIT: Pannello del self-bot di TortoiseBotsForever: avvio, ogni funzione, modalità, ruolo, profili e stato del gruppo con un clic. |n/tfsb: apri; Opzioni > AddOn: impostazioni.
-## Notes-koKR: TortoiseBotsForever 셀프 봇 제어판: 켜기/끄기, 모든 기능, 모드, 역할, 프로필, 파티 상태를 클릭 한 번으로. |n/tfsb: 열기, 설정 > 애드온: 설정.
-## Notes-ptBR: Painel do self-bot do TortoiseBotsForever: ligar e desligar, cada função, modo, função de grupo, perfis e status do grupo com um clique. |n/tfsb: abrir; Opções > AddOns: configurações.
-## Notes-ruRU: Панель самобота TortoiseBotsForever: запуск, каждая функция, режим, роль, профили и состояние группы одним щелчком. |n/tfsb — открыть; Настройки > Модификации — параметры.
-## Notes-zhCN: TortoiseBotsForever 自我机器人控制面板：一键开关、每项功能、模式、职责、配置和队伍状态。|n/tfsb 打开；选项 > 插件：设置。
-## Notes-zhTW: TortoiseBotsForever 自我機器人控制面板：一鍵開關、每項功能、模式、職責、設定檔和隊伍狀態。|n/tfsb 開啟；選項 > 插件：設定。
+## Title: ForeverCore Selfbot Panel |cff9fd4ffBeta v3.0.0|r
+## Notes: Switch board for the ForeverCore self bot: start and stop it, every feature, mode, role, profiles and group status with one click. |n/tfsb — open; Options > AddOns — settings.
+## Notes-deDE: Schaltzentrale für den ForeverCore-Selfbot: starten und stoppen, jede Funktion, Modus, Rolle, Profile und Gruppenstatus per Klick. |n/tfsb – öffnen; Optionen > AddOns – Einstellungen.
+## Notes-esES: Panel de control del self-bot de ForeverCore: activarlo, cada función, modo, rol, perfiles y estado del grupo con un clic. |n/tfsb: abrir; Opciones > Accesorios: ajustes.
+## Notes-esMX: Panel de control del self-bot de ForeverCore: activarlo, cada función, modo, rol, perfiles y estado del grupo con un clic. |n/tfsb: abrir; Opciones > Accesorios: ajustes.
+## Notes-frFR: Tableau de bord du self-bot ForeverCore : démarrage, chaque fonction, mode, rôle, profils et état du groupe en un clic. |n/tfsb : ouvrir ; Options > AddOns : réglages.
+## Notes-itIT: Pannello del self-bot di ForeverCore: avvio, ogni funzione, modalità, ruolo, profili e stato del gruppo con un clic. |n/tfsb: apri; Opzioni > AddOn: impostazioni.
+## Notes-koKR: ForeverCore 셀프 봇 제어판: 켜기/끄기, 모든 기능, 모드, 역할, 프로필, 파티 상태를 클릭 한 번으로. |n/tfsb: 열기, 설정 > 애드온: 설정.
+## Notes-ptBR: Painel do self-bot do ForeverCore: ligar e desligar, cada função, modo, função de grupo, perfis e status do grupo com um clique. |n/tfsb: abrir; Opções > AddOns: configurações.
+## Notes-ruRU: Панель самобота ForeverCore: запуск, каждая функция, режим, роль, профили и состояние группы одним щелчком. |n/tfsb — открыть; Настройки > Модификации — параметры.
+## Notes-zhCN: ForeverCore 自我机器人控制面板：一键开关、每项功能、模式、职责、配置和队伍状态。|n/tfsb 打开；选项 > 插件：设置。
+## Notes-zhTW: ForeverCore 自我機器人控制面板：一鍵開關、每項功能、模式、職責、設定檔和隊伍狀態。|n/tfsb 開啟；選項 > 插件：設定。
 ## Author: Tempritscher
 ## X-Credits: Tempritscher
 ## X-Discord: https://discord.gg/XQQFeCHJJR
@@ -32,12 +32,14 @@ Locales\zhTW.lua
 
 Core.lua
 Net.lua
-Widgets.lua
-Main.lua
+Theme.lua
+Controls.lua
+Dialogs.lua
+Window.lua
 Page_Overview.lua
-Page_Playstyle.lua
-Page_Features.lua
+Page_Abilities.lua
 Page_Profiles.lua
 Page_Group.lua
 Page_LazyKey.lua
-Settings.lua
+Page_Settings.lua
+System.lua

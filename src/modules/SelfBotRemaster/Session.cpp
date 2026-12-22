@@ -48,7 +48,6 @@ namespace SelfBot
 {
 namespace
 {
-    constexpr uint32 kPlayerSteersMs = 1500;        // after a movement key the module keeps still
     constexpr uint32 kRefusedMs      = 5000;
     constexpr uint32 kPullMs         = 5000;
     constexpr float  kSegment        = 6.0f;        // yards walked before the player can take over
@@ -74,6 +73,7 @@ namespace
         std::vector<Circle> zones;
         bool standing;          // neither the player nor the module moves the character
         bool drive;
+        bool mayFace;           // Facing is on and the player has let go of the keys
     };
 
     template <class F>
@@ -102,7 +102,7 @@ namespace
     }
 
     // The selection wins, also when it is an enemy nobody fights yet: then nothing is attacked.
-    Unit* ChooseTarget(Player* player, Session const& session, RoleChoice role)
+    Unit* ChooseTarget(Player* player, Session const& session, RoleChoice role, uint32 now)
     {
         Settings const& set = session.settings;
         if (!set.Has(Combat))
@@ -126,8 +126,8 @@ namespace
                 && !enemy->HasBreakableByDamageCrowdControlAura() && (!best || enemy->GetHealth() < best->GetHealth()))
                 best = enemy;
         };
-        // A tank picks up what is on the others first.
-        if (role == RoleChoice::Tank && set.Has(Aggro | Engage))
+        // A tank picks up what is on the others first, but not while the player runs somewhere else.
+        if (role == RoleChoice::Tank && !session.hands.PlayerSteers(now) && set.Has(Aggro | Engage))
             ForGroup(player, [&](Player const* member) { for (Unit* enemy : member->getAttackers()) consider(enemy); });
         if (!best)
             for (Unit* enemy : player->getAttackers())
@@ -215,7 +215,7 @@ namespace
         o.allow = [features, tank](uint32 spell) { return Allowed(features, spell, tank); };
         o.autoAttack = t.set.Has(Combat | AutoAttack);
         o.pet = t.set.Has(PetControl);
-        o.face = t.set.Has(Facing);
+        o.face = t.mayFace;
         o.trinkets = false;                 // one rule for every class, UseTrinket
         o.interrupt = t.set.Has(Interrupt);
         o.fitHealRank = t.set.Has(ManaManagement);
@@ -279,7 +279,7 @@ namespace
 
     bool Fight(Tick& t)
     {
-        if (t.set.Has(Facing) && t.standing && !t.player->isInFront(t.target) && !t.player->IsNonMeleeSpellCast(false))
+        if (t.mayFace && t.standing && !t.player->isInFront(t.target) && !t.player->IsNonMeleeSpellCast(false))
             t.player->SetFacingToObject(t.target);
         Press(t.player, OptionsFor(t));
         return true;
@@ -324,7 +324,7 @@ namespace
         if (!t.player->HasSpell(LazyKeyModule::HighestKnownRank(t.player, spell)) || !LazyKeyModule::IsReady(t.player, spell))
             return false;
         LazyKeyModule::CastOptions how;
-        how.face = t.set.Has(Facing);
+        how.face = t.mayFace;
         LazyKeyModule::CastOutcome const outcome = LazyKeyModule::CastSpell(t.player, spell, on, how);
         if (outcome == LazyKeyModule::CastOutcome::Cast)
             return true;
@@ -528,7 +528,7 @@ namespace
     {
         auto const mayStep = [](Tick const& t)
         {
-            return t.set.Has(Move) && t.standing && Later(t.now, t.session.playerMovedMs + kPlayerSteersMs) && Mover::CanWalk(t.player);
+            return t.set.Has(Move) && t.standing && t.session.hands.MayWalk(t.now) && Mover::CanWalk(t.player);
         };
         static std::vector<Branch<Tick>> const tree =
         {
@@ -570,7 +570,8 @@ void Session::Start(uint32 now)
 {
     active = true;
     goal = "idle";
-    nextTickMs = nextUpkeepMs = nextComfortMs = playerMovedMs = now;
+    nextTickMs = nextUpkeepMs = nextComfortMs = now;
+    hands.Start(now);
     pull.Clear();
     opened.Clear();
     refused.clear();
@@ -608,8 +609,7 @@ void Decide(Player* player, Session& session, Config const& config, uint32 now)
 
     // Watched every tick, also while something else rules the character: the pause after a key press starts with the last one.
     bool const walking = Mover::Walking(player), playerMoves = Mover::PlayerMoves(player);
-    if (playerMoves)
-        session.playerMovedMs = now;
+    session.hands.See(now, playerMoves, walking);
 
     if (!player->IsAlive() || player->IsMounted() || player->IsInFlight() || player->GetVehicle() || player->IsBeingTeleported()
         || player->HasUnitState(UNIT_STATE_LOST_CONTROL) || player->IsCharmed()
@@ -621,8 +621,9 @@ void Decide(Player* player, Session& session, Config const& config, uint32 now)
 
     Build const build = BuildOf(player);
     RoleChoice const role = RoleOf(player, session.settings, build);
-    Tick t{ player, session, config, now, session.settings, build, role, ChooseTarget(player, session, role), {},
-            !walking && !playerMoves, config.drive && session.settings.steer == Steer::Drive };
+    Tick t{ player, session, config, now, session.settings, build, role, ChooseTarget(player, session, role, now), {},
+            !walking && !playerMoves, config.drive && session.settings.steer == Steer::Drive,
+            session.settings.Has(Facing) && session.hands.MayTurn(now) };
     if (session.settings.Has(Avoidance | Move))
         t.zones = HazardsNear(player, t.drive ? 40.0f : 25.0f);
 

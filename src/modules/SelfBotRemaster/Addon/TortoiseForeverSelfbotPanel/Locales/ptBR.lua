@@ -1,4 +1,4 @@
--- TortoiseForever Selfbot Panel — Portuguese (Brazil) translation. Credits: Tempritscher
+-- ForeverCore Selfbot Panel — Portuguese (Brazil) translation. Credits: Tempritscher
 -- Key = the English text in the add-on, value = the translation. A missing key is shown in English.
 -- Keep the %s / %d placeholders and \n line breaks. The commands sent to the server are never translated.
 
@@ -154,7 +154,7 @@ TFSP_LOCALES.ptBR = {
     ["Green: the bot logic drives your character, red: you steer yourself, grey: not known yet. Click to switch."] = "Verde: a lógica do bot controla seu personagem, vermelho: você controla, cinza: ainda desconhecido. Clique para mudar.",
     ["Closes the panel (Esc). /tfsb opens it again."] = "Fecha o painel (Esc). /tfsb abre de novo.",
     ["Settings"] = "Configurações",
-    ["Opens this panel's page in the game's Options (Options > AddOns > TortoiseForever Selfbot Panel)."] = "Abre a página deste painel nas Opções do jogo (Opções > AddOns > TortoiseForever Selfbot Panel).",
+    ["Opens this panel's page in the game's Options (Options > AddOns > ForeverCore Selfbot Panel)."] = "Abre a página deste painel nas Opções do jogo (Opções > AddOns > ForeverCore Selfbot Panel).",
     ["Lock"] = "Travar",
     ["Locks or unlocks the window position."] = "Trava ou destrava a posição da janela.",
     ["My add-ons stay free. If you like the panel, you can support it via PayPal. A window opens with the link to copy."] = "Meus addons continuam grátis. Se você gosta do painel, pode apoiá-lo pelo PayPal. Abre uma janela com o link para copiar.",
@@ -331,14 +331,14 @@ TFSP_LOCALES.ptBR = {
     ["Make Macro"] = "Criar macro",
     ["Makes (or updates) a character macro with this command and puts it on your cursor: drop it on an action bar."] = "Cria (ou atualiza) uma macro de personagem com este comando e a coloca no seu cursor: solte-a numa barra de ações.",
     ["GOOD TO KNOW"] = "BOM SABER",
-    ["- Making macros and binding keys works only out of combat; the keys themselves work in combat.\n- The keys are also under Options > Key Bindings > AddOns > TortoiseForever Selfbot Panel.\n- With no enemy selected out of combat, the key keeps your buffs up. The warlock always plays its own rotation.\n- Roles your class cannot play are greyed out."] = "- Criar macros e atribuir teclas só funciona fora de combate; as teclas em si funcionam em combate.\n- As teclas também estão em Opções > Atalhos de teclado > AddOns > TortoiseForever Selfbot Panel.\n- Sem inimigo selecionado fora de combate, a tecla mantém seus bônus ativos. O bruxo sempre joga a própria rotação.\n- Funções que sua classe não pode jogar ficam em cinza.",
+    ["- Making macros and binding keys works only out of combat; the keys themselves work in combat.\n- The keys are also under Options > Key Bindings > AddOns > ForeverCore Selfbot Panel.\n- With no enemy selected out of combat, the key keeps your buffs up. The warlock always plays its own rotation.\n- Roles your class cannot play are greyed out."] = "- Criar macros e atribuir teclas só funciona fora de combate; as teclas em si funcionam em combate.\n- As teclas também estão em Opções > Atalhos de teclado > AddOns > ForeverCore Selfbot Panel.\n- Sem inimigo selecionado fora de combate, a tecla mantém seus bônus ativos. O bruxo sempre joga a própria rotação.\n- Funções que sua classe não pode jogar ficam em cinza.",
     ["Esc or right click cancels."] = "Esc ou clique direito cancela.",
     ["Press the key for %s"] = "Aperte a tecla para %s",
     ["Key: %s"] = "Tecla: %s",
     ["No key yet."] = "Ainda sem tecla.",
 }
 
--- 3.0.0: playstyle page
+-- 3.0.0
 for key, value in pairs({
     ["Playstyle"] = "Estilo de jogo",
     ["Who steers, and how the rotation plays."] = "Quem dirige e como a rotação joga.",
@@ -379,4 +379,44 @@ for key, value in pairs({
     ["Own builds count too: the tree with the most points decides, unless a build is assigned to your character as a bot."] = "Builds próprias também contam: decide a árvore com mais pontos, a menos que seu personagem tenha uma build atribuída como bot.",
     ["The server does not know this setting."] = "O servidor não conhece esta opção.",
     ["A bot already plays this character. Release it first."] = "Um bot já joga com este personagem. Libere-o primeiro.",
+    ["Abilities"] = "Habilidades",
+    ["All"] = "Todas",
+    ["Heal groups"] = "Grupos de cura",
+    ["How the self bot plays your character."] = "Como o self-bot joga com seu personagem.",
+    ["Language, window and safety questions of this panel."] = "Idioma, janela e confirmações deste painel.",
+    ["No switch matches your search."] = "Nenhuma opção corresponde à busca.",
+    ["Not asked yet"] = "Ainda não consultado",
+    ["One spell of your rotation per press, in combat too."] = "Um feitiço da rotação por toque, também em combate.",
+    ["Only for warlocks."] = "Só para bruxos.",
+    ["Press the key, the server picks the next spell of your rotation and casts it on your target. Bind a key, or put the macro on an action bar."] = "Aperte a tecla e o servidor escolhe o próximo feitiço da rotação e o lança no seu alvo. Atribua uma tecla ou ponha a macro numa barra de ação.",
+    ["Search"] = "Buscar",
+    ["Shares heal groups and interrupts among the self bots of your raid."] = "Divide grupos de cura e interrupções entre os self-bots da raide.",
+    ["Start"] = "Iniciar",
+    ["Steering"] = "Direção",
+    ["What the self bot may do. Every switch takes effect at once."] = "O que o self-bot pode fazer. Cada opção vale na hora.",
+    ["You play"] = "Você joga",
+    ["Your profiles"] = "Seus perfis",
+    ["Affliction"] = "Suplício",
+    ["Demonology"] = "Demonologia",
+    ["Destruction"] = "Destruição",
+    ["Arms"] = "Armas",
+    ["Fury"] = "Fúria",
+    ["Protection"] = "Proteção",
+    ["Holy"] = "Sagrado",
+    ["Retribution"] = "Retribuição",
+    ["Beast Mastery"] = "Domínio das Feras",
+    ["Marksmanship"] = "Precisão",
+    ["Survival"] = "Sobrevivência",
+    ["Assassination"] = "Assassinato",
+    ["Subtlety"] = "Subterfúgio",
+    ["Discipline"] = "Disciplina",
+    ["Shadow"] = "Sombra",
+    ["Elemental"] = "Elemental",
+    ["Enhancement"] = "Aperfeiçoamento",
+    ["Restoration"] = "Restauração",
+    ["Arcane"] = "Arcano",
+    ["Fire"] = "Fogo",
+    ["Frost"] = "Gélido",
+    ["Balance"] = "Equilíbrio",
+    ["Feral"] = "Feral",
 }) do TFSP_LOCALES.ptBR[key] = TFSP_LOCALES.ptBR[key] or value end

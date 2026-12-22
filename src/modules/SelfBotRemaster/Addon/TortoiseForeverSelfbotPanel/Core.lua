@@ -1,4 +1,4 @@
--- TortoiseForever Selfbot Panel — core: settings, languages, the self bot's switches, talking to the server.
+-- ForeverCore Selfbot Panel — core: settings, languages, the self bot's switches, talking to the server.
 -- Credits: Tempritscher
 --
 -- TBM selfpanel and .bot self share one authoritative settings model.
@@ -12,7 +12,7 @@ ns.CREDITS     = "Tempritscher"
 ns.DISCORD_URL = "https://discord.gg/XQQFeCHJJR"
 ns.TORTOISE_DISCORD_URL = "https://discord.gg/EsDqre8zEW"
 ns.DONATE_URL  = "https://www.paypal.com/paypalme/tempritscher"
-ns.TITLE       = "TortoiseForever Selfbot Panel"
+ns.TITLE       = "ForeverCore Selfbot Panel"
 
 local DEFAULTS = {
     scale = 0.9, locked = false, onTop = false, echo = false, shown = false, minimap = true, mmAngle = 225,
@@ -452,7 +452,7 @@ function ns.ToggleRaidPlan()
         local function send() Request({ "plan", value }, function() return { cmd } end, cmd) end
         if value == "off" then send(); return end
         if ns.Confirm then
-            ns.Confirm({title = T("Raid Plan"), text = T("Coordinate healing, interrupts and boss tactics in instances for this session? Your manual target always takes priority."),
+            ns.Confirm({title = T("Raid Plan"), text = T("Shares heal groups and interrupts among the self bots of your raid."),
                 icon = I .. "Spell_Holy_PrayerOfHealing02", okKey = "Enable", accept = send})
         end
     end)

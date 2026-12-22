@@ -19,6 +19,7 @@
 // thread: both opcodes are processed there, and WorldScript::OnUpdate runs after the maps were updated.
 
 #include "Game/BotLink.h"
+#include "Game/Mover.h"
 #include "LazyKeyGame.h"
 #include "LazyKeyPress.h"
 #include "Session.h"
@@ -202,6 +203,7 @@ namespace
         Session& session = s_sessions[player->GetGUID()];
         Asker const asker{ player->GetGUID(), panelId };
         uint32 const now = GameTime::GetGameTimeMS();
+        bool const running = session.active;
         Settings const before = session.settings;
         Reading const reading = Read(words, player->GetClass(), session.settings);
         if (session.settings.steer == Steer::Drive && before.steer != Steer::Drive && !s_config.drive)
@@ -259,6 +261,9 @@ namespace
             case Ask::State:
                 break;
         }
+        // Stopped, or the steps switched off: at once, not after the last step. Works on every map, battlegrounds included.
+        if (running && !(session.active && session.settings.Has(Move)))
+            Mover::Halt(player);
         AnswerState(asker, player, session);
         return true;
     }

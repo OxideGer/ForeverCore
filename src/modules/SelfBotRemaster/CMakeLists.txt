@@ -2,7 +2,7 @@
 # PlayerbotV2 bot. See docs/selfbot-remaster/CONCEPT.md. Off by default: build with -DBUILD_SELFBOT_REMASTER=1, then set
 # SelfBotRemaster.Enable = 1.
 
-option(BUILD_SELFBOT_REMASTER "Build the SelfBot Remaster module (.bot self, .selfbot, TortoiseForever Selfbot Panel)" 0)
+option(BUILD_SELFBOT_REMASTER "Build the SelfBot Remaster module (.bot self, .selfbot, ForeverCore Selfbot Panel)" 0)
 if(NOT BUILD_SELFBOT_REMASTER)
   return()
 endif()

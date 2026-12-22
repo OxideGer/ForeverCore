@@ -38,6 +38,9 @@ namespace SelfBot::Mover
     // no full path there, or only a long way round.
     bool StepTo(Player* player, float x, float y, float z, float length, float stopShort = 0.0f);
 
+    // Ends the module's own walk at once: the keys belong to the player again. A charge, fear or knock-back goes on.
+    void Halt(Player* player);
+
     // The same for a spot of the avoidance rules: the ground height is looked up.
     bool StepOut(Player* player, Spot spot, float length);
 }

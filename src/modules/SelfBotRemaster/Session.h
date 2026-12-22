@@ -20,6 +20,7 @@
 
 #include "Rules/BuildProfile.h"
 #include "Rules/Commands.h"
+#include "Rules/Steering.h"
 
 #include "ObjectGuid.h"
 #include <unordered_map>
@@ -35,7 +36,7 @@ namespace SelfBot
         std::string_view goal = "idle";
 
         uint32 nextTickMs = 0;
-        uint32 playerMovedMs = 0;               // the player last held a movement key
+        Hands hands;                            // who steers right now
         uint32 nextUpkeepMs = 0;
         uint32 nextComfortMs = 0;               // potion, food
         ObjectGuid pull;                        // the one enemy a pull was asked for

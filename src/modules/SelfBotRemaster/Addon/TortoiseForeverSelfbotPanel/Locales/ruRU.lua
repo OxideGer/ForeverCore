@@ -1,4 +1,4 @@
--- TortoiseForever Selfbot Panel — Russian translation. Credits: Tempritscher
+-- ForeverCore Selfbot Panel — Russian translation. Credits: Tempritscher
 -- Key = the English text in the add-on, value = the translation. A missing key is shown in English.
 -- Keep the %s / %d placeholders and \n line breaks. The commands sent to the server are never translated.
 
@@ -154,7 +154,7 @@ TFSP_LOCALES.ruRU = {
     ["Green: the bot logic drives your character, red: you steer yourself, grey: not known yet. Click to switch."] = "Зеленый: логика бота управляет персонажем, красный: вы управляете сами, серый: пока неизвестно. Щелчок переключает.",
     ["Closes the panel (Esc). /tfsb opens it again."] = "Закрывает панель (Esc). /tfsb открывает ее снова.",
     ["Settings"] = "Настройки",
-    ["Opens this panel's page in the game's Options (Options > AddOns > TortoiseForever Selfbot Panel)."] = "Открывает страницу этой панели в настройках игры (Настройки > Модификации > TortoiseForever Selfbot Panel).",
+    ["Opens this panel's page in the game's Options (Options > AddOns > ForeverCore Selfbot Panel)."] = "Открывает страницу этой панели в настройках игры (Настройки > Модификации > ForeverCore Selfbot Panel).",
     ["Lock"] = "Закрепить",
     ["Locks or unlocks the window position."] = "Закрепляет или открепляет положение окна.",
     ["My add-ons stay free. If you like the panel, you can support it via PayPal. A window opens with the link to copy."] = "Мои модификации остаются бесплатными. Если панель вам нравится, можно поддержать ее через PayPal. Откроется окно со ссылкой для копирования.",
@@ -331,14 +331,14 @@ TFSP_LOCALES.ruRU = {
     ["Make Macro"] = "Создать макрос",
     ["Makes (or updates) a character macro with this command and puts it on your cursor: drop it on an action bar."] = "Создает (или обновляет) макрос персонажа с этой командой и кладет его на курсор: перетащите его на панель команд.",
     ["GOOD TO KNOW"] = "ПОЛЕЗНО ЗНАТЬ",
-    ["- Making macros and binding keys works only out of combat; the keys themselves work in combat.\n- The keys are also under Options > Key Bindings > AddOns > TortoiseForever Selfbot Panel.\n- With no enemy selected out of combat, the key keeps your buffs up. The warlock always plays its own rotation.\n- Roles your class cannot play are greyed out."] = "- Создавать макросы и назначать клавиши можно только вне боя; сами клавиши работают и в бою.\n- Клавиши есть и в Настройки > Назначение клавиш > Модификации > TortoiseForever Selfbot Panel.\n- Без выбранного врага вне боя клавиша поддерживает ваши усиления. Чернокнижник всегда играет свою ротацию.\n- Роли, недоступные вашему классу, серые.",
+    ["- Making macros and binding keys works only out of combat; the keys themselves work in combat.\n- The keys are also under Options > Key Bindings > AddOns > ForeverCore Selfbot Panel.\n- With no enemy selected out of combat, the key keeps your buffs up. The warlock always plays its own rotation.\n- Roles your class cannot play are greyed out."] = "- Создавать макросы и назначать клавиши можно только вне боя; сами клавиши работают и в бою.\n- Клавиши есть и в Настройки > Назначение клавиш > Модификации > ForeverCore Selfbot Panel.\n- Без выбранного врага вне боя клавиша поддерживает ваши усиления. Чернокнижник всегда играет свою ротацию.\n- Роли, недоступные вашему классу, серые.",
     ["Esc or right click cancels."] = "Esc или правый щелчок отменяет.",
     ["Press the key for %s"] = "Нажмите клавишу для %s",
     ["Key: %s"] = "Клавиша: %s",
     ["No key yet."] = "Клавиша не назначена.",
 }
 
--- 3.0.0: playstyle page
+-- 3.0.0
 for key, value in pairs({
     ["Playstyle"] = "Стиль игры",
     ["Who steers, and how the rotation plays."] = "Кто управляет и как играет ротация.",
@@ -379,4 +379,44 @@ for key, value in pairs({
     ["Own builds count too: the tree with the most points decides, unless a build is assigned to your character as a bot."] = "Свои билды тоже учитываются: решает ветка с наибольшим числом очков, если персонажу как боту не назначен билд.",
     ["The server does not know this setting."] = "Сервер не знает этой настройки.",
     ["A bot already plays this character. Release it first."] = "Этим персонажем уже играет бот. Сначала освободите его.",
+    ["Abilities"] = "Способности",
+    ["All"] = "Все",
+    ["Heal groups"] = "Группы лечения",
+    ["How the self bot plays your character."] = "Как самобот играет вашим персонажем.",
+    ["Language, window and safety questions of this panel."] = "Язык, окно и подтверждения этой панели.",
+    ["No switch matches your search."] = "Ничего не найдено.",
+    ["Not asked yet"] = "Ещё не запрошено",
+    ["One spell of your rotation per press, in combat too."] = "Одно заклинание ротации за нажатие, в том числе в бою.",
+    ["Only for warlocks."] = "Только для чернокнижников.",
+    ["Press the key, the server picks the next spell of your rotation and casts it on your target. Bind a key, or put the macro on an action bar."] = "Нажмите клавишу: сервер выберет следующее заклинание ротации и применит его к цели. Назначьте клавишу или поместите макрос на панель команд.",
+    ["Search"] = "Поиск",
+    ["Shares heal groups and interrupts among the self bots of your raid."] = "Делит группы лечения и прерывания между самоботами рейда.",
+    ["Start"] = "Старт",
+    ["Steering"] = "Управление",
+    ["What the self bot may do. Every switch takes effect at once."] = "Что разрешено самоботу. Каждый переключатель действует сразу.",
+    ["You play"] = "Играете вы",
+    ["Your profiles"] = "Ваши профили",
+    ["Affliction"] = "Колдовство",
+    ["Demonology"] = "Демонология",
+    ["Destruction"] = "Разрушение",
+    ["Arms"] = "Оружие",
+    ["Fury"] = "Неистовство",
+    ["Protection"] = "Защита",
+    ["Holy"] = "Свет",
+    ["Retribution"] = "Воздаяние",
+    ["Beast Mastery"] = "Повелитель зверей",
+    ["Marksmanship"] = "Стрельба",
+    ["Survival"] = "Выживание",
+    ["Assassination"] = "Ликвидация",
+    ["Subtlety"] = "Скрытность",
+    ["Discipline"] = "Послушание",
+    ["Shadow"] = "Тьма",
+    ["Elemental"] = "Стихии",
+    ["Enhancement"] = "Совершенствование",
+    ["Restoration"] = "Исцеление",
+    ["Arcane"] = "Тайная магия",
+    ["Fire"] = "Огонь",
+    ["Frost"] = "Лёд",
+    ["Balance"] = "Баланс",
+    ["Feral"] = "Сила зверя",
 }) do TFSP_LOCALES.ruRU[key] = TFSP_LOCALES.ruRU[key] or value end

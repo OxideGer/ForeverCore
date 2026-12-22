@@ -1,4 +1,4 @@
--- TortoiseForever Selfbot Panel — Spanish (Mexico) translation. Credits: Tempritscher
+-- ForeverCore Selfbot Panel — Spanish (Mexico) translation. Credits: Tempritscher
 -- Key = the English text in the add-on, value = the translation. A missing key is shown in English.
 -- Keep the %s / %d placeholders and \n line breaks. The commands sent to the server are never translated.
 

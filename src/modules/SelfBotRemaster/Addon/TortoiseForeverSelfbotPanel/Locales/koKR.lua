@@ -1,4 +1,4 @@
--- TortoiseForever Selfbot Panel — Korean translation. Credits: Tempritscher
+-- ForeverCore Selfbot Panel — Korean translation. Credits: Tempritscher
 -- Key = the English text in the add-on, value = the translation. A missing key is shown in English.
 -- Keep the %s / %d placeholders and \n line breaks. The commands sent to the server are never translated.
 
@@ -154,7 +154,7 @@ TFSP_LOCALES.koKR = {
     ["Green: the bot logic drives your character, red: you steer yourself, grey: not known yet. Click to switch."] = "초록: 봇 로직이 캐릭터를 조종, 빨강: 직접 조종, 회색: 아직 모름. 클릭하면 전환합니다.",
     ["Closes the panel (Esc). /tfsb opens it again."] = "패널을 닫습니다(Esc). /tfsb 로 다시 엽니다.",
     ["Settings"] = "설정",
-    ["Opens this panel's page in the game's Options (Options > AddOns > TortoiseForever Selfbot Panel)."] = "게임 설정에서 이 패널 페이지를 엽니다(설정 > 애드온 > TortoiseForever Selfbot Panel).",
+    ["Opens this panel's page in the game's Options (Options > AddOns > ForeverCore Selfbot Panel)."] = "게임 설정에서 이 패널 페이지를 엽니다(설정 > 애드온 > ForeverCore Selfbot Panel).",
     ["Lock"] = "잠금",
     ["Locks or unlocks the window position."] = "창 위치를 잠그거나 풉니다.",
     ["My add-ons stay free. If you like the panel, you can support it via PayPal. A window opens with the link to copy."] = "제 애드온은 계속 무료입니다. 마음에 드시면 PayPal로 후원할 수 있습니다. 복사할 링크가 있는 창이 열립니다.",
@@ -331,14 +331,14 @@ TFSP_LOCALES.koKR = {
     ["Make Macro"] = "매크로 만들기",
     ["Makes (or updates) a character macro with this command and puts it on your cursor: drop it on an action bar."] = "이 명령으로 캐릭터 매크로를 만들거나(업데이트) 커서에 올립니다: 행동 단축바에 놓으세요.",
     ["GOOD TO KNOW"] = "알아두기",
-    ["- Making macros and binding keys works only out of combat; the keys themselves work in combat.\n- The keys are also under Options > Key Bindings > AddOns > TortoiseForever Selfbot Panel.\n- With no enemy selected out of combat, the key keeps your buffs up. The warlock always plays its own rotation.\n- Roles your class cannot play are greyed out."] = "- 매크로 만들기와 키 지정은 전투 중이 아닐 때만 됩니다. 키 자체는 전투 중에도 작동합니다.\n- 키는 설정 > 단축키 > 애드온 > TortoiseForever Selfbot Panel에도 있습니다.\n- 전투 밖에서 적을 선택하지 않으면 키가 강화 효과를 유지합니다. 흑마법사는 항상 자기 순환을 씁니다.\n- 직업이 할 수 없는 역할은 회색입니다.",
+    ["- Making macros and binding keys works only out of combat; the keys themselves work in combat.\n- The keys are also under Options > Key Bindings > AddOns > ForeverCore Selfbot Panel.\n- With no enemy selected out of combat, the key keeps your buffs up. The warlock always plays its own rotation.\n- Roles your class cannot play are greyed out."] = "- 매크로 만들기와 키 지정은 전투 중이 아닐 때만 됩니다. 키 자체는 전투 중에도 작동합니다.\n- 키는 설정 > 단축키 > 애드온 > ForeverCore Selfbot Panel에도 있습니다.\n- 전투 밖에서 적을 선택하지 않으면 키가 강화 효과를 유지합니다. 흑마법사는 항상 자기 순환을 씁니다.\n- 직업이 할 수 없는 역할은 회색입니다.",
     ["Esc or right click cancels."] = "Esc 또는 오른쪽 클릭으로 취소.",
     ["Press the key for %s"] = "%s 키를 누르세요",
     ["Key: %s"] = "키: %s",
     ["No key yet."] = "아직 키 없음.",
 }
 
--- 3.0.0: playstyle page
+-- 3.0.0
 for key, value in pairs({
     ["Playstyle"] = "플레이 방식",
     ["Who steers, and how the rotation plays."] = "누가 조종하고 주문 순서를 어떻게 쓰는지 정합니다.",
@@ -379,4 +379,44 @@ for key, value in pairs({
     ["Own builds count too: the tree with the most points decides, unless a build is assigned to your character as a bot."] = "직접 만든 특성도 인식합니다. 봇으로 지정된 특성이 없으면 점수가 가장 많은 계열을 따릅니다.",
     ["The server does not know this setting."] = "서버가 이 설정을 알지 못합니다.",
     ["A bot already plays this character. Release it first."] = "이미 봇이 이 캐릭터를 조종 중입니다. 먼저 해제하세요.",
+    ["Abilities"] = "능력",
+    ["All"] = "전체",
+    ["Heal groups"] = "치유 파티",
+    ["How the self bot plays your character."] = "셀프 봇이 캐릭터를 조종하는 방식입니다.",
+    ["Language, window and safety questions of this panel."] = "이 제어판의 언어, 창, 확인 설정입니다.",
+    ["No switch matches your search."] = "검색과 일치하는 항목이 없습니다.",
+    ["Not asked yet"] = "아직 조회하지 않음",
+    ["One spell of your rotation per press, in combat too."] = "누를 때마다 주문 하나, 전투 중에도 됩니다.",
+    ["Only for warlocks."] = "흑마법사 전용입니다.",
+    ["Press the key, the server picks the next spell of your rotation and casts it on your target. Bind a key, or put the macro on an action bar."] = "키를 누르면 서버가 다음 주문을 골라 대상에게 시전합니다. 키를 지정하거나 매크로를 행동 단축바에 올리세요.",
+    ["Search"] = "검색",
+    ["Shares heal groups and interrupts among the self bots of your raid."] = "공격대의 셀프 봇끼리 치유 파티와 시전 방해를 나눕니다.",
+    ["Start"] = "시작",
+    ["Steering"] = "조종",
+    ["What the self bot may do. Every switch takes effect at once."] = "셀프 봇이 할 수 있는 일입니다. 바로 적용됩니다.",
+    ["You play"] = "직접 플레이 중",
+    ["Your profiles"] = "내 프로필",
+    ["Affliction"] = "고통",
+    ["Demonology"] = "악마",
+    ["Destruction"] = "파괴",
+    ["Arms"] = "무기",
+    ["Fury"] = "분노",
+    ["Protection"] = "방어",
+    ["Holy"] = "신성",
+    ["Retribution"] = "징벌",
+    ["Beast Mastery"] = "야수",
+    ["Marksmanship"] = "사격",
+    ["Survival"] = "생존",
+    ["Assassination"] = "암살",
+    ["Subtlety"] = "잠행",
+    ["Discipline"] = "수양",
+    ["Shadow"] = "암흑",
+    ["Elemental"] = "정기",
+    ["Enhancement"] = "고양",
+    ["Restoration"] = "회복",
+    ["Arcane"] = "비전",
+    ["Fire"] = "화염",
+    ["Frost"] = "냉기",
+    ["Balance"] = "조화",
+    ["Feral"] = "야성",
 }) do TFSP_LOCALES.koKR[key] = TFSP_LOCALES.koKR[key] or value end

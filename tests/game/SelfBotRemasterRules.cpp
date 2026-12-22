@@ -23,6 +23,7 @@
 #include "../../src/modules/SelfBotRemaster/Rules/BuildProfile.h"
 #include "../../src/modules/SelfBotRemaster/Rules/Commands.h"
 #include "../../src/modules/SelfBotRemaster/Rules/SpellNeeds.h"
+#include "../../src/modules/SelfBotRemaster/Rules/Steering.h"
 
 using namespace SelfBot;
 
@@ -246,4 +247,51 @@ TEST_CASE("SelfBotRemaster: an Affliction warlock plays damage over time only", 
     in.trance = false;
     in.dots_only = false;
     CHECK(L::Pick(in) == L::ShadowBolt);        // the plain key is unchanged
+}
+
+TEST_CASE("SelfBotRemaster: whoever holds a movement key steers", "[selfbotremaster]")
+{
+    Hands hands;
+    hands.Start(10000);
+    CHECK_FALSE(hands.MayWalk(10000));
+    CHECK(hands.MayWalk(11500));
+
+    // Running on while something attacks: neither a step nor a turn, however long it takes.
+    for (uint32_t now = 20000; now <= 30000; now += 250)
+    {
+        hands.See(now, true, false);
+        CHECK_FALSE(hands.MayWalk(now));
+        CHECK_FALSE(hands.MayTurn(now));
+    }
+    CHECK_FALSE(hands.MayTurn(31499));
+    CHECK(hands.MayTurn(31500));
+    CHECK(hands.MayWalk(31500));
+
+    // After a walk of its own the keys get through before the next one.
+    hands.See(40000, false, true);
+    CHECK_FALSE(hands.MayWalk(40250));
+    CHECK(hands.MayTurn(40250));
+    CHECK(hands.MayWalk(40300));
+
+    // The clock wraps after 49 days.
+    hands.Start(4294967000u);
+    CHECK(hands.PlayerSteers(200u));
+    CHECK_FALSE(hands.PlayerSteers(1300u));
+}
+
+TEST_CASE("SelfBotRemaster: walking and turning are off until switched on", "[selfbotremaster]")
+{
+    for (Mode mode : { Mode::Auto, Mode::Combat, Mode::Raid })
+    {
+        Settings s;
+        s.SetMode(mode);
+        CHECK_FALSE(s.Has(Move));
+        CHECK_FALSE(s.Has(Facing));
+        CHECK_FALSE(s.Has(Avoidance));
+    }
+    Settings s;
+    s.features |= Move | Facing;
+    s.EndSession();
+    CHECK_FALSE(s.Has(Move));
+    CHECK_FALSE(s.Has(Facing));
 }

@@ -1,4 +1,4 @@
--- TortoiseForever Selfbot Panel — Simplified Chinese translation. Credits: Tempritscher
+-- ForeverCore Selfbot Panel — Simplified Chinese translation. Credits: Tempritscher
 -- Key = the English text in the add-on, value = the translation. A missing key is shown in English.
 -- Keep the %s / %d placeholders and \n line breaks. The commands sent to the server are never translated.
 
@@ -154,7 +154,7 @@ TFSP_LOCALES.zhCN = {
     ["Green: the bot logic drives your character, red: you steer yourself, grey: not known yet. Click to switch."] = "绿色：机器人逻辑操控你的角色；红色：你自己操控；灰色：尚未知晓。点击切换。",
     ["Closes the panel (Esc). /tfsb opens it again."] = "关闭面板（Esc）。/tfsb 可再次打开。",
     ["Settings"] = "设置",
-    ["Opens this panel's page in the game's Options (Options > AddOns > TortoiseForever Selfbot Panel)."] = "在游戏选项中打开本面板的页面（选项 > 插件 > TortoiseForever Selfbot Panel）。",
+    ["Opens this panel's page in the game's Options (Options > AddOns > ForeverCore Selfbot Panel)."] = "在游戏选项中打开本面板的页面（选项 > 插件 > ForeverCore Selfbot Panel）。",
     ["Lock"] = "锁定",
     ["Locks or unlocks the window position."] = "锁定或解锁窗口位置。",
     ["My add-ons stay free. If you like the panel, you can support it via PayPal. A window opens with the link to copy."] = "我的插件始终免费。如果你喜欢这个面板，可以通过PayPal支持。会打开一个带有可复制链接的窗口。",
@@ -331,14 +331,14 @@ TFSP_LOCALES.zhCN = {
     ["Make Macro"] = "创建宏",
     ["Makes (or updates) a character macro with this command and puts it on your cursor: drop it on an action bar."] = "用此命令创建（或更新）角色宏并放到你的鼠标上：放到动作条上。",
     ["GOOD TO KNOW"] = "须知",
-    ["- Making macros and binding keys works only out of combat; the keys themselves work in combat.\n- The keys are also under Options > Key Bindings > AddOns > TortoiseForever Selfbot Panel.\n- With no enemy selected out of combat, the key keeps your buffs up. The warlock always plays its own rotation.\n- Roles your class cannot play are greyed out."] = "- 只能在战斗外创建宏和绑定按键；按键本身在战斗中也能用。\n- 按键也在 选项 > 按键设置 > 插件 > TortoiseForever Selfbot Panel 中。\n- 战斗外未选中敌人时，按键会保持你的增益效果。术士始终使用自己的循环。\n- 你的职业不能担任的定位显示为灰色。",
+    ["- Making macros and binding keys works only out of combat; the keys themselves work in combat.\n- The keys are also under Options > Key Bindings > AddOns > ForeverCore Selfbot Panel.\n- With no enemy selected out of combat, the key keeps your buffs up. The warlock always plays its own rotation.\n- Roles your class cannot play are greyed out."] = "- 只能在战斗外创建宏和绑定按键；按键本身在战斗中也能用。\n- 按键也在 选项 > 按键设置 > 插件 > ForeverCore Selfbot Panel 中。\n- 战斗外未选中敌人时，按键会保持你的增益效果。术士始终使用自己的循环。\n- 你的职业不能担任的定位显示为灰色。",
     ["Esc or right click cancels."] = "Esc 或右键取消。",
     ["Press the key for %s"] = "请按下 %s 的按键",
     ["Key: %s"] = "按键：%s",
     ["No key yet."] = "尚未绑定按键。",
 }
 
--- 3.0.0: playstyle page
+-- 3.0.0
 for key, value in pairs({
     ["Playstyle"] = "玩法风格",
     ["Who steers, and how the rotation plays."] = "由谁操控，以及如何输出循环。",
@@ -379,4 +379,44 @@ for key, value in pairs({
     ["Own builds count too: the tree with the most points decides, unless a build is assigned to your character as a bot."] = "自定义天赋同样有效：由点数最多的天赋树决定，除非角色作为机器人被指定了天赋。",
     ["The server does not know this setting."] = "服务器不认识此设置。",
     ["A bot already plays this character. Release it first."] = "已有机器人在操控此角色，请先释放。",
+    ["Abilities"] = "技能",
+    ["All"] = "全部",
+    ["Heal groups"] = "治疗小队",
+    ["How the self bot plays your character."] = "自我机器人如何操控你的角色。",
+    ["Language, window and safety questions of this panel."] = "此面板的语言、窗口和确认设置。",
+    ["No switch matches your search."] = "没有符合搜索的开关。",
+    ["Not asked yet"] = "尚未查询",
+    ["One spell of your rotation per press, in combat too."] = "每按一次施放循环中的一个法术，战斗中也可用。",
+    ["Only for warlocks."] = "仅限术士。",
+    ["Press the key, the server picks the next spell of your rotation and casts it on your target. Bind a key, or put the macro on an action bar."] = "按下按键，服务器会选择循环中的下一个法术并对目标施放。绑定按键，或把宏放到动作条上。",
+    ["Search"] = "搜索",
+    ["Shares heal groups and interrupts among the self bots of your raid."] = "在团队的自我机器人之间分配治疗小队和打断。",
+    ["Start"] = "启动",
+    ["Steering"] = "操控",
+    ["What the self bot may do. Every switch takes effect at once."] = "自我机器人可以做什么。每个开关立即生效。",
+    ["You play"] = "你在操作",
+    ["Your profiles"] = "你的配置",
+    ["Affliction"] = "痛苦",
+    ["Demonology"] = "恶魔学识",
+    ["Destruction"] = "毁灭",
+    ["Arms"] = "武器",
+    ["Fury"] = "狂怒",
+    ["Protection"] = "防护",
+    ["Holy"] = "神圣",
+    ["Retribution"] = "惩戒",
+    ["Beast Mastery"] = "野兽控制",
+    ["Marksmanship"] = "射击",
+    ["Survival"] = "生存",
+    ["Assassination"] = "刺杀",
+    ["Subtlety"] = "敏锐",
+    ["Discipline"] = "戒律",
+    ["Shadow"] = "暗影",
+    ["Elemental"] = "元素",
+    ["Enhancement"] = "增强",
+    ["Restoration"] = "恢复",
+    ["Arcane"] = "奥术",
+    ["Fire"] = "火焰",
+    ["Frost"] = "冰霜",
+    ["Balance"] = "平衡",
+    ["Feral"] = "野性",
 }) do TFSP_LOCALES.zhCN[key] = TFSP_LOCALES.zhCN[key] or value end

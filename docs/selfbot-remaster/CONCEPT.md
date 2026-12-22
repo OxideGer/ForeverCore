@@ -134,7 +134,7 @@ Bits are the panel's and never change. *Session only* = asks for confirmation, o
 | Raid Plan: heal groups, interrupts | yes |
 | Raid Plan: boss tactics | open; `rule=-` is reported |
 | Lazy Key page (`.bot lazy`) | yes, passed on to the LazyKey module (needs `LazyKey.Enable = 1`) |
-| ForeverBots `/fbself`: GO, Stop, questing, Polestar guide, announcements | **decision needed**, section 9 |
+| ForeverBots `/fbself`: GO, Stop, questing, Polestar guide, announcements | dropped (user, 2026-12-22), section 9 |
 
 New in the remaster: `steer assist|drive`, `style auto|dots|standard`, `build` (what was recognised and why).
 
@@ -155,7 +155,10 @@ Some client builds do not raise the add-on event for whispers to oneself; the pa
 | 3 | Panel 3.0.0 with the new functions | untouched |
 | 4 | Test in the client by the user | untouched |
 | 5 | Own rotations: condition engine, storage, editor, export and import (section 4a) | untouched |
-| 6 | Remove the old self bot from PlayerbotV2 | needs the decision on questing |
+| 6 | Remove the old self bot from PlayerbotV2 | after the test in the client; questing goes with it |
 
-**Decision on questing.** Questing on its own (`go`, `quest`, `guide`) is the part of the old self bot that needs the bot life
-simulation. It cannot run on an unregistered character; it would have to be rebuilt as an own activity in the module or dropped.
+**Decision on questing (user, 2026-12-22): dropped without a replacement.** The module is no levelling bot, so `go`, `quest`, `guide`, `say` and
+`announce` leave with the old self bot, and with them the page `/fbself` of ForeverBots.
+
+Possible later modes, not planned in detail: a **dungeon mode** (follow the group, know the boss tactics) and a **farming mode** (herbs, ore,
+chosen creatures in a chosen area). Both would be own branches of the behaviour tree, off by default.

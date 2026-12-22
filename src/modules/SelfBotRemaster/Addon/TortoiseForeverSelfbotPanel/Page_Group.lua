@@ -1,113 +1,55 @@
--- TortoiseForever Selfbot Panel — page "Group": the group status the server sees (".bot self status raid") and the raid bot.
+-- ForeverCore Selfbot Panel — page "Group & Raid": the group as the server sees it, and the raid plan.
 
-local ADDON, ns = ...
+local _, ns = ...
 if not ns.forever then return end
-local C = ns.C
-local T = function(s) return ns.T(s) end
-local I = "Interface\\Icons\\"
+local T, C = ns.T, ns.C
+local WORD = { raid = "Raid group", party = "Party", none = "No group" }
 
 ns.AddPage({
-    key = "group", icon = I .. "INV_Misc_Head_Dragon_01", label = "Group & Raid",
-    tip = "What the server sees of your group, and the raid bot.",
+    key = "group", glyph = "group", label = "Group & Raid", tip = "What the server sees of your group, and the raid bot.",
+    onShow = function() if ns.link == "addon" then ns.GroupStatus() end end,
     build = function(f)
         local W = ns.PAGE_W
-        local y = 0
-
-        local h1 = ns.Heading(f, "GROUP STATUS", C.violet, W - 180)
-        h1:SetPoint("TOPLEFT", 0, y - 4)
-        local ask = ns.Button(f, 170, 24, "Ask the Server", "primary", I .. "INV_Misc_Spyglass_02")
-        ask:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, y)
-        ask.tipTitle, ask.tipText, ask.tipCmd = "Ask the Server", "The server reports your group as the self bot sees it.", ".bot self status raid"
-        ask.onClick = function() ns.GroupStatus() end
-        y = y - 34
-
-        -- stat cards: 5 per row, 5 * 124 + 4 * 10 = 660
-        local STATS = {
-            { "group", "Group" }, { "members", "Members" }, { "online", "Online" }, { "alive", "Alive" }, { "dead", "Dead" },
-            { "subgroup", "Subgroup" }, { "maintank", "Main Tank" }, { "mainassist", "Main Assist" }, { "mode", "Mode" }, { "role", "Role" },
-        }
-        local cards = {}
-        for i, s in ipairs(STATS) do
-            local col, row = (i - 1) % 5, math.floor((i - 1) / 5)
-            local c = ns.Card(f, 124, 54)
-            c:SetPoint("TOPLEFT", col * 134, y - row * 62)
-            local lbl = ns.Text(c, 10, C.muted, s[2])
-            lbl:SetPoint("TOPLEFT", 8, -8)
-            local v = ns.Text(c, 14, C.text)
-            v:SetPoint("BOTTOMLEFT", 8, 9)
-            v:SetWidth(110)
-            if v.SetWordWrap then v:SetWordWrap(false) end
-            cards[i] = { key = s[1], value = v }
+        local function Name(v) return v and v ~= "none" and v ~= "-" and v:gsub("_", " ") or "–" end
+        local card = ns.Card(f, W, 190)
+        card:SetPoint("TOPLEFT")
+        local kind = ns.Text(card, 17, C.text, nil, { fit = 380 })
+        kind:SetPoint("TOPLEFT", 18, -18)
+        ns.Button(card, 180, 32, "Ask the Server", function() ns.GroupStatus() end, { glyph = "refresh",
+            tip = { "Ask the Server", "The server reports your group as the self bot sees it.", ".bot self status raid" } }):SetPoint("TOPRIGHT", -16, -14)
+        local facts = {}
+        for i, fact in ipairs({
+            { "Members", function(g) return g.members end }, { "Online", function(g) return g.online end },
+            { "Alive", function(g) return g.alive end }, { "Dead", function(g) return g.dead end },
+            { "Main Tank", function(g) return Name(g.maintank) end }, { "Main Assist", function(g) return Name(g.mainassist) end },
+            { "Lead interrupt", function(g) return Name(g.kick) end }, { "Heal groups", function(g) return Name(g.focus) end },
+        }) do
+            local x, y = 18 + ((i - 1) % 4) * 168, -62 - math.floor((i - 1) / 4) * 60
+            ns.Text(card, 11, C.muted, fact[1], { fit = 156 }):SetPoint("TOPLEFT", x, y)
+            local value = ns.Text(card, 15, C.text, nil, { fit = 156 })
+            value:SetPoint("TOPLEFT", x, y - 19)
+            facts[i] = { text = value, get = fact[2] }
         end
-        y = y - 2 * 62 - 6
-        local empty = ns.Text(f, 11, C.muted, "Click Ask the Server to refresh group data.")
-        empty:SetPoint("TOPLEFT", 0, y)
-        empty:SetWidth(W)
-        y = y - 30
 
-        local GROUP_WORD = { raid = "Raid group", party = "Party", none = "No group" }
+        local plan = ns.SwitchCard(f, W, "Raid Plan", { h = 58, icon = "Interface\\Icons\\Spell_Holy_PrayerOfHealing02",
+            text = "Shares heal groups and interrupts among the self bots of your raid.", onClick = function() ns.ToggleRaidPlan() end,
+            tip = { "Raid Plan", "Shares heal groups and interrupts among the self bots of your raid.", ".bot self plan on / off" } })
+        plan:SetPoint("TOPLEFT", 0, -202)
+        local w = (W - 8) / 2
+        for i, key in ipairs({ "healgroup", "healraid", "interrupt", "resurrect" }) do
+            ns.FeatureCard(f, w, ns.FEATURE_BY_KEY[key]):SetPoint("TOPLEFT", ((i - 1) % 2) * (w + 8), -268 - math.floor((i - 1) / 2) * 72)
+        end
+        ns.Text(f, 12, C.muted, "Raid mode leaves targeting and taunts to you. Backup interrupts wait until the last 700 ms of a cast if a lead interrupter is available.",
+            { width = W - 4 }):SetPoint("TOPLEFT", 2, -422)
+
         local function Paint()
-            local g = ns.group
-            empty:SetShown(true)
-            if g then
-                local rule = ({ soak = "Soak", front = "Hold Position", hold = "Hold Damage", freeze = "Pause" })[g.rule]
-                empty:SetText(T("Lead interrupt") .. "  " .. (g.kick or "-") .. "     •     " ..
-                    T("Healing") .. "  " .. (g.focus or "-") .. "     •     " .. T("Tactics") .. "  " ..
-                    (rule and T(rule) or g.rule or "-"))
-            end
-            for _, c in ipairs(cards) do
-                local v = g and g[c.key]
-                if c.key == "mode" then v = ns.state.known and ns.ModeName(ns.state.mode) or v
-                elseif c.key == "role" then v = ns.state.known and ns.RoleName(ns.state.role) or v
-                elseif c.key == "group" and v then v = T(GROUP_WORD[v] or v)
-                elseif v == "none" then v = T("none") end
-                if g and c.key == "subgroup" and not v then v = "-" end
-                c.value:SetText(v or "|cff" .. ns.HEX.muted .. "?|r")
-            end
+            local g, st = ns.group, ns.state
+            ns.SetFitted(kind, g and T(WORD[g.group] or g.group) .. (g.subgroup and "  " .. ns.Paint("muted", T("Subgroup") .. " " .. g.subgroup) or "") or T("Not asked yet"))
+            for _, fact in ipairs(facts) do ns.SetFitted(fact.text, g and (fact.get(g)) or ns.Paint("faint", "–")) end
+            if st.known then plan.switch:SetOn(st.plan and true or false) else plan.switch:SetOn(nil) end
         end
         ns.On("GROUP", Paint)
         ns.On("STATE", Paint)
-        ns.On("LANG", Paint)
         Paint()
-
-        -- the raid bot ------------------------------------------------------------------------------
-        local h2 = ns.Heading(f, "RAID BOT", C.green, W)
-        h2:SetPoint("TOPLEFT", 0, y)
-        y = y - 22
-        local text = ns.Text(f, 11, C.text,
-            "Raid mode leaves targeting and taunts to you. Backup interrupts wait until the last 700 ms of a cast if a lead interrupter is available.")
-        text:SetPoint("TOPLEFT", 0, y)
-        text:SetWidth(W)
-        text:SetJustifyV("TOP")
-        y = y - 48
-        local tiles, th = ns.TileGrid(f, 0, y, 4, 159, 34, 8, {
-            { icon = I .. "INV_Misc_Head_Dragon_01", key = "Raid Mode", cmd = ".bot self mode raid",
-              tip = "Switches to mode Raid.", onClick = function() ns.SetMode("raid") end },
-            { icon = I .. "Ability_DualWield", key = "Combat Mode", cmd = ".bot self mode combat",
-              tip = "Switches to mode Combat (dungeons).", onClick = function() ns.SetMode("combat") end },
-            { icon = I .. "Spell_Nature_Tranquility", key = "Heal Raid", cmd = ".bot self healraid on / off",
-              tip = "Heals the others in a raid group.", onClick = function() ns.ToggleFeature("healraid") end },
-            { icon = I .. "Ability_Kick", key = "Interrupts", cmd = ".bot self interrupt on / off",
-              tip = "Interrupts and silences casting enemies.", onClick = function() ns.ToggleFeature("interrupt") end },
-        }, C.green)
-        tiles[3].isToggle, tiles[4].isToggle = true, true
-        local plan = ns.SwitchRow(f, W, 34, I .. "Spell_Holy_PrayerOfHealing02", "Raid Plan",
-            "Coordinate healing, interrupts and boss tactics in instances for this session? Your manual target always takes priority.", C.green)
-        plan:SetPoint("TOPLEFT", 0, y - th - 18)
-        plan.onClick = ns.ToggleRaidPlan
-        local note = ns.Text(f, 11, C.muted, "Ask the server for current assignments. G13 means groups 1 and 3. A number under Tactics identifies a priority enemy. Start the self bot in an instance to apply the plan.")
-        note:SetPoint("TOPLEFT", 0, y - th - 60)
-        note:SetWidth(W)
-        note:SetJustifyV("TOP")
-        local function PaintTiles()
-            local st = ns.state
-            plan:SetState(st.known and (st.plan and "on" or "off") or nil)
-            tiles[1]:SetState(st.known and st.mode == "raid" and "on" or nil)
-            tiles[2]:SetState(st.known and st.mode == "combat" and "on" or nil)
-            tiles[3]:SetState(st.known and (ns.Has(st.features, 16777216) and "on" or "off") or nil)
-            tiles[4]:SetState(st.known and (ns.Has(st.features, 1048576) and "on" or "off") or nil)
-        end
-        ns.On("STATE", PaintTiles)
-        PaintTiles()
     end,
 })

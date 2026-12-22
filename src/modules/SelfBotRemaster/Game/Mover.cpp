@@ -81,6 +81,15 @@ bool StepTo(Player* player, float x, float y, float z, float length, float stopS
     return true;
 }
 
+void Halt(Player* player)
+{
+    if (!Walking(player) || player->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_CHARGING | UNIT_STATE_JUMPING)
+        || player->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+        return;
+    player->GetMotionMaster()->Remove(POINT_MOTION_TYPE);
+    player->StopMoving();
+}
+
 bool StepOut(Player* player, Spot spot, float length)
 {
     float const z = player->GetMapHeight(spot.x, spot.y, player->GetPositionZ() + 2.0f);

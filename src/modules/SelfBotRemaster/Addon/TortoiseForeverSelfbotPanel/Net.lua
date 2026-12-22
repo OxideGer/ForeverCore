@@ -1,4 +1,4 @@
--- TortoiseBotsForever only. One acknowledged request at a time prevents stale mask writes.
+-- ForeverCore Selfbot Panel — the hidden add-on channel. One request at a time, the next ones wait: so no answer overtakes a change.
 local _, ns = ...
 if not ns.forever then return end
 local Net = {}
@@ -17,10 +17,11 @@ local errors = {
     ["profile-save-failed"] = "Could not save your profile.",
     ["profile-delete-failed"] = "Could not delete your profile.",
 }
-local sequence, pending, registered = 0, nil, false
+local sequence, pending, registered, waiting = 0, nil, false, {}
 local prefix = "TBM"
 
 function Net.Ready() return registered end
+function Net.Busy() return pending ~= nil end
 
 local function isSelf(sender)
     if type(sender) ~= "string" or ns.IsSecret(sender) then return false end
@@ -30,10 +31,25 @@ local function isSelf(sender)
     return sender:match("^[^%s%-]+") == name:match("^[^%s%-]+")
 end
 
+-- The answer is here, or will not come: send what waits.
+local function Next()
+    local ask = table.remove(waiting, 1)
+    if ask then Net.Request("SELF", ask.fields, ask.callback) end
+end
+
 function Net.Request(verb, fields, callback)
     if verb ~= "SELF" or not registered then callback(nil, "no prefix"); return false end
-    -- Stop takes precedence even while the preceding acknowledgement is in transit.
-    if pending and fields[1] ~= "off" then callback(nil, ns.T("A request is already in progress.")); return false end
+    if pending then
+        if fields[1] == "off" then
+            waiting = {}        -- stop comes first, whatever is on its way or waits
+        else
+            local words = table.concat(fields, " ")
+            for _, ask in ipairs(waiting) do if table.concat(ask.fields, " ") == words then return true end end
+            if #waiting >= 6 then callback(nil, ns.T("A request is already in progress.")); return false end
+            waiting[#waiting + 1] = { fields = fields, callback = callback }
+            return true
+        end
+    end
     sequence = sequence % 999999999 + 1
     local request = { id = tostring(sequence), callback = callback }
     local command = "selfpanel " .. request.id .. " " .. table.concat(fields, " ")
@@ -57,6 +73,7 @@ function Net.Request(verb, fields, callback)
         ns.state.known = false
         ns.Fire("STATE")
         callback(nil, "timeout")
+        waiting = {}
     end)
     return true
 end
@@ -65,22 +82,24 @@ local frame = CreateFrame("Frame")
 frame:RegisterEvent("CHAT_MSG_ADDON")
 frame:RegisterEvent("PLAYER_LEAVING_WORLD")
 frame:SetScript("OnEvent", function(_, event, received, message, channel, sender)
-    if event == "PLAYER_LEAVING_WORLD" then pending = nil; ns.state.known = false; return end
+    if event == "PLAYER_LEAVING_WORLD" then pending, waiting = nil, {}; ns.state.known = false; return end
     if not pending or ns.IsSecret(received) or received ~= prefix or ns.IsSecret(channel) or channel ~= "WHISPER"
         or not isSelf(sender) or type(message) ~= "string" or ns.IsSecret(message) then return end
     local id, kind, body = message:match("^TBM:SELF|(%d+)|(%w+)|([^|]+)$")
     if not id or id ~= pending.id then return end
     local callback = pending.callback
     pending = nil
-    if kind == "error" then callback(nil, ns.T(errors[body] or body)); return end
-    if kind == "group" or kind == "profiles" or kind == "build" then callback({}, nil, kind, body); return end
+    if kind == "error" then callback(nil, ns.T(errors[body] or body)); Next(); return end
+    if kind == "group" or kind == "profiles" or kind == "build" then callback({}, nil, kind, body); Next(); return end
     if kind ~= "state" or not body:match("^attached=[01] ") or not body:match(" features=%d+$") then
         callback(nil, "invalid response")
+        Next()
         return
     end
     local fields = {}
     for pair in body:gmatch("%S+") do fields[#fields + 1] = pair end
     callback(fields)
+    Next()
 end)
 
 local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix

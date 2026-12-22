@@ -5,7 +5,7 @@
 #
 #    SelfBotRemaster.Enable
 #        Description: Players may let the server play their own character: .bot self, .selfbot and the
-#                     TortoiseForever Selfbot Panel. While this is on, the module answers these commands
+#                     ForeverCore Selfbot Panel. While this is on, the module answers these commands
 #                     instead of the older self bot of PlayerbotV2.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
