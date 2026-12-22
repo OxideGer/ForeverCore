@@ -26,6 +26,7 @@
 #include "GameTime.h"
 #include "Log.h"
 #include "ObjectMgr.h"
+#include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SpellAuras.h"
 #include "SpellAuraEffects.h"
@@ -1497,6 +1498,13 @@ void Creature::CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, 
     float totalPct         = addTotalPct ? GetPctModifierValue(unitMod, TOTAL_PCT) : 1.0f;
     float dmgMultiplier    = GetCreatureDifficulty()->DamageModifier; // = DamageModifier * GetDamageMod(rank);
 
+    // a module may replace the server's damage rate, which is part of DamageModifier since the table was loaded
+    CreatureRates rates;
+    bool const ownRates = !IsPet() && sScriptMgr->OverrideCreatureRates(this, rates);
+    if (ownRates)
+        if (float const serverRate = GetDamageMod(GetCreatureTemplate()->Classification); serverRate > 0.0f)
+            dmgMultiplier = dmgMultiplier / serverRate * rates.MeleeDamage;
+
     // Classic 1.60 (vanilla): the VMaNGOS hit of the creature, per hit whatever its swing time (the client's damage per second table and the
     // old damage modifiers are 0-60% off per creature, and scale the hit with the swing). A spawn with its own level
     // (creature_classic_level_spawn) is not at the vanilla level that hit belongs to: it hits for its class and level below.
@@ -1510,6 +1518,11 @@ void Creature::CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, 
             float const pct = GetPctModifierValue(unitMod, BASE_PCT);
             minDamage = ClassicSpellValue::CreatureClassicHit(classic->DamageMin * mainHand, auraAttackPower, variance, swingMs, flat, pct, totalValue, totalPct);
             maxDamage = ClassicSpellValue::CreatureClassicHit(classic->DamageMax * mainHand, auraAttackPower, variance, swingMs, flat, pct, totalValue, totalPct);
+            if (ownRates)   // the server's damage rate is not part of this hit
+            {
+                minDamage *= rates.MeleeDamage;
+                maxDamage *= rates.MeleeDamage;
+            }
             return;
         }
 

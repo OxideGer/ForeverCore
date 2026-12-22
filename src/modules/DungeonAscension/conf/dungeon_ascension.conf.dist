@@ -1,0 +1,82 @@
+[dungeon_ascension]
+
+###################################################################################################
+# DUNGEON ASCENSION
+#
+#    DungeonAscension.Enable
+#        Description: Six difficulty tiers for dungeons (not raids). The number of members inside
+#                     (players and bots) sets the lowest tier, the group leader may raise it with
+#                     ".ascension <tier>" until the first fight.
+#                     Instance.MaxPlayers.Dungeon must be above 5 to let bigger groups in.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+DungeonAscension.Enable = 0
+
+#    DungeonAscension.<Tier>.MinMembers
+#        Description: A group of this size or more plays at least this tier. The values must rise.
+#
+#    DungeonAscension.<Tier>.Health
+#    DungeonAscension.<Tier>.Damage
+#        Description: The enemies' health and damage, against the original creature.
+#        Important:   In dungeons these values REPLACE the server's rates (Rate.Creature.HP.*,
+#                     Rate.Creature.Damage.*, Rate.Creature.SpellDamage.* and
+#                     Classic.CreatureHealth.RaiseAt60Pct). They are never multiplied with them, so
+#                     a server with x3 creature health does not get x3 on top of the tier.
+#                     The open world and raids keep the server's rates.
+
+DungeonAscension.Casual.Health = 1.25
+DungeonAscension.Casual.Damage = 1.1
+
+DungeonAscension.Challenging.MinMembers = 6
+DungeonAscension.Challenging.Health = 1.75
+DungeonAscension.Challenging.Damage = 1.35
+
+DungeonAscension.Hard.MinMembers = 11
+DungeonAscension.Hard.Health = 2.5
+DungeonAscension.Hard.Damage = 1.6
+
+DungeonAscension.Heroic.MinMembers = 16
+DungeonAscension.Heroic.Health = 3.25
+DungeonAscension.Heroic.Damage = 1.9
+
+DungeonAscension.VeryHard.MinMembers = 21
+DungeonAscension.VeryHard.Health = 4.25
+DungeonAscension.VeryHard.Damage = 2.25
+
+DungeonAscension.Mythic.MinMembers = 31
+DungeonAscension.Mythic.Health = 5.5
+DungeonAscension.Mythic.Damage = 2.7
+
+#    DungeonAscension.Group.HealthExponent
+#    DungeonAscension.Group.DamageExponent
+#        Description: On top of the tier, enemies grow with the group: (members / 5) ^ exponent.
+#                     Five or fewer members count as five. 0 = the group size changes nothing,
+#                     1 = twice the members, twice the health.
+#        Default:     0.8 and 0.15 - (40 members: x5.3 health, x1.4 damage)
+
+DungeonAscension.Group.HealthExponent = 0.8
+DungeonAscension.Group.DamageExponent = 0.15
+
+#    DungeonAscension.MaxHealth
+#    DungeonAscension.MaxDamage
+#        Description: Safety limit for tier and group together.
+#        Default:     40 and 6
+
+DungeonAscension.MaxHealth = 40
+DungeonAscension.MaxDamage = 6
+
+#    DungeonAscension.LateJoinSeconds
+#        Description: How long after the first fight members may still arrive and raise the tier
+#                     (0 - 600). Afterwards only as many as the tier allows can enter, and nobody new
+#                     during a boss fight.
+#        Default:     60
+
+DungeonAscension.LateJoinSeconds = 60
+
+#    DungeonAscension.ExtraFinalBosses
+#        Description: Creature entries that end a run when they die, separated by spaces, in addition
+#                     to the built-in last bosses of the original dungeons.
+#        Default:     ""
+
+DungeonAscension.ExtraFinalBosses = ""

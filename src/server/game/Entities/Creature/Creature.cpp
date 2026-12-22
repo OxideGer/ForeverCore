@@ -1693,6 +1693,11 @@ void Creature::UpdateLevelDependantStats()
     uint8 level = GetLevel();
     CreatureBaseStats const* stats = sObjectMgr->GetCreatureBaseStats(level, cInfo->unit_class);
 
+    // a module may replace the server's creature rates for this creature
+    CreatureRates rates;
+    bool const ownRates = !IsPet() && sScriptMgr->OverrideCreatureRates(this, rates);
+    float const healthRate = ownRates ? rates.Health : GetHealthMod(classification);
+
     // Classic 1.60: vanilla creatures (in VMaNGOS) use the vanilla formulas (VMaNGOS Creature::InitStatsForLevel): base stats of
     // their class and level times their own multipliers. Forever-only creatures keep the client ExpectedStat path below.
     if (!IsPet())
@@ -1714,14 +1719,14 @@ void Creature::UpdateLevelDependantStats()
             float highLevelMod = 1.0f;
             uint32 const raiseFrom = sWorld->getIntConfig(CONFIG_CLASSIC_CREATURE_HEALTH_RAISE_FROM_LEVEL);
             uint32 const raiseAt60 = sWorld->getIntConfig(CONFIG_CLASSIC_CREATURE_HEALTH_RAISE_AT_60_PCT);
-            if (healthChangesApply && raiseAt60 && level > raiseFrom && raiseFrom < 60)
+            if (!ownRates && healthChangesApply && raiseAt60 && level > raiseFrom && raiseFrom < 60)
                 highLevelMod += float(raiseAt60) / 100.0f * float(std::min<uint32>(level, 60) - raiseFrom) / float(60 - raiseFrom);
-            uint32 health = std::max(1u, uint32(std::round(GetHealthMod(classification) * baseHealth * classicStats->HealthMultiplier * highLevelMod)));
+            uint32 health = std::max(1u, uint32(std::round(healthRate * baseHealth * classicStats->HealthMultiplier * highLevelMod)));
             // A creature whose live Forever health modifier is known (creature_classic_stats.health_multiplier_forever, the modifier the live
             // realm sends in its creature data) takes the Forever curve times that modifier, in raids too: live health is exactly that product
             // (EG Link, client 71346/71427: Onyxia 1269 x 4763 = 6044247, Onyxian Warder 70 x 4365..4763, Onyxian Whelp 8.8 x 3755/3909).
             if (classicStats->HealthMultiplierForever > 0.0f && sWorld->getBoolConfig(CONFIG_CLASSIC_FOREVER_CREATURE_HEALTH) && classicBase->HealthForever)
-                health = std::max(1u, uint32(std::round(GetHealthMod(classification) * classicBase->HealthForever * classicStats->HealthMultiplierForever)));
+                health = std::max(1u, uint32(std::round(healthRate * classicBase->HealthForever * classicStats->HealthMultiplierForever)));
             SetCreateHealth(health);
             SetMaxHealth(health);
             SetHealth(health);
@@ -1734,7 +1739,7 @@ void Creature::UpdateLevelDependantStats()
             SetPowerType(powerType, true, true);
 
             // damage per hit, not scaled by attack time (Creature::CalculateMinMaxDamage); off hand half
-            float const damageMod = GetDamageMod(classification);
+            float const damageMod = ownRates ? rates.MeleeDamage : GetDamageMod(classification);
             float const meleeAverage = classicBase->MeleeDamage * classicStats->DamageMultiplier * damageMod;
             float const meleeVariance = meleeAverage * classicStats->DamageVariance;
             float const rangedAverage = classicBase->RangedDamage * classicStats->DamageMultiplier * damageMod;
@@ -1756,7 +1761,7 @@ void Creature::UpdateLevelDependantStats()
     }
 
     // health
-    float healthmod = GetHealthMod(classification);
+    float healthmod = healthRate;
 
     uint32 basehp = GetMaxHealthByLevel(level);
     uint32 health = uint32(basehp * healthmod);
@@ -1867,6 +1872,10 @@ float Creature::GetDamageMod(CreatureClassifications classification)
 
 float Creature::GetSpellDamageMod(CreatureClassifications classification) const
 {
+    CreatureRates rates;
+    if (!IsPet() && sScriptMgr->OverrideCreatureRates(this, rates))
+        return rates.SpellDamage;
+
     switch (classification)
     {
         case CreatureClassifications::Normal:

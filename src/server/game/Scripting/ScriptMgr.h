@@ -348,6 +348,10 @@ class TC_GAME_API WorldScript : public ScriptObject
         // them, so the limit cannot block resurrections on a map without a script.
         virtual bool OnInstanceEncounterCheck(InstanceMap* map);
 
+        // Called when a player (never a GM) is about to enter an instance map and the core's own checks for free places passed.
+        // Return false to refuse; the player is told the instance is full. Read-only: the player is not on the map yet.
+        virtual bool CanEnterInstance(InstanceMap const* map, Player const* player);
+
         // Called after a game event (game_event table) started, once its spawns, quests, vendors and SmartAI scripts
         // were applied (world thread). Do not kill, despawn, delete, remove from the world or end combat inside the
         // hook; defer it to the next update, the same rule as the AllCreatureScript hooks.
@@ -544,6 +548,14 @@ class TC_GAME_API UnitScript : public ScriptObject
         virtual void OnUnitDeath(Unit* victim, Unit* killer);
 };
 
+// The server's creature rates as one creature gets them (AllCreatureScript::OverrideCreatureRates)
+struct CreatureRates
+{
+    float Health = 1.0f;
+    float MeleeDamage = 1.0f;       // melee and ranged hits
+    float SpellDamage = 1.0f;
+};
+
 class TC_GAME_API AllCreatureScript : public ScriptObject
 {
     protected:
@@ -591,6 +603,12 @@ class TC_GAME_API AllCreatureScript : public ScriptObject
         // Called when a living creature appears in the world after its spawn or respawn, after the AI's JustAppeared
         // (not on every AI Reset, which also runs on evade). Not for a corpse, and not if JustAppeared despawned it.
         virtual void OnCreatureAppear(Creature* creature);
+
+        // Called when the core needs the rates of a creature: its stats are computed, or its spell hits. Return true to use `rates`
+        // in place of Rate.Creature.HP / Damage / SpellDamage and Classic.CreatureHealth.RaiseAt60Pct for this creature; the
+        // server's values are then not applied at all. The first script that returns true wins. Runs on the creature's map thread
+        // (or while it is created, before it is in the world), and often: keep it cheap and read-only.
+        virtual bool OverrideCreatureRates(Creature const* creature, CreatureRates& rates);
 };
 
 class TC_GAME_API CreatureScript : public ScriptObject
@@ -1501,6 +1519,7 @@ class TC_GAME_API ScriptMgr
         void OnAfterReload(std::string_view command);
         void OnInstanceMapLoad(InstanceMap* map, char const* saveData);
         bool OnInstanceEncounterCheck(InstanceMap* map);
+        bool CanEnterInstance(InstanceMap const* map, Player const* player);
         void OnGameEventStart(uint16 eventId);
         void OnGameEventStop(uint16 eventId);
 
@@ -1542,6 +1561,7 @@ class TC_GAME_API ScriptMgr
         void OnCreatureLeaveCombat(Creature* creature);
         void OnCreatureJustDied(Creature* creature, Unit* killer);
         void OnCreatureAppear(Creature* creature);
+        bool OverrideCreatureRates(Creature const* creature, CreatureRates& rates);
 
     public: /* CreatureScript */
 

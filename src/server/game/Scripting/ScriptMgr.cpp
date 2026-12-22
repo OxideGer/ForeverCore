@@ -1829,6 +1829,17 @@ void ScriptMgr::OnCreatureAppear(Creature* creature)
     FOREACH_SCRIPT(AllCreatureScript)->OnCreatureAppear(creature);
 }
 
+bool ScriptMgr::OverrideCreatureRates(Creature const* creature, CreatureRates& rates)
+{
+    ASSERT(creature);
+
+    FOR_SCRIPTS(AllCreatureScript, itr, end)
+        if (itr->second->OverrideCreatureRates(creature, rates))
+            return true;
+
+    return false;
+}
+
 bool ScriptMgr::CanCreateCreatureAI(uint32 scriptId) const
 {
     return !!ScriptRegistry<CreatureScript>::Instance()->GetScriptById(scriptId);
@@ -2142,6 +2153,18 @@ bool ScriptMgr::OnInstanceEncounterCheck(InstanceMap* map)
             return true;
 
     return false;
+}
+
+bool ScriptMgr::CanEnterInstance(InstanceMap const* map, Player const* player)
+{
+    ASSERT(map);
+    ASSERT(player);
+
+    FOR_SCRIPTS_RET(WorldScript, itr, end, true)
+        if (!itr->second->CanEnterInstance(map, player))
+            return false;
+
+    return true;
 }
 
 void ScriptMgr::OnGameEventStart(uint16 eventId)
@@ -2984,6 +3007,11 @@ bool WorldScript::OnInstanceEncounterCheck(InstanceMap* /*map*/)
     return false;
 }
 
+bool WorldScript::CanEnterInstance(InstanceMap const* /*map*/, Player const* /*player*/)
+{
+    return true;
+}
+
 void WorldScript::OnGameEventStart(uint16 /*eventId*/)
 {
 }
@@ -3227,6 +3255,11 @@ void AllCreatureScript::OnCreatureJustDied(Creature* /*creature*/, Unit* /*kille
 
 void AllCreatureScript::OnCreatureAppear(Creature* /*creature*/)
 {
+}
+
+bool AllCreatureScript::OverrideCreatureRates(Creature const* /*creature*/, CreatureRates& /*rates*/)
+{
+    return false;
 }
 
 CreatureScript::CreatureScript(char const* name) noexcept

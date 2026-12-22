@@ -3182,6 +3182,9 @@ TransferAbortParams InstanceMap::CannotEnter(Player* player)
         return TRANSFER_ABORT_MAX_PLAYERS;
     }
 
+    if (!sScriptMgr->CanEnterInstance(this, player))
+        return TRANSFER_ABORT_MAX_PLAYERS;
+
     // cannot enter while an encounter is in progress (unless this is a relog, in which case it is permitted); a companion bot is let in:
     // its owner calls it to the fight (otherwise the whole companion group stays outside "encounter in progress" while the owner is inside)
     if (!player->IsLoading() && !player->GetSession()->IsBot() && IsRaid() && IsEncounterInProgress())
