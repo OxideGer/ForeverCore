@@ -30,7 +30,6 @@
 #include "ChatCommand.h"
 #include "Config.h"
 #include "Creature.h"
-#include "Formulas.h"
 #include "ItemTemplate.h"
 #include "Log.h"
 #include "Loot.h"
@@ -198,16 +197,6 @@ namespace
         return added;
     }
 
-    // Extra loot only from enemies that still give experience to the highest member, or a level 60 would farm low dungeons.
-    bool IsWorthy(Creature const* creature)
-    {
-        uint8 highest = 0;
-        for (MapReference const& ref : creature->GetMap()->GetPlayers())
-            if (Player const* player = ref.GetSource(); player && !player->IsGameMaster())
-                highest = std::max<uint8>(highest, player->GetLevel());
-        return creature->GetLevel() > Trinity::XP::GetGrayLevel(highest);
-    }
-
     void LoadSettings()
     {
         static constexpr std::array<char const*, TierCount> Names = { "Casual", "Challenging", "Hard", "Heroic", "VeryHard", "Mythic" };
@@ -269,7 +258,7 @@ public:
         Optional<RunInfo> const run = GetRunInfo(creature->GetMap());
         if (!run || !run->Active || run->Difficulty == Tier::Casual)
             return;
-        if (s_requireLevel && !IsWorthy(creature))
+        if (s_requireLevel && !IsWorthwhile(creature))
             return;
 
         if (!GetLootTableInfo(lootId).Boss)

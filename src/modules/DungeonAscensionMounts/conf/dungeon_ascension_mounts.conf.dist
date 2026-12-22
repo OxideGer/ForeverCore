@@ -1,0 +1,40 @@
+[dungeon_ascension_mounts]
+
+###################################################################################################
+# DUNGEON ASCENSION: RARE MOUNTS
+#
+#    DungeonAscension.Mounts.Enable
+#        Description: When the last boss of a run dies, one player may receive a rare mount. Bots never
+#                     do. Needs DungeonAscension.Enable = 1.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+DungeonAscension.Mounts.Enable = 0
+
+#    DungeonAscension.Mounts.RequireLevel
+#        Description: No mount if the last boss is gray for the highest member.
+#        Default:     1
+
+DungeonAscension.Mounts.RequireLevel = 1
+
+#    DungeonAscension.Mounts.<Tier>.Chance
+#        Description: Percent per finished run, for the whole group.
+#        Default:     0, 0, 0, 0.5, 1, 2
+
+DungeonAscension.Mounts.Casual.Chance = 0
+DungeonAscension.Mounts.Challenging.Chance = 0
+DungeonAscension.Mounts.Hard.Chance = 0
+DungeonAscension.Mounts.Heroic.Chance = 0.5
+DungeonAscension.Mounts.VeryHard.Chance = 1
+DungeonAscension.Mounts.Mythic.Chance = 2
+
+#    DungeonAscension.Mounts.Items
+#        Description: Item entries of the mounts, separated by spaces. A player only receives a mount for
+#                     their race that they do not have yet. The default ones have no other source.
+#                     Alliance: 12325 Primal Leopard, 12326 Tawny Sabercat, 12327 Golden Sabercat,
+#                               18768 Swift Dawnsaber
+#                     Horde:    265838, 265839, 265840 Skeletal Horses, 277960 Lavender Kodo
+#                     Everyone: 13325 Fluorescent Green Mechanostrider, 23193 Skeletal Steed,
+#                               269673 Swift Regal Galestrider
+
+DungeonAscension.Mounts.Items = "12325 12326 12327 18768 265838 265839 265840 277960 13325 23193 269673"

@@ -40,6 +40,7 @@ Each has its own folder, build switch and configuration, and talks to this modul
 
 - [`DungeonAscensionLoot`](../DungeonAscensionLoot/README.md): more loot for bigger groups and higher tiers
 - [`DungeonAscensionLevel60`](../DungeonAscensionLevel60/README.md): every dungeon at level 60, with pre-raid equipment
+- [`DungeonAscensionMounts`](../DungeonAscensionMounts/README.md): a small chance of a rare mount on high tiers
 
 ## Core hooks
 
@@ -50,7 +51,6 @@ Each has its own folder, build switch and configuration, and talks to this modul
 ## Limits
 
 - Not tested in the game yet.
-- Mounts are not built yet.
 - Spells with "ignore caster modifiers" keep their damage, as with the server's spell rate.
 - A maximum health that a script sets by hand is replaced when the tier changes.
 - Dungeons whose last boss is not in the list (new Forever dungeons) end a run only by a wipe or when everyone leaves. Add the

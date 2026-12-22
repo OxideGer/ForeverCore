@@ -27,6 +27,7 @@
 #include "ChatCommand.h"
 #include "Config.h"
 #include "Creature.h"
+#include "Formulas.h"
 #include "DB2Structure.h"
 #include "DungeonAscension.h"
 #include "GameTime.h"
@@ -369,6 +370,15 @@ bool Ascension::BelongsToPlayer(Creature const* creature)
     return summon && summon->GetSummonerGUID().IsPlayer();
 }
 
+bool Ascension::IsWorthwhile(Creature const* creature)
+{
+    uint8 highest = 0;
+    for (MapReference const& ref : creature->GetMap()->GetPlayers())
+        if (Player const* player = ref.GetSource(); player && !player->IsGameMaster())
+            highest = std::max<uint8>(highest, player->GetLevel());
+    return creature->GetLevel() > Trinity::XP::GetGrayLevel(highest);
+}
+
 void Ascension::RegisterExtension(Extension* extension)
 {
     s_extensions.push_back(extension);
@@ -492,12 +502,20 @@ public:
         if (!IsManaged(map))
             return;
 
-        std::unique_lock<std::shared_mutex> guard(s_lock);
-        if (!s_finalBosses.contains(creature->GetEntry()))
-            return;
-        RunData& run = s_runs[map->GetInstanceId()];
-        if (Event const event = run.State.Finish(s_balance); event != Event::None)
+        RunInfo finished;
+        {
+            std::unique_lock<std::shared_mutex> guard(s_lock);
+            if (!s_finalBosses.contains(creature->GetEntry()))
+                return;
+            RunData& run = s_runs[map->GetInstanceId()];
+            finished = { run.State.GetTier(), run.State.GetMembers(), true };
+            Event const event = run.State.Finish(s_balance);
+            if (event == Event::None)
+                return;
             run.Events.push_back(event);
+        }
+        for (Extension* extension : s_extensions)
+            extension->OnRunFinished(creature, finished);
     }
 };
 

@@ -52,6 +52,9 @@ namespace Ascension
     // Pets, guardians and summons of a player: the module and its extensions leave them alone.
     bool BelongsToPlayer(Creature const* creature);
 
+    // Whether the enemy still gives experience to the highest member inside. Rewards depend on it, or a level 60 would farm low dungeons.
+    bool IsWorthwhile(Creature const* creature);
+
     // What an extension may change. Everything but HandleOption can be called from the map threads.
     class Extension
     {
@@ -66,6 +69,9 @@ namespace Ascension
 
         // More lines for ".ascension" and for who enters
         virtual void Describe(Player const* /*player*/, Map const* /*map*/, std::vector<std::string>& /*lines*/) const { }
+
+        // A last boss died and the run is complete: once per run, from the map thread. `run` is the state before the end.
+        virtual void OnRunFinished(Creature* /*boss*/, RunInfo const& /*run*/) { }
 
         // ".ascension <args>" from the group leader (or a solo player or GM) inside a dungeon. Empty: not an option of this extension.
         virtual Optional<bool> HandleOption(ChatHandler* /*handler*/, Player* /*player*/, Map* /*map*/, std::string_view /*args*/) { return {}; }
