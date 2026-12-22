@@ -1648,7 +1648,7 @@ Player* WorldObject::SelectNearestPlayer(float range) const
 ObjectGuid WorldObject::GetCharmerOrOwnerOrOwnGUID() const
 {
     ObjectGuid guid = GetCharmerOrOwnerGUID();
-    if (!guid.IsEmpty())
+    if (guid.IsEmpty())
         guid = GetGUID();
     return guid;
 }
