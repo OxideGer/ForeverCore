@@ -181,3 +181,10 @@ LivingFactions.Reports.DiscordWebhook = ""
 LivingFactions.Guard.MaxMemoryMb = -1
 LivingFactions.Guard.MaxTickMs   = 150
 LivingFactions.Guard.HoldSec     = 60
+
+###################################################################################################
+# LOGGING
+#
+# Wars, bounties and the load guard in the server log. 2 instead of 3 adds groups, fights and taunts.
+
+Logger.scripts.livingfactions=3,Console Server
