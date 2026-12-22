@@ -1,5 +1,6 @@
 // WorldBotSpawner - see the header for the model. World thread only.
 
+#include "Fleet/WarBoard.h"
 #include "Fleet/LevelWindow.h"
 #include "Api/PlayerbotAPI.h"
 #include "Bot/QuestDoable.h"
@@ -623,6 +624,7 @@ void WorldBotSpawner::DriveDrain(uint32 now_ms, std::vector<Anchor> const& ancho
 WorldLoadFacts WorldBotSpawner::Load() const
 {
     WorldLoadFacts f;
+    f.cap = cfg_.max_bots;
     f.awake = ambient_online_;
     int64 const pool = pool_count_ < 0 ? 0 : pool_count_ + variable_count_;   // temporary residents are rows too
     f.sleeping = pool > int64(all_online_) ? uint32(pool - int64(all_online_)) : 0u;
@@ -1994,7 +1996,9 @@ void WorldBotSpawner::DriveDespawn(uint32 now_ms, std::vector<Anchor> const& anc
             || (p->GetMap() && (p->GetMap()->IsDungeon() || p->GetMap()->IsBattlegroundOrArena())))
         {
             if (pickup) pickup->busy = true;
-            ++tied_bots;
+            // A bot of the WorldAtWar module roams the open world in a group: it stays part of the world cap (Fleet/WarBoard.h).
+            if (War::Board::Get().Owns(uint64(id))) { ++ambient; ++ambient_by_map[p->GetMapId()]; }
+            else ++tied_bots;
             return;
         }
         ++ambient;
@@ -2071,7 +2075,7 @@ void WorldBotSpawner::DriveDespawn(uint32 now_ms, std::vector<Anchor> const& anc
         bool const off_continent = OffFollowedContinent(p->GetMapId()) && !p->IsInFlight();
         victims.push_back({ g, misfit || off_continent ? 1e9f : nearest, orphan || off_continent, trail, off_continent });   // a misfit first: it is right next to the player
     });
-    ambient_online_ = ambient;
+    ambient_online_ = ambient + War::Board::Get().SlotHold();   // and the places of its bots still logging in
     ambient_by_map_ = std::move(ambient_by_map);
     global_online_ = far_bots;
     all_online_ = all_bots;

@@ -1,0 +1,156 @@
+[world_at_war]
+
+###################################################################################################
+# WORLD AT WAR
+#
+# World bots roam in groups, fight the other faction in the contested zones and wage raid wars at
+# level 60. Needs the world bots (Playerbot.World.Enable = 1). The bot limit (Bots.ActiveCap,
+# Playerbot.World.MaxBots) is never raised: bots in groups and raids count toward it.
+#
+#    WorldAtWar.Enable
+#        Default:     0 - (Disabled)
+
+WorldAtWar.Enable = 0
+
+#    WorldAtWar.Profile
+#        Description: The biggest groups allowed. Small: 10, Medium: 25, Large and Custom: 40.
+
+WorldAtWar.Profile = "Medium"
+
+###################################################################################################
+# GROUPS
+#
+#    WorldAtWar.Groups.*Pct
+#        Description: Percent of the open-world bots in groups of 5, 10, 20-25 and 30-40. The rest
+#                     plays alone. A share too small for a whole group goes to the next smaller size.
+#                     The two big sizes only take the field in wars.
+#
+#    WorldAtWar.Groups.LifeMin
+#        Description: A group stays together this long, give or take a third.
+
+WorldAtWar.Groups.PartyPct  = 25
+WorldAtWar.Groups.Raid10Pct = 15
+WorldAtWar.Groups.Raid25Pct = 8
+WorldAtWar.Groups.Raid40Pct = 12
+WorldAtWar.Groups.MaxSize   = 40
+WorldAtWar.Groups.MinLevel  = 10
+WorldAtWar.Groups.LifeMin   = 45
+
+###################################################################################################
+# WORLD PVP
+#
+# Works on normal realms too. A real player is only attacked with his PvP flag on.
+#
+#    WorldAtWar.Pvp.Zones
+#        Description: Zone ids, separated by spaces. Capitals and starting zones do not belong here.
+#
+#    WorldAtWar.Pvp.SoloPct / SoloAttackPct / GroupAttackPct
+#        Description: Share of the lone bots that start fights; chance that a lone bot or a group
+#                     attacks an enemy it meets (one roll per pair in ten minutes).
+#
+#    WorldAtWar.Pvp.EscalateSec / MaxPerSide
+#        Description: A duel grows to 5 a side after this time and to 10 after twice the time. In a
+#                     war zone a fight of 8 a side turns into a war.
+#
+#    WorldAtWar.Pvp.PlayerGraceSec
+#        Description: A player the bots killed is left alone this long.
+
+WorldAtWar.Pvp.Enable         = 1
+WorldAtWar.Pvp.AttackPlayers  = 1
+WorldAtWar.Pvp.Zones          = "3 4 15 16 267 45 47 33 331 361 400 405 406 440 490 28 51"
+WorldAtWar.Pvp.SoloPct        = 35
+WorldAtWar.Pvp.SoloAttackPct  = 40
+WorldAtWar.Pvp.GroupAttackPct = 80
+WorldAtWar.Pvp.LevelsBelow    = 5
+WorldAtWar.Pvp.LevelsAbove    = 3
+WorldAtWar.Pvp.EscalateSec    = 20
+WorldAtWar.Pvp.MaxPerSide     = 10
+WorldAtWar.Pvp.RestSec        = 60
+WorldAtWar.Pvp.PlayerGraceSec = 120
+
+#    WorldAtWar.Hunt.*
+#        Description: Bot groups hunt a player who has his PvP flag on in a contested zone, at most
+#                     once in IntervalMin minutes.
+
+WorldAtWar.Hunt.Enable      = 1
+WorldAtWar.Hunt.IntervalMin = 10
+
+###################################################################################################
+# FACTION WARS
+#
+#    WorldAtWar.War.Zones
+#        Description: Of 139 Eastern Plaguelands, 1377 Silithus, 618 Winterspring, 46 Burning Steppes.
+#
+#    WorldAtWar.War.PlaguelandsIntervalMin
+#        Description: While a player is in the Eastern Plaguelands the towers are fought over this often.
+#
+#    WorldAtWar.War.NeedsPlayer
+#        Description: 1 - no war while nobody is online.
+#
+#    WorldAtWar.War.TowerBuff
+#        Description: Players in the Eastern Plaguelands get Echoes of Lordaeron for the towers their
+#                     faction holds.
+
+WorldAtWar.War.Enable                 = 1
+WorldAtWar.War.Zones                  = "139 1377 618 46"
+WorldAtWar.War.NeedsPlayer            = 1
+WorldAtWar.War.MinLevel               = 58
+WorldAtWar.War.MaxPerSide             = 40
+WorldAtWar.War.IntervalMin            = 120
+WorldAtWar.War.PlaguelandsIntervalMin = 8
+WorldAtWar.War.DurationMin            = 20
+WorldAtWar.War.WinnerHonor            = 100
+WorldAtWar.War.TowerBuff              = 1
+
+###################################################################################################
+# TAUNTS, ARCH-ENEMIES, BOUNTIES
+#
+#    WorldAtWar.Taunts.TeasePct
+#        Description: How often bots mock their own faction, players included. 0 - never.
+
+WorldAtWar.Taunts.Enable            = 1
+WorldAtWar.Taunts.BotCooldownSec    = 30
+WorldAtWar.Taunts.TargetCooldownSec = 15
+WorldAtWar.Taunts.PerSecond         = 6
+WorldAtWar.Taunts.TeasePct          = 15
+
+#    WorldAtWar.Grudge.Minutes
+#        Description: How long a bot remembers who killed it and attacks on sight. 0 - off.
+
+WorldAtWar.Grudge.Minutes = 60
+
+#    WorldAtWar.Bounty.Kills
+#        Description: Kills without dying that put a price on a head. 0 - off.
+#    WorldAtWar.Bounty.SameVictimMin
+#        Description: The same victim counts again after this many minutes.
+#    WorldAtWar.Bounty.CopperPerLevel
+#        Description: The player who claims it gets this much copper x level x kills (50 at most).
+
+WorldAtWar.Bounty.Kills          = 5
+WorldAtWar.Bounty.SameVictimMin  = 10
+WorldAtWar.Bounty.CopperPerLevel = 100
+
+###################################################################################################
+# REPORTS
+#
+#    WorldAtWar.Reports.DiscordWebhook
+#        Description: The https address of a Discord webhook (channel settings, Integrations). Wars,
+#                     towers and bounties are posted there in English. Keep it secret. Empty - off.
+
+WorldAtWar.Reports.Chat           = 1
+WorldAtWar.Reports.DiscordWebhook = ""
+
+###################################################################################################
+# LOAD GUARD
+#
+# From 85% of a limit no new war starts, from 95% no new group forms and raids of 10 break up, from
+# 105% the war ends and free bots log out until it is better.
+#
+#    WorldAtWar.Guard.MaxMemoryMb
+#        Default:     -1 - (60% of the machine's memory), 0 - (No limit)
+#    WorldAtWar.Guard.MaxTickMs
+#        Description: The average world tick in milliseconds. 0 - no limit.
+
+WorldAtWar.Guard.MaxMemoryMb = -1
+WorldAtWar.Guard.MaxTickMs   = 150
+WorldAtWar.Guard.HoldSec     = 60

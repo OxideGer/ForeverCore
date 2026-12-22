@@ -2,6 +2,7 @@
 // whenever the bot is grouped. Today: keep within follow distance of the
 // leader when idle. Future: ready-checks, raid mark targeting, role hand-off.
 
+#include "Fleet/WarBoard.h"
 #include "StateBase.h"
 #include "MaintainHelpers.h"
 #include "Bot/BotAI.h"
@@ -223,7 +224,9 @@ void DispatchInGroup(BotAI& ai,
     // member list (stable enough; could be refined to prefer owner).
     // A self bot is that human: it keeps the lead (selfbot-loot af59c: it handed the group to the other player at once, then counted
     // as led by him and left every corpse of the party).
-    if (group.leader() == snapshot.raw().guid && !snapshot.raw().plays_as_human)
+    // Not in a war raid (Fleet/WarBoard.h): a player who joins it fights along, its bot keeps the lead.
+    if (group.leader() == snapshot.raw().guid && !snapshot.raw().plays_as_human &&
+        !::Playerbot::V2::War::Board::Get().Owns(uint64(snapshot.bot_id())))
     {
         BotRegistry& reg_promote = Services::Registry();
         ObjectGuid promote_target;
@@ -387,6 +390,9 @@ void DispatchInGroup(BotAI& ai,
     // group attacks and then sends it in by role. The follow / assist below would pull it to the bot leader or into the boss early.
     // Once the bot fights, the group's fight runs as usual.
     if (ai.world_boss_active() && !snapshot.in_combat())
+        return;
+    // The same for an order of the WorldAtWar module (Fleet/WarBoard.h, idle:war).
+    if (!snapshot.in_combat() && ::Playerbot::V2::War::Board::Get().Busy(uint64(snapshot.bot_id())))
         return;
 
     // Auto-skull: when this bot is the group leader (or assistant in raids),

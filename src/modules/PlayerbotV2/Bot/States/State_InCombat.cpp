@@ -37,6 +37,7 @@
 #include "Combat/Apl/ApClassicHeal.h"            // ClassicHeal::RankHeal - raid overheal cancel
 #include "Combat/Apl/AplPetThrottle.h"           // one pet_attack order per target per 3 s
 #include "Combat/Apl/ApTankThreat.h"             // TankThreat::TauntReach - [tank_loose] logs the reach the Taunt rule uses
+#include "GameTime.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "../Services.h"                          // Services::Dungeons().GetAdvice in combat path
@@ -2886,6 +2887,9 @@ void DispatchInCombat(BotAI& ai,
                       BotIntentEmitter& emit)
 {
     NoFightTick(ai, snapshot, emit);
+    // An order of the WorldAtWar module (Fleet/WarBoard.h): flee, or the next enemy of the war raid.
+    if (WarCombatTick(snapshot, ai, emit, GameTime::GetGameTimeMS()))
+        return;
     // The chase leash of a led melee bot, for every enemy out of its melee reach, before any rule picks a target (BotAI::chase_leashed).
     // The gap-close below dropped such a mob (combat:companion_leash), and the next tick a target pick took it straight back: a bear
     // tank in Ragefire Chasm switched between the Molten Elemental on it and an Earthborer on the mage five times a second and dropped

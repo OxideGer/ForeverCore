@@ -384,5 +384,8 @@ bool LegacyVendorDispatch(BotSnapshotView const& s, BotAI& ai,
 bool ChunkedWalkToward(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& emit,
                        float tx, float ty, float tz, char const* tag, uint32 now_ms);
 
+// Rules/WarRules.cpp: the in-combat half of a Fleet/WarBoard.h order. True = the tick is used up (the bot flees).
+bool WarCombatTick(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& emit, uint32 now_ms);
+
 } // namespace States
 } // namespace Playerbot

@@ -8,6 +8,7 @@ namespace Playerbot::V2::Fleet {
 struct WorldLoadFacts
 {
     uint32 awake = 0;      // ambient residents logged in
+    uint32 cap = 0;        // the most ambient residents at once
     uint32 sleeping = 0;   // roster bots offline at their saved position
     uint32 rss_mb = 0;     // process memory
     double cpu_pct = 0.0;  // process CPU over the last interval, percent of one core

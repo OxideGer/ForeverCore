@@ -244,6 +244,7 @@ void RegisterAllIdleRules(IdleRuleRegistry& r)
     RegisterLootDrainRules(r);
     RegisterAmbientRules(r);
     RegisterWorldBossRules(r);
+    RegisterWarRules(r);
     RegisterSurvivalRules(r);
     RegisterCoreFlowRules(r);
     RegisterOocConsumableRules(r);
