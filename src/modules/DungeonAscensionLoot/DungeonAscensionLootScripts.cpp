@@ -30,7 +30,6 @@
 #include "ChatCommand.h"
 #include "Config.h"
 #include "Creature.h"
-#include "DB2Stores.h"
 #include "Formulas.h"
 #include "ItemTemplate.h"
 #include "Log.h"
@@ -43,12 +42,9 @@
 #include "Random.h"
 #include "ScriptMgr.h"
 #include "StringFormat.h"
-#include "Timer.h"
 #include <atomic>
 #include <mutex>
-#include <set>
 #include <shared_mutex>
-#include <unordered_map>
 #include <vector>
 
 using namespace Ascension;
@@ -60,20 +56,11 @@ namespace
     // the last one's weapon, and a wing does not drop what belongs to a much harder wing on the same map.
     constexpr uint32 MaxItemLevelAbove = 2;
     constexpr uint32 MaxFailedRolls = 60;
-    constexpr uint32 TableSamples = 100;
-
-    struct TableInfo
-    {
-        bool Boss = false;          // the table gives equipment on at least half of all kills
-        uint32 MaxItemLevel = 0;    // of that equipment
-    };
 
     std::atomic<bool> s_enabled = false;
     std::atomic<bool> s_requireLevel = true;
     std::shared_mutex s_lock;
     LootBalance s_balance;                                          // behind s_lock
-    std::unordered_map<uint32, TableInfo> s_tables;                 // behind s_lock, by loot id
-    std::unordered_map<uint32, std::vector<uint32>> s_bossTables;   // behind s_lock, loot ids by map id
 
     ItemTemplate const* GetProto(LootItem const& item)
     {
@@ -83,13 +70,6 @@ namespace
     bool IsQuestItem(LootItem const& item, ItemTemplate const* proto)
     {
         return item.needs_quest || proto->GetClass() == ITEM_CLASS_QUEST || proto->GetBonding() == BIND_QUEST || proto->GetStartQuest();
-    }
-
-    bool IsEquipment(LootItem const& item)
-    {
-        ItemTemplate const* proto = GetProto(item);
-        return proto && (proto->IsWeapon() || proto->IsArmor()) && proto->GetQuality() >= ITEM_QUALITY_UNCOMMON
-            && proto->GetQuality() < ITEM_QUALITY_LEGENDARY && !IsQuestItem(item, proto);
     }
 
     uint32 CountEquipment(Loot const& loot)
@@ -111,92 +91,38 @@ namespace
         loot.items.back().LootListId = uint32(loot.items.size() - 1);
     }
 
-    // The database does not say who is a boss: hardly any dungeon boss has the boss classification. The loot does, because a boss
-    // always leaves equipment and an ordinary enemy rarely does. That also covers rare enemies and new dungeons.
-    TableInfo GetTableInfo(uint32 lootId)
-    {
-        {
-            std::shared_lock<std::shared_mutex> guard(s_lock);
-            if (auto const itr = s_tables.find(lootId); itr != s_tables.end())
-                return itr->second;
-        }
-
-        TableInfo info;
-        uint32 hits = 0;
-        Loot scratch(nullptr, ObjectGuid::Empty, LOOT_CORPSE, nullptr);
-        for (uint32 i = 0; i < TableSamples; ++i)
-        {
-            Roll(scratch, lootId, false, LOOT_MODE_DEFAULT);
-            bool hit = false;
-            for (LootItem const& item : scratch.items)
-                if (IsEquipment(item))
-                {
-                    hit = true;
-                    info.MaxItemLevel = std::max(info.MaxItemLevel, GetProto(item)->GetBaseItemLevel());
-                }
-            hits += hit;
-        }
-        info.Boss = hits * 2 >= TableSamples;
-
-        std::unique_lock<std::shared_mutex> guard(s_lock);
-        return s_tables.emplace(lootId, info).first->second;
-    }
-
-    // Which bosses live in which dungeon: from the spawns. Bosses that only a script summons are missing here, their own table is
-    // still used when they die.
-    void FindBosses()
-    {
-        uint32 const start = getMSTime();
-        std::unordered_map<uint32, std::set<uint32>> tables;
-        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
-        {
-            MapEntry const* map = sMapStore.LookupEntry(data.mapId);
-            if (!map || !map->IsNonRaidDungeon())
-                continue;
-            if (CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(data.id))
-                if (uint32 const lootId = creature->GetDifficulty(DIFFICULTY_NONE)->LootID)
-                    tables[data.mapId].insert(lootId);
-        }
-
-        std::unordered_map<uint32, std::vector<uint32>> bosses;
-        std::size_t count = 0;
-        for (auto const& [mapId, lootIds] : tables)
-            for (uint32 const lootId : lootIds)
-                if (GetTableInfo(lootId).Boss)
-                {
-                    bosses[mapId].push_back(lootId);
-                    ++count;
-                }
-
-        TC_LOG_INFO("scripts.dungeonascension", "Extra loot: {} bosses in {} dungeons found in {} ms", count, bosses.size(),
-            GetMSTimeDiffToNow(start));
-        std::unique_lock<std::shared_mutex> guard(s_lock);
-        s_bossTables = std::move(bosses);
-    }
-
     // Adds equipment to a boss's loot, from its own table and from the other bosses of the dungeon. Returns how many pieces.
-    uint32 AddBossLoot(Loot& loot, uint32 mapId, uint32 lootId, uint16 lootMode, Tier tier, uint32 members)
+    // `map` is the dungeon copy, or null for a preview without one.
+    uint32 AddBossLoot(Loot& loot, Map const* map, uint32 mapId, uint32 lootId, uint16 lootMode, Tier tier, uint32 members)
     {
         LootBalance balance;
         std::vector<uint32> others;
         {
             std::shared_lock<std::shared_mutex> guard(s_lock);
             balance = s_balance;
-            if (auto const itr = s_bossTables.find(mapId); itr != s_bossTables.end())
-                others = itr->second;
         }
+        if (auto const itr = GetBossTables().find(mapId); itr != GetBossTables().end())
+            others = itr->second;
 
         uint32 const missing = ExtraItems(balance.WantedItems(tier, members), CountEquipment(loot), uint32(loot.items.size()), MAX_NR_LOOT_ITEMS);
         if (!missing)
             return 0;
 
-        uint32 const maxItemLevel = GetTableInfo(lootId).MaxItemLevel + MaxItemLevelAbove;
+        uint32 const maxItemLevel = GetLootTableInfo(lootId).MaxItemLevel + MaxItemLevelAbove;
         Loot scratch(nullptr, ObjectGuid::Empty, LOOT_CORPSE, nullptr);
         scratch.SetItemContext(loot.GetItemContext());
 
         // one piece of equipment, half of the time from the boss's own table; empty when this roll had nothing
         auto const draw = [&]() -> Optional<LootItem>
         {
+            // another extension may give this dungeon other equipment
+            if (uint32 const special = map ? DrawEquipment(map) : 0)
+            {
+                scratch.items.clear();
+                scratch.AddItem(LootStoreItem(special, LootStoreItem::Type::Item, 100.0f, false, LOOT_MODE_DEFAULT, 0, 1, 1));
+                return scratch.items.empty() ? Optional<LootItem>() : scratch.items.front();
+            }
+
             bool const own = others.empty() || roll_chance(50.0f);
             Roll(scratch, own ? lootId : others[urand(0, uint32(others.size() - 1))], LootTemplates_Creature.IsRatesAllowed(),
                 own ? lootMode : uint16(LOOT_MODE_DEFAULT));
@@ -320,24 +246,15 @@ public:
     void OnConfigLoad(bool reload) override
     {
         LoadSettings();
-        if (reload && s_enabled && !_searched)
-            Search();
+        if (reload && s_enabled)
+            GetBossTables();
     }
 
     void OnStartup() override
     {
         if (s_enabled)
-            Search();
+            GetBossTables();
     }
-
-private:
-    void Search()
-    {
-        _searched = true;
-        FindBosses();
-    }
-
-    bool _searched = false;
 };
 
 class dungeon_ascension_loot_creature : public AllCreatureScript
@@ -355,14 +272,14 @@ public:
         if (s_requireLevel && !IsWorthy(creature))
             return;
 
-        if (!GetTableInfo(lootId).Boss)
+        if (!GetLootTableInfo(lootId).Boss)
         {
             AddTrashLoot(loot, lootId, lootMode, run->Difficulty);
             return;
         }
 
         uint32 const before = CountEquipment(loot);
-        uint32 const added = AddBossLoot(loot, creature->GetMapId(), lootId, lootMode, run->Difficulty, run->Members);
+        uint32 const added = AddBossLoot(loot, creature->GetMap(), creature->GetMapId(), lootId, lootMode, run->Difficulty, run->Members);
         TC_LOG_INFO("scripts.dungeonascension", "Extra loot: {} (entry {}, instance {}), tier {}, members {}: {} + {} pieces of equipment",
             creature->GetName(), creature->GetEntry(), creature->GetInstanceId(), uint32(run->Difficulty) + 1, run->Members, before, added);
     }
@@ -395,16 +312,13 @@ public:
         }
 
         uint32 mapId = 0;
-        {
-            std::shared_lock<std::shared_mutex> guard(s_lock);
-            for (auto const& [id, lootIds] : s_bossTables)
-                if (std::find(lootIds.begin(), lootIds.end(), lootId) != lootIds.end())
-                    mapId = id;
-        }
+        for (auto const& [id, lootIds] : GetBossTables())
+            if (std::find(lootIds.begin(), lootIds.end(), lootId) != lootIds.end())
+                mapId = id;
 
         constexpr uint32 Kills = 200;
         Tier const tier = Tier(tierNumber - 1);
-        bool const boss = GetTableInfo(lootId).Boss;
+        bool const boss = GetLootTableInfo(lootId).Boss;
         uint32 items = 0;
         uint32 equipment = 0;
         Loot loot(nullptr, ObjectGuid::Empty, LOOT_CORPSE, nullptr);
@@ -412,7 +326,7 @@ public:
         {
             Roll(loot, lootId, LootTemplates_Creature.IsRatesAllowed(), LOOT_MODE_DEFAULT);
             if (boss)
-                AddBossLoot(loot, mapId, lootId, LOOT_MODE_DEFAULT, tier, members);
+                AddBossLoot(loot, nullptr, mapId, lootId, LOOT_MODE_DEFAULT, tier, members);
             else
                 AddTrashLoot(loot, lootId, LOOT_MODE_DEFAULT, tier);
             items += uint32(loot.items.size());

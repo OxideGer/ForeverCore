@@ -31,7 +31,7 @@ No database changes.
 ## What is a boss
 
 Every creature whose loot table gives green or better equipment on at least half of all kills. The module tries each table 100 times
-at the start of the server. Nearly no dungeon boss has the boss classification, and new dungeons need no list this way.
+at the start of the server (`BossFinder.cpp` of the base module). Nearly no dungeon boss has the boss classification, and new dungeons need no list this way.
 
 ## Command
 

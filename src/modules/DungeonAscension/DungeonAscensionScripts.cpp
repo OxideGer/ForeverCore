@@ -95,6 +95,7 @@ namespace
     Balance s_balance;                          // behind s_lock
     std::unordered_set<uint32> s_finalBosses;   // behind s_lock
     std::unordered_map<uint32, RunData> s_runs; // behind s_lock, by instance id
+    std::vector<Extension*> s_extensions;       // filled while the scripts are loaded, then never changed
 
     uint64 NowMs()
     {
@@ -104,15 +105,6 @@ namespace
     bool IsManaged(Map const* map)
     {
         return s_enabled && map && map->IsNonRaidDungeon();
-    }
-
-    // Pets, guardians and summons of a player keep the server's rates.
-    bool BelongsToPlayer(Creature const* creature)
-    {
-        if (creature->IsPet() || creature->IsCharmedOwnedByPlayerOrPlayer())
-            return true;
-        TempSummon const* summon = creature->ToTempSummon();
-        return summon && summon->GetSummonerGUID().IsPlayer();
     }
 
     bool IsRealPlayer(Player const* player)
@@ -165,6 +157,12 @@ namespace
     {
         char const* name = map->GetEntry()->MapName[locale];
         return name && *name ? name : map->GetMapName();
+    }
+
+    void Describe(Player const* player, Map const* map, std::vector<std::string>& lines)
+    {
+        for (Extension const* extension : s_extensions)
+            extension->Describe(player, map, lines);
     }
 
     void Tell(Player* player, std::string const& message, bool onScreen)
@@ -298,7 +296,12 @@ namespace
         }
 
         for (Player* player : newcomers)
-            Tell(player, InfoFor(player, map, tier, members, factors), false);
+        {
+            std::vector<std::string> lines = { InfoFor(player, map, tier, members, factors) };
+            Describe(player, map, lines);
+            for (std::string const& line : lines)
+                Tell(player, line, false);
+        }
     }
 
     void LoadSettings()
@@ -355,6 +358,28 @@ Optional<RunInfo> Ascension::GetRunInfo(Map const* map)
         return RunInfo();
     Run const& run = itr->second.State;
     return RunInfo{ run.GetTier(), run.GetMembers(), run.IsActive() };
+}
+
+// Pets, guardians and summons of a player keep the server's rates.
+bool Ascension::BelongsToPlayer(Creature const* creature)
+{
+    if (creature->IsPet() || creature->IsCharmedOwnedByPlayerOrPlayer())
+        return true;
+    TempSummon const* summon = creature->ToTempSummon();
+    return summon && summon->GetSummonerGUID().IsPlayer();
+}
+
+void Ascension::RegisterExtension(Extension* extension)
+{
+    s_extensions.push_back(extension);
+}
+
+uint32 Ascension::DrawEquipment(Map const* map)
+{
+    for (Extension const* extension : s_extensions)
+        if (uint32 const item = extension->DrawEquipment(map))
+            return item;
+    return 0;
 }
 
 class dungeon_ascension_world : public WorldScript
@@ -426,12 +451,17 @@ public:
         if (!IsManaged(map) || BelongsToPlayer(creature))
             return false;
 
-        std::shared_lock<std::shared_mutex> guard(s_lock);
-        auto const itr = s_runs.find(map->GetInstanceId());
-        Factors const factors = itr != s_runs.end() ? itr->second.State.GetFactors(s_balance) : s_balance.For(Tier::Casual, 0);
+        Factors factors;
+        {
+            std::shared_lock<std::shared_mutex> guard(s_lock);
+            auto const itr = s_runs.find(map->GetInstanceId());
+            factors = itr != s_runs.end() ? itr->second.State.GetFactors(s_balance) : s_balance.For(Tier::Casual, 0);
+        }
         rates.Health = factors.Health;
         rates.MeleeDamage = factors.Damage;
         rates.SpellDamage = factors.Damage;
+        for (Extension const* extension : s_extensions)
+            extension->ModifyRates(creature, rates);
         return true;
     }
 
@@ -506,17 +536,24 @@ public:
                 members = run.GetMembers();
                 factors = run.GetFactors(s_balance);
             }
-            handler->SendSysMessage(InfoFor(player, map, tier, members, factors));
+            std::vector<std::string> lines = { InfoFor(player, map, tier, members, factors) };
+            Describe(player, map, lines);
+            for (std::string const& line : lines)
+                handler->SendSysMessage(line);
             handler->SendSysMessage(Format(texts, Text::Usage, TierList(texts)));
             return true;
         }
 
+        if (Group const* group = player->GetGroup(); group && !group->IsLeader(player->GetGUID()) && !player->IsGameMaster())
+            return Refuse(handler, Format(texts, Text::NotLeader));
+
+        for (Extension* extension : s_extensions)
+            if (Optional<bool> const result = extension->HandleOption(handler, player, map, args))
+                return *result;
+
         Optional<Tier> const tier = ParseTier(args, texts);
         if (!tier)
             return Refuse(handler, Format(texts, Text::Usage, TierList(texts)));
-
-        if (Group const* group = player->GetGroup(); group && !group->IsLeader(player->GetGUID()) && !player->IsGameMaster())
-            return Refuse(handler, Format(texts, Text::NotLeader));
 
         ChoiceResult result;
         uint32 members;

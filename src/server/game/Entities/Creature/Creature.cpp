@@ -1681,6 +1681,18 @@ void Creature::SelectLevel()
     ApplyLevelScaling();
     int32 levelWithDelta = m_unitData->ScalingLevelMax + m_unitData->ScalingLevelDelta;
     uint8 level = RoundToInterval<int32>(levelWithDelta, 1, STRONG_MAX_LEVEL);
+
+    m_levelBeforeOverride = 0;
+    if (uint8 newLevel = level; !IsPet() && sScriptMgr->OverrideCreatureLevel(this, newLevel) && newLevel != level)
+    {
+        m_levelBeforeOverride = level;
+        level = RoundToInterval<uint8>(newLevel, 1, STRONG_MAX_LEVEL);
+        // a fixed level for everybody, as a vanilla creature has it
+        SetUpdateFieldValue(m_values.ModifyValue(&Unit::m_unitData).ModifyValue(&UF::UnitData::ScalingLevelMin), level);
+        SetUpdateFieldValue(m_values.ModifyValue(&Unit::m_unitData).ModifyValue(&UF::UnitData::ScalingLevelMax), level);
+        SetUpdateFieldValue(m_values.ModifyValue(&Unit::m_unitData).ModifyValue(&UF::UnitData::ScalingLevelDelta), 0);
+        SetUpdateFieldValue(m_values.ModifyValue(&Unit::m_unitData).ModifyValue(&UF::UnitData::ContentTuningID), 0);
+    }
     SetLevel(level);
 
     UpdateLevelDependantStats();

@@ -611,6 +611,12 @@ class TC_GAME_API AllCreatureScript : public ScriptObject
         // (or while it is created, before it is in the world), and often: keep it cheap and read-only.
         virtual bool OverrideCreatureRates(Creature const* creature, CreatureRates& rates);
 
+        // Called when the level of a creature was chosen (spawn, respawn, new entry), before its stats are computed. Set `level` and return
+        // true for another level; the first script that returns true wins. The creature then gets the health, hits and flat spell
+        // values of the new level, and Creature::GetLevelBeforeOverride tells its own one. Not called for pets, nor for the later step
+        // in which a guardian or totem takes its summoner's level. Same rules as OverrideCreatureRates.
+        virtual bool OverrideCreatureLevel(Creature const* creature, uint8& level);
+
         // Called when the loot of a dead creature was rolled from its loot table (creature_loot_template `lootId`), before the core
         // decides who may take which item and before group rolls start. A script may add to loot.items (at most MAX_NR_LOOT_ITEMS,
         // LootListId = position in the list). Not called for a creature without a loot table, for skinning, pickpocketing and
@@ -1569,6 +1575,7 @@ class TC_GAME_API ScriptMgr
         void OnCreatureJustDied(Creature* creature, Unit* killer);
         void OnCreatureAppear(Creature* creature);
         bool OverrideCreatureRates(Creature const* creature, CreatureRates& rates);
+        bool OverrideCreatureLevel(Creature const* creature, uint8& level);
         void OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode);
 
     public: /* CreatureScript */

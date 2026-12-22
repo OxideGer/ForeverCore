@@ -1,0 +1,37 @@
+[dungeon_ascension_level60]
+
+###################################################################################################
+# DUNGEON ASCENSION: LEVEL 60
+#
+#    DungeonAscension.Level60.Enable
+#        Description: The group leader may switch a dungeon to level 60 with ".ascension 60" before the
+#                     first fight (".ascension 60 off" switches back). Enemies are then level 58-62 and
+#                     bosses drop pre-raid equipment. Needs DungeonAscension.Enable = 1.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+DungeonAscension.Level60.Enable = 0
+
+#    DungeonAscension.Level60.MinLevel
+#        Description: Every member, bots too, needs this level to switch it on and to enter.
+#        Default:     60
+
+DungeonAscension.Level60.MinLevel = 60
+
+#    DungeonAscension.Level60.Health
+#    DungeonAscension.Level60.Damage
+#        Description: Makes enemies whose level was raised stronger or weaker, on top of the tier and of
+#                     the built-in balance for low dungeons.
+#        Default:     1 (0.1 - 10)
+
+DungeonAscension.Level60.Health = 1
+DungeonAscension.Level60.Damage = 1
+
+#    DungeonAscension.Level60.MinItemLevel
+#    DungeonAscension.Level60.MaxItemLevel
+#        Description: Rare and epic equipment from dungeon bosses in these item levels counts as pre-raid.
+#                     Changes need a restart.
+#        Default:     57 and 66
+
+DungeonAscension.Level60.MinItemLevel = 57
+DungeonAscension.Level60.MaxItemLevel = 66

@@ -1840,6 +1840,17 @@ bool ScriptMgr::OverrideCreatureRates(Creature const* creature, CreatureRates& r
     return false;
 }
 
+bool ScriptMgr::OverrideCreatureLevel(Creature const* creature, uint8& level)
+{
+    ASSERT(creature);
+
+    FOR_SCRIPTS(AllCreatureScript, itr, end)
+        if (itr->second->OverrideCreatureLevel(creature, level))
+            return true;
+
+    return false;
+}
+
 void ScriptMgr::OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode)
 {
     ASSERT(creature);
@@ -3265,6 +3276,11 @@ void AllCreatureScript::OnCreatureAppear(Creature* /*creature*/)
 }
 
 bool AllCreatureScript::OverrideCreatureRates(Creature const* /*creature*/, CreatureRates& /*rates*/)
+{
+    return false;
+}
+
+bool AllCreatureScript::OverrideCreatureLevel(Creature const* /*creature*/, uint8& /*level*/)
 {
     return false;
 }
