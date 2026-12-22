@@ -2174,8 +2174,8 @@ static float SelfAoeRadiusOfEntry(Creature const* c)
 static bool RitualNeedsBot(Player const* p, GameObject const* go)
 {
     GameObjectTemplate const* info = go->GetGOInfo();
-    if (!info || !go->GetOwnerGUID().IsEmpty() || info->ritual.casters < 2)
-        return false;   // a warlock's summoning portal (owned) is the warlock's call; one-user rituals need nobody
+    if (!info || !go->GetOwnerGUID().IsEmpty() || go->GetSpellId() != 0 || info->ritual.casters < 2)
+        return false;   // a warlock's summoning portal is the warlock's call (a cancelled one has lost its owner, but not its spell); one-user rituals need nobody
     uint32 const used = go->GetUniqueUseCount();
     if (used == 0 || used >= info->ritual.casters || go->IsUniqueUser(p->GetGUID()) || p->IsInCombat() || !p->IsAlive())
         return false;
