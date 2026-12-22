@@ -30,7 +30,7 @@ Build with `-DBUILD_WORLD_AT_WAR=1` (off by default). Switch on with `WorldAtWar
 
 The module never raises the bot limit. The spawner does not count bots in ordinary groups and would refill their places. Bots the module owns are entered in `Fleet/WarBoard.h` and stay part of the population. Places of bots still logging in for a war are held the same way.
 
-The guard watches the memory of the process and the mean world tick. Yellow (85% of a limit): no new war. Orange (95%): no new group, raids of 10 break up. Red (105%): the war ends and free bots log out, two a second, never one a player can see and never a player's own bot. It rises at once and falls only after `Guard.HoldSec`.
+The guard watches the memory of the process and the mean world tick. Yellow (85% of a limit): no new war. Orange (95%): no new group, raids of 10 break up. Red (105%): the war ends and free bots log out, two a second, never one a player can see and never a player's own bot. Bots above the limit (it was lowered while they were online) log out the same way. The level rises at once and falls only after `Guard.HoldSec`.
 
 ## Files
 

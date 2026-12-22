@@ -146,6 +146,7 @@ namespace WorldAtWar
         u32 _windowMs = 0, _windowTicks = 0;
         double _ownAverage = 0, _ownMax = 0;    // what the director itself costs
         bool _full = false;                     // the bot limit is reached
+        u32 _over = 0;                          // bots above it
         LoadGuard _guard;
         GroupPlan _plan;
         double _memoryMb = 0;

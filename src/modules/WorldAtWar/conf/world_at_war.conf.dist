@@ -14,6 +14,13 @@ WorldAtWar.Enable = 0
 
 #    WorldAtWar.Profile
 #        Description: The biggest groups allowed. Small: 10, Medium: 25, Large and Custom: 40.
+#                     Measured on 2026-12-22 with a player in the Eastern Plaguelands (one CPU core does
+#                     the work, its speed decides). Bots online, memory, mean world tick:
+#                        231 bots  5.0 GB   4 ms     Small  - bot limit up to 200
+#                        381 bots  5.3 GB  18 ms     Medium - bot limit 300 to 450
+#                        531 bots  5.9 GB  40 ms     Large  - bot limit 600 and a fast CPU
+#                     The server alone takes 4 GB. Memory grows with the loaded maps far more than with
+#                     the bots.
 
 WorldAtWar.Profile = "Medium"
 

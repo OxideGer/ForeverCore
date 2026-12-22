@@ -511,14 +511,22 @@ void Director::Guard(u32 /*diff*/)
         TC_LOG_INFO("scripts.worldatwar", "Load guard: {} -> {} (memory {:.0f} of {:.0f} MB, world tick {:.0f} of {:.0f} ms).",
             LoadNames[std::size_t(before)], LoadNames[std::size_t(now)], _memoryMb, _cfg.MemoryLimitMb, _tickAverage, _cfg.TickLimitMs);
 
-    if (now >= Load::Orange)
+    // More bots than the limit allows: it was lowered while they were online. The spawner does not send them away, the guard does.
+    ::Playerbot::V2::Fleet::WorldLoadFacts const load = Services::Population().WorldLoad();
+    u32 const held = War::Board::Get().SlotHold();
+    u32 const awake = load.awake > held ? load.awake - held : 0;
+    _full = load.cap && load.awake + 5 >= load.cap;
+    _over = load.cap && awake > load.cap ? awake - load.cap : 0;
+
+    if (now >= Load::Orange || _over)
         for (auto const& squad : _squads)
-            if (squad->Size > 5 || now == Load::Red)
+            if (squad->Size > 5 || now == Load::Red || _over > 20)
                 squad->Until = _now;            // broken up by StepSquads once out of combat
-    if (now != Load::Red)
+    if (now != Load::Red && !_over)
         return;
 
-    // Red: two free bots a second go, the ones farthest from every player first. Never one a player can see.
+    // A few free bots a second go, the ones farthest from every player first. Never one a player can see.
+    std::size_t const leaving = std::max<std::size_t>(now == Load::Red ? 2 : 0, std::min(_over, 5u));
     std::vector<std::pair<float, u64>> far;
     for (Actor const& a : _actors)
     {
@@ -531,7 +539,7 @@ void Director::Guard(u32 /*diff*/)
         far.emplace_back(-nearest, a.Id);
     }
     std::ranges::sort(far);
-    for (std::size_t i = 0; i < far.size() && i < 2; ++i)
+    for (std::size_t i = 0; i < far.size() && i < leaving; ++i)
         Services::SessionMgr().LogoutBot(ObjectGuid::Create<HighGuid::Player>(far[i].second));
 }
 
@@ -588,12 +596,12 @@ void Director::HandleKills()
         BountyBoard::Result const bounty = _bounties.Killed(k.Killer, k.Victim, nowS, _cfg.BountyKills, _cfg.BountyRepeatS);
         if (bounty.Claimed && killer && victim)
         {
-            u32 const reward = std::min(bounty.Claimed, 50u) * victim->GetLevel() * _cfg.BountyCopper;
-            if (k.KillerReal && reward)
+            u32 const reward = k.KillerReal ? std::min(bounty.Claimed, 50u) * victim->GetLevel() * _cfg.BountyCopper : 0;
+            if (reward)
                 killer->ModifyMoney(int64(reward));
             std::string const money = Trinity::StringFormat("{}g {}s", reward / 10000, reward / 100 % 100);
-            Announce(Trinity::StringFormat("[Bounty] {} brought down {} ({} kills). Reward: {}.", killer->GetName(), victim->GetName(), bounty.Claimed, money),
-                Trinity::StringFormat("[Kopfgeld] {} hat {} zur Strecke gebracht ({} Siege). Belohnung: {}.", killer->GetName(), victim->GetName(), bounty.Claimed, money), true);
+            Announce(Trinity::StringFormat("[Bounty] {} brought down {} ({} kills).{}", killer->GetName(), victim->GetName(), bounty.Claimed, reward ? " Reward: " + money : ""),
+                Trinity::StringFormat("[Kopfgeld] {} hat {} zur Strecke gebracht ({} Siege).{}", killer->GetName(), victim->GetName(), bounty.Claimed, reward ? " Belohnung: " + money : ""), true);
         }
         if (bounty.Posted && killer)
             Announce(Trinity::StringFormat("[Bounty] {} of the {} has killed {} enemies. There is a price on that head!", killer->GetName(),
@@ -629,8 +637,6 @@ void Director::Dissolve(Squad& squad)
 
 void Director::StepSquads()
 {
-    ::Playerbot::V2::Fleet::WorldLoadFacts const load = Services::Population().WorldLoad();
-    _full = load.cap && load.awake + 5 >= load.cap;
     for (auto const& squad : _squads)
     {
         bool fighting = false, near = false;
@@ -681,7 +687,7 @@ void Director::FormSquad()
     _plan = PlanGroups(world, _cfg.Share, _cfg.Size, _cfg.MaxGroupSize);
     for (auto const& squad : _squads)
         ++(squad->Size > 5 ? tens : parties);
-    if (_guard.Level() >= Load::Orange || int32(_nextForm - _now) > 0 || free.empty())
+    if (_guard.Level() >= Load::Orange || _over || int32(_nextForm - _now) > 0 || free.empty())
         return;
     _nextForm = _now + 2000;
 
@@ -1161,11 +1167,15 @@ std::string Director::BeginWar(u32 index, float const* at)
         return "wars are off";
     if (_war)
         return "a war is running already";
-    if (_guard.Level() >= Load::Orange)
+    if (_guard.Level() >= Load::Orange || _over)
         return "the server is too busy";
-    u32 const size = WarSize(PlanGroups(Services::Population().WorldLoad().cap, _cfg.Share, _cfg.Size, _cfg.MaxGroupSize), _cfg.Size, _cfg.WarMaxPerSide);
+    u32 size = WarSize(PlanGroups(Services::Population().WorldLoad().cap, _cfg.Share, _cfg.Size, _cfg.MaxGroupSize), _cfg.Size, _cfg.WarMaxPerSide);
     if (size < _cfg.Times.MinPerSide)
         return "the bot limit is too low for a war";
+    if (size > 25)          // raids of 30 to 40 and of 20 to 25, no two wars alike
+        size = std::min(urand(30, 40), _cfg.WarMaxPerSide);
+    else if (size >= 20)
+        size = std::min(urand(20, 25), _cfg.WarMaxPerSide);
 
     Theatre const& t = Theatres[index];
     Map* map = sMapMgr->FindMap(t.Map, 0);
@@ -1425,8 +1435,10 @@ void Director::StepWar()
 {
     if (!_war)
     {
-        if (War::Board::Get().SlotHold())
-            War::Board::Get().SetSlotHold(0);
+        // In the red every free place is held, or the spawner would fill what the guard just emptied.
+        u32 const hold = _guard.Level() == Load::Red ? Services::Population().WorldLoad().cap : 0;
+        if (War::Board::Get().SlotHold() != hold)
+            War::Board::Get().SetSlotHold(hold);
         return;
     }
 
