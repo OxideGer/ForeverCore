@@ -4,8 +4,8 @@
 # DUNGEON ASCENSION: LEVEL 60
 #
 #    DungeonAscension.Level60.Enable
-#        Description: The group leader may switch a dungeon to level 60 with ".ascension 60" before the
-#                     first fight (".ascension 60 off" switches back). Enemies are then level 58-62 and
+#        Description: The group leader may switch a dungeon to level 60 with ".ascension 60" until the
+#                     first boss dies (".ascension 60 off" switches back). Enemies are then level 58-62 and
 #                     bosses drop pre-raid equipment. Needs DungeonAscension.Enable = 1.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)

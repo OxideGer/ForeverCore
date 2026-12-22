@@ -205,6 +205,15 @@ namespace
                 lines.push_back(TextFor(player, MountText::Chance, chance));
         }
 
+        void AppendHubState(Map const* map, std::string& state) const override
+        {
+            if (!s_enabled)
+                return;
+            Optional<RunInfo> const run = GetRunInfo(map);
+            std::shared_lock<std::shared_mutex> guard(s_lock);
+            state += Trinity::StringFormat(" mount={:.2f}", run ? s_chances.For(run->Difficulty) : 0.0f);
+        }
+
         void OnRunFinished(Creature* boss, RunInfo const& run) override
         {
             if (!s_enabled)

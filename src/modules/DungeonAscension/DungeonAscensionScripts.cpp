@@ -18,9 +18,10 @@
 // Dungeon Ascension: dungeons get harder with the size of the group.
 //
 // Threads: maps update in parallel, so everything the hooks share (the runs and the settings) is behind s_lock. The hooks only
-// read a run, start it or end it. Counting members, telling them and changing the creatures' stats happens on the world thread
+// read a run, start it, lock it or end it. Counting members, telling them and changing the creatures' stats happens on the world thread
 // before the maps update (OnBeforeMapsUpdate), and never with the lock held: a stat update asks OverrideCreatureRates again.
 
+#include "../ForeverCoreHub/HubProtocol.h"
 #include "AscensionRules.h"
 #include "AscensionTexts.h"
 #include "Chat.h"
@@ -90,6 +91,11 @@ namespace
         std::vector<Event> Events;              // from the map threads, told on the next world update
         std::unordered_set<ObjectGuid> Told;    // players who have seen the difficulty of this copy
     };
+
+    // Every player has it, and the bot commands use it too. A permission of its own would need a database change.
+    constexpr rbac::RBACPermissions PlayerPermission = rbac::RBAC_PERM_JOIN_NORMAL_BG;
+
+    constexpr std::string_view HubModule = "ascension";
 
     std::atomic<bool> s_enabled = false;
     std::shared_mutex s_lock;
@@ -210,6 +216,56 @@ namespace
         return complete;
     }
 
+    bool IsFighting(Map const* map)
+    {
+        for (MapReference const& ref : map->GetPlayers())
+            if (Player const* player = ref.GetSource(); player && !player->IsGameMaster() && player->IsInCombat())
+                return true;
+        return false;
+    }
+
+    bool MayChoose(Player const* player)
+    {
+        Group const* group = player->GetGroup();
+        return !group || group->IsLeader(player->GetGUID()) || player->IsGameMaster();
+    }
+
+    // What the tab in the add-on ForeverCore Hub shows. Outside of a dungeon: the tiers for the size of the player's group.
+    void SendHubState(Player* player, std::string_view id)
+    {
+        Map const* map = player->FindMap();
+        bool const inside = IsManaged(map);
+        Balance balance;
+        Run run;
+        {
+            std::shared_lock<std::shared_mutex> guard(s_lock);
+            balance = s_balance;
+            if (inside)
+                if (auto const itr = s_runs.find(map->GetInstanceId()); itr != s_runs.end())
+                    run = itr->second.State;
+        }
+
+        Group const* group = player->GetGroup();
+        uint32 const members = inside ? run.GetMembers() : group ? group->GetMembersCount() : 1;
+        std::string least, health, damage;
+        for (std::size_t i = 0; i < TierCount; ++i)
+        {
+            Factors const factors = balance.For(Tier(i), members);
+            char const* comma = i ? "," : "";
+            least += Trinity::StringFormat("{}{}", comma, balance.Tiers[i].MinMembers);
+            health += Trinity::StringFormat("{}{:.2f}", comma, factors.Health);
+            damage += Trinity::StringFormat("{}{:.2f}", comma, factors.Damage);
+        }
+        std::string state = Trinity::StringFormat("dungeon={} tier={} lowest={} members={} active={} locked={} fighting={} leader={} gm={}",
+            inside ? 1 : 0, uint32(run.GetTier()) + 1, uint32(balance.MinimumTier(members)) + 1, members, run.IsActive() ? 1 : 0,
+            run.IsLocked() ? 1 : 0, inside && IsFighting(map) ? 1 : 0, MayChoose(player) ? 1 : 0, player->IsGameMaster() ? 1 : 0);
+        for (Extension const* extension : s_extensions)
+            extension->AppendHubState(map, state);
+
+        player->WhisperAddon(Hub::Answer(HubModule, "tiers", id, "least=" + least + " health=" + health + " damage=" + damage), Hub::Prefix, false, player);
+        player->WhisperAddon(Hub::Answer(HubModule, "state", id, state), Hub::Prefix, false, player);
+    }
+
     void UpdateInstance(InstanceMap* map)
     {
         uint32 inside = 0;
@@ -235,11 +291,12 @@ namespace
         uint32 members;
         Factors factors;
         bool rescale;
+        bool changed = false;
         {
             std::unique_lock<std::shared_mutex> guard(s_lock);
             RunData& run = s_runs[map->GetInstanceId()];
             events.swap(run.Events);
-            if (Event const event = run.State.Update(s_balance, inside, alive, NowMs()); event != Event::None)
+            if (Event const event = run.State.Update(s_balance, inside, alive); event != Event::None)
                 events.push_back(event);
 
             tier = run.State.GetTier();
@@ -249,6 +306,7 @@ namespace
             {
                 run.Applied = factors;
                 run.Rescale = true;
+                changed = true;
             }
             rescale = run.Rescale;
             run.Rescale = false;
@@ -281,11 +339,8 @@ namespace
                     case Event::TierRaised:
                         Tell(player, Format(texts, Text::TierRaised, DungeonName(map, locale), members, tierName), true);
                         break;
-                    case Event::Started:
-                        Tell(player, Format(texts, Text::Started, tierName), false);
-                        break;
-                    case Event::Wiped:
-                        Tell(player, Format(texts, Text::Wiped, tierName), false);
+                    case Event::Locked:
+                        Tell(player, Format(texts, Text::Locked, tierName), false);
                         break;
                     case Event::Finished:
                         Tell(player, Format(texts, Text::Finished, DungeonName(map, locale), tierName), true);
@@ -303,6 +358,9 @@ namespace
             for (std::string const& line : lines)
                 Tell(player, line, false);
         }
+
+        for (Player* player : changed || !events.empty() ? listeners : newcomers)
+            SendHubState(player, "0");
     }
 
     void LoadSettings()
@@ -358,7 +416,7 @@ Optional<RunInfo> Ascension::GetRunInfo(Map const* map)
     if (itr == s_runs.end())
         return RunInfo();
     Run const& run = itr->second.State;
-    return RunInfo{ run.GetTier(), run.GetMembers(), run.IsActive() };
+    return RunInfo{ run.GetTier(), run.GetMembers(), run.IsActive(), run.IsLocked() };
 }
 
 // Pets, guardians and summons of a player keep the server's rates.
@@ -491,24 +549,30 @@ public:
             return;
 
         std::unique_lock<std::shared_mutex> guard(s_lock);
-        RunData& run = s_runs[map->GetInstanceId()];
-        if (Event const event = run.State.Engage(NowMs()); event != Event::None)
-            run.Events.push_back(event);
+        s_runs[map->GetInstanceId()].State.Engage(NowMs());
     }
 
     void OnCreatureJustDied(Creature* creature, Unit* /*killer*/) override
     {
         Map const* map = creature->FindMap();
-        if (!IsManaged(map))
+        if (!IsManaged(map) || BelongsToPlayer(creature))
             return;
+
+        // whatever leaves the loot of a boss counts as one: that is what the difficulty may not be changed for afterwards
+        bool const boss = creature->IsDungeonBoss() || GetLootTableInfo(creature->GetCreatureDifficulty()->LootID).Boss;
 
         RunInfo finished;
         {
             std::unique_lock<std::shared_mutex> guard(s_lock);
-            if (!s_finalBosses.contains(creature->GetEntry()))
-                return;
             RunData& run = s_runs[map->GetInstanceId()];
-            finished = { run.State.GetTier(), run.State.GetMembers(), true };
+            if (!s_finalBosses.contains(creature->GetEntry()))
+            {
+                if (boss)
+                    if (Event const event = run.State.BossKilled(); event != Event::None)
+                        run.Events.push_back(event);
+                return;
+            }
+            finished = { run.State.GetTier(), run.State.GetMembers(), true, true };
             Event const event = run.State.Finish(s_balance);
             if (event == Event::None)
                 return;
@@ -526,17 +590,20 @@ public:
 
     std::span<ChatCommandBuilder const> GetCommands() const override
     {
-        // the permission of .server info, which every player has: a permission of its own would need a database change
         static ChatCommandTable commandTable =
         {
-            { "ascension", HandleAscension, rbac::RBAC_PERM_COMMAND_SERVER_INFO, Console::No },
+            { "ascension", HandleAscension, PlayerPermission, Console::No },
         };
         return commandTable;
     }
 
     static bool HandleAscension(ChatHandler* handler, Tail args)
     {
-        Player* player = handler->GetSession()->GetPlayer();
+        return Run(handler, handler->GetSession()->GetPlayer(), args);
+    }
+
+    static bool Run(ChatHandler* handler, Player* player, std::string_view args)
+    {
         LocaleTexts const& texts = TextsFor(handler->GetSession()->GetSessionDbcLocale());
         Map* map = player->FindMap();
         if (!IsManaged(map))
@@ -549,7 +616,7 @@ public:
             Factors factors;
             {
                 std::unique_lock<std::shared_mutex> guard(s_lock);
-                Run const& run = s_runs[map->GetInstanceId()].State;
+                Ascension::Run const& run = s_runs[map->GetInstanceId()].State;
                 tier = run.GetTier();
                 members = run.GetMembers();
                 factors = run.GetFactors(s_balance);
@@ -562,8 +629,23 @@ public:
             return true;
         }
 
-        if (Group const* group = player->GetGroup(); group && !group->IsLeader(player->GetGUID()) && !player->IsGameMaster())
+        if (!MayChoose(player))
             return Refuse(handler, Format(texts, Text::NotLeader));
+
+        bool const fighting = IsFighting(map);
+        bool const gameMaster = player->IsGameMaster();
+        ChoiceResult result;
+        Tier current;
+        {
+            std::unique_lock<std::shared_mutex> guard(s_lock);
+            Ascension::Run const& run = s_runs[map->GetInstanceId()].State;
+            result = run.CanChange(fighting, gameMaster);
+            current = run.GetTier();
+        }
+        if (result == ChoiceResult::Locked)
+            return Refuse(handler, Format(texts, Text::StillLocked, texts.Tiers[std::size_t(current)]));
+        if (result == ChoiceResult::Fighting)
+            return Refuse(handler, Format(texts, Text::Fighting));
 
         for (Extension* extension : s_extensions)
             if (Optional<bool> const result = extension->HandleOption(handler, player, map, args))
@@ -573,14 +655,12 @@ public:
         if (!tier)
             return Refuse(handler, Format(texts, Text::Usage, TierList(texts)));
 
-        ChoiceResult result;
         uint32 members;
-        Tier current;
         Tier minimum;
         {
             std::unique_lock<std::shared_mutex> guard(s_lock);
-            Run& run = s_runs[map->GetInstanceId()].State;
-            result = run.Choose(s_balance, *tier);
+            Ascension::Run& run = s_runs[map->GetInstanceId()].State;
+            result = run.Choose(s_balance, *tier, fighting, gameMaster);
             members = run.GetMembers();
             current = run.GetTier();
             minimum = s_balance.MinimumTier(members);
@@ -588,8 +668,8 @@ public:
 
         switch (result)
         {
-            case ChoiceResult::RunActive:
-                return Refuse(handler, Format(texts, Text::RunActive, texts.Tiers[std::size_t(current)]));
+            case ChoiceResult::Locked:      // a boss died in this very moment
+                return Refuse(handler, Format(texts, Text::StillLocked, texts.Tiers[std::size_t(current)]));
             case ChoiceResult::BelowMinimum:
                 return Refuse(handler, Format(texts, Text::BelowMinimum, members, texts.Tiers[std::size_t(minimum)]));
             default:
@@ -614,9 +694,56 @@ private:
     }
 };
 
+// The tab in the add-on ForeverCore Hub: "hello", "state" and "run <what follows .ascension>"
+class dungeon_ascension_hub : public PlayerScript
+{
+public:
+    dungeon_ascension_hub() : PlayerScript("dungeon_ascension_hub") { }
+
+    void OnAddonMessageSent(Player* player, uint32 /*type*/, std::string const& prefix, std::string const& text, Player* receiver) override
+    {
+        Hub::Request request;
+        if (!s_enabled || receiver != player || prefix != Hub::Prefix || !Hub::ParseRequest(text, HubModule, request)
+            || !player->GetSession()->HasPermission(PlayerPermission))
+            return;
+
+        if (request.Words == "hello")
+        {
+            player->WhisperAddon(Hub::Answer(HubModule, "hello", request.Id, "1"), Hub::Prefix, false, player);
+            return;
+        }
+
+        constexpr std::string_view RunWord = "run ";
+        if (request.Words.starts_with(RunWord))
+        {
+            // the same way as the typed command, but a refusal is shown in the window
+            Collector collector(player->GetSession());
+            if (!dungeon_ascension_command::Run(&collector, player, std::string_view(request.Words).substr(RunWord.size())))
+                player->WhisperAddon(Hub::Answer(HubModule, "refused", request.Id, collector.Text), Hub::Prefix, false, player);
+        }
+        SendHubState(player, request.Id);
+    }
+
+private:
+    class Collector : public ChatHandler
+    {
+    public:
+        explicit Collector(WorldSession* session) : ChatHandler(session) { }
+        using ChatHandler::SendSysMessage;
+        void SendSysMessage(std::string_view line, bool /*escapeCharacters*/) override
+        {
+            if (!Text.empty())
+                Text += ' ';
+            Text += line;
+        }
+        std::string Text;
+    };
+};
+
 void AddSC_dungeon_ascension()
 {
     new dungeon_ascension_world();
     new dungeon_ascension_creature();
     new dungeon_ascension_command();
+    new dungeon_ascension_hub();
 }

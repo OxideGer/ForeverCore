@@ -227,6 +227,16 @@ namespace
     }
 }
 
+class LootExtension : public Extension
+{
+public:
+    void AppendHubState(Map const* /*map*/, std::string& state) const override
+    {
+        if (s_enabled)
+            state += " loot=1";
+    }
+};
+
 class dungeon_ascension_loot_world : public WorldScript
 {
 public:
@@ -334,6 +344,8 @@ public:
 
 void AddSC_dungeon_ascension_loot()
 {
+    static LootExtension extension;
+    RegisterExtension(&extension);
     new dungeon_ascension_loot_world();
     new dungeon_ascension_loot_creature();
     new dungeon_ascension_loot_command();

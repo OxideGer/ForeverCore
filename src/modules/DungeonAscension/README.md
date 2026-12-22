@@ -13,10 +13,11 @@ No database changes.
 
 ## A run
 
-- It starts with the first fight. The tier is then locked.
-- It ends when the last boss dies or nobody inside is alive. The tier falls back to the lowest one for the group.
-- For 60 seconds after the start anyone may still arrive, and the tier rises with them. Afterwards only as many as the tier allows can
-  enter, and nobody new during a boss fight. The enemies grow with every late member and never shrink when somebody leaves.
+- Until the first boss dies the leader may change the tier between the fights, and the tier rises with everyone who arrives.
+- The first dead boss locks it: whatever leaves the loot of a boss counts. The lock also holds after a wipe. Only a game master can
+  change it then. The last boss frees it, and the tier falls back to the lowest one for the group.
+- Nobody new can enter during a boss fight, except in the first 60 seconds after the first fight. Once locked, only as many as the tier
+  allows can enter. The enemies grow with every late member and never shrink when somebody leaves.
 - Creatures in a fight keep their stats until the fight is over.
 
 ## Commands
@@ -24,7 +25,9 @@ No database changes.
 | Command | Who | Effect |
 |---|---|---|
 | `.ascension` | everyone in a dungeon | shows tier, members and factors |
-| `.ascension <tier>` | group leader, solo player, GM | raises the tier (name in English or the client's language, or 1-6) |
+| `.ascension <tier>` | group leader, solo player, GM | sets the tier (name in English or the client's language, or 1-6) |
+
+The add-on [`ForeverCoreHub`](../ForeverCoreHub/README.md) shows the state and does the same with a click.
 
 ## Server rates
 
@@ -53,6 +56,7 @@ Each has its own folder, build switch and configuration, and talks to this modul
 - Not tested in the game yet.
 - Spells with "ignore caster modifiers" keep their damage, as with the server's spell rate.
 - A maximum health that a script sets by hand is replaced when the tier changes.
-- Dungeons whose last boss is not in the list (new Forever dungeons) end a run only by a wipe or when everyone leaves. Add the
+- Dungeons whose last boss is not in the list (new Forever dungeons) stay locked until the server unloads
+  the dungeon copy. Add the
   creature entry to `DungeonAscension.ExtraFinalBosses`.
-- When the server unloads the instance or restarts, the tier is forgotten.
+- When the server unloads the instance or restarts, the tier and its lock are forgotten.

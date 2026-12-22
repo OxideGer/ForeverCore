@@ -31,7 +31,6 @@ namespace Ascension
         Offer,          // how to switch it on
         Off,
         NeedLevel,      // level, members below it
-        RunActive,
         EntryRefused,   // level
         Max
     };
@@ -50,77 +49,66 @@ namespace Ascension
             "The group leader can switch on level 60 mode with .ascension 60.",
             "Level 60 mode is off. The enemies have their normal level again.",
             "Level 60 mode needs level {0} for every member. Members below it: {1}.",
-            "Level 60 mode cannot be changed during a run.",
             "This dungeon is in level 60 mode. You need level {0} to enter." } },
         { LOCALE_deDE, {
             "Der Stufe-60-Modus ist aktiv: Alle Gegner sind etwa Stufe 60 und Bosse hinterlassen Pre-Raid-Ausrüstung.",
             "Der Gruppenanführer kann den Stufe-60-Modus mit .ascension 60 einschalten.",
             "Der Stufe-60-Modus ist aus. Die Gegner haben wieder ihre normale Stufe.",
             "Für den Stufe-60-Modus muss jedes Mitglied Stufe {0} sein. Mitglieder darunter: {1}.",
-            "Der Stufe-60-Modus kann während eines Durchlaufs nicht geändert werden.",
             "Dieser Dungeon ist im Stufe-60-Modus. Ihr benötigt Stufe {0}, um ihn zu betreten." } },
         { LOCALE_frFR, {
             "Le mode niveau 60 est activé : tous les ennemis sont proches du niveau 60 et les boss laissent de l'équipement pré-raid.",
             "Le chef de groupe peut activer le mode niveau 60 avec .ascension 60.",
             "Le mode niveau 60 est désactivé. Les ennemis ont retrouvé leur niveau normal.",
             "Le mode niveau 60 exige que chaque membre soit de niveau {0}. Membres en dessous : {1}.",
-            "Le mode niveau 60 ne peut pas être modifié pendant une expédition.",
             "Ce donjon est en mode niveau 60. Vous devez être de niveau {0} pour y entrer." } },
         { LOCALE_esES, {
             "El modo de nivel 60 está activado: todos los enemigos rondan el nivel 60 y los jefes dejan equipo previo a las bandas.",
             "El líder del grupo puede activar el modo de nivel 60 con .ascension 60.",
             "El modo de nivel 60 está desactivado. Los enemigos vuelven a tener su nivel normal.",
             "El modo de nivel 60 requiere que todos los miembros sean de nivel {0}. Miembros por debajo: {1}.",
-            "El modo de nivel 60 no se puede cambiar durante una partida.",
             "Esta mazmorra está en modo de nivel 60. Necesitas ser de nivel {0} para entrar." } },
         { LOCALE_esMX, {
             "El modo de nivel 60 está activado: todos los enemigos rondan el nivel 60 y los jefes dejan equipo previo a las bandas.",
             "El líder del grupo puede activar el modo de nivel 60 con .ascension 60.",
             "El modo de nivel 60 está desactivado. Los enemigos vuelven a tener su nivel normal.",
             "El modo de nivel 60 requiere que todos los miembros sean de nivel {0}. Miembros por debajo: {1}.",
-            "El modo de nivel 60 no se puede cambiar durante una partida.",
             "Este calabozo está en modo de nivel 60. Necesitas ser de nivel {0} para entrar." } },
         { LOCALE_itIT, {
             "La modalità livello 60 è attiva: tutti i nemici sono intorno al livello 60 e i boss lasciano equipaggiamento pre-incursione.",
             "Il capogruppo può attivare la modalità livello 60 con .ascension 60.",
             "La modalità livello 60 è disattivata. I nemici sono tornati al loro livello normale.",
             "La modalità livello 60 richiede che ogni membro sia di livello {0}. Membri al di sotto: {1}.",
-            "La modalità livello 60 non può essere cambiata durante una spedizione.",
             "Questa spedizione è in modalità livello 60. Devi essere di livello {0} per entrare." } },
         { LOCALE_ptBR, {
             "O modo de nível 60 está ativado: todos os inimigos têm cerca de nível 60 e os chefes deixam equipamento pré-raide.",
             "O líder do grupo pode ativar o modo de nível 60 com .ascension 60.",
             "O modo de nível 60 está desativado. Os inimigos voltaram ao nível normal.",
             "O modo de nível 60 exige que todos os membros sejam de nível {0}. Membros abaixo disso: {1}.",
-            "O modo de nível 60 não pode ser alterado durante uma incursão à masmorra.",
             "Esta masmorra está no modo de nível 60. Você precisa ser de nível {0} para entrar." } },
         { LOCALE_ruRU, {
             "Режим 60-го уровня включен: все противники примерно 60-го уровня, а с боссов падает предрейдовая экипировка.",
             "Лидер группы может включить режим 60-го уровня командой .ascension 60.",
             "Режим 60-го уровня выключен. Противники снова обычного уровня.",
             "Для режима 60-го уровня каждый участник должен достичь {0}-го уровня. Участников ниже этого уровня: {1}.",
-            "Режим 60-го уровня нельзя изменить во время прохождения.",
             "В этом подземелье включен режим 60-го уровня. Для входа нужен {0}-й уровень." } },
         { LOCALE_koKR, {
             "60레벨 모드가 켜져 있습니다. 모든 적이 60레벨 안팎이며 우두머리가 공격대 준비용 장비를 떨어뜨립니다.",
             "파티장은 .ascension 60 명령어로 60레벨 모드를 켤 수 있습니다.",
             "60레벨 모드가 꺼졌습니다. 적의 레벨이 원래대로 돌아갑니다.",
             "60레벨 모드를 켜려면 모든 구성원이 {0}레벨이어야 합니다. 레벨이 부족한 구성원: {1}명.",
-            "도전이 진행되는 동안에는 60레벨 모드를 변경할 수 없습니다.",
             "이 던전은 60레벨 모드입니다. 입장하려면 {0}레벨이어야 합니다." } },
         { LOCALE_zhCN, {
             "60级模式已开启：所有敌人约为60级，首领会掉落团队副本前的装备。",
             "队长可以使用 .ascension 60 开启60级模式。",
             "60级模式已关闭。敌人恢复为原来的等级。",
             "60级模式要求所有成员达到{0}级。未达到的成员：{1}名。",
-            "挑战进行中无法更改60级模式。",
             "该地下城处于60级模式。你需要达到{0}级才能进入。" } },
         { LOCALE_zhTW, {
             "60級模式已開啟：所有敵人約為60級，首領會掉落團隊副本前的裝備。",
             "隊長可以使用 .ascension 60 開啟60級模式。",
             "60級模式已關閉。敵人恢復為原本的等級。",
             "60級模式要求所有成員達到{0}級。未達到的成員：{1}名。",
-            "挑戰進行中無法變更60級模式。",
             "此地城處於60級模式。你需要達到{0}級才能進入。" } }
     }};
 

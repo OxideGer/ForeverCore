@@ -294,6 +294,12 @@ namespace
                 lines.push_back(TextFor(player, Level60Text::Offer));
         }
 
+        void AppendHubState(Map const* map, std::string& state) const override
+        {
+            if (s_enabled)
+                state += Trinity::StringFormat(" level60={} level60min={}", IsActive(map) ? 1 : 0, s_minLevel.load());
+        }
+
         Optional<bool> HandleOption(ChatHandler* handler, Player* player, Map* map, std::string_view args) override
         {
             bool const on = args == "60";
@@ -306,10 +312,6 @@ namespace
                 handler->SetSentErrorMessage(true);
                 return false;
             };
-
-            Optional<RunInfo> const run = GetRunInfo(map);
-            if (!run || run->Active)
-                return refuse(TextFor(player, Level60Text::RunActive));
 
             if (on)
             {

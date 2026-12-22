@@ -92,77 +92,132 @@ TEST_CASE("DungeonAscension: a broken configuration is noticed", "[dungeonascens
 TEST_CASE("DungeonAscension: the tier can be raised but not lowered below the minimum", "[dungeonascension]")
 {
     Run run;
-    CHECK(run.Update(B, 5, 5, 0) == Event::None);
+    CHECK(run.Update(B, 5, 5) == Event::None);
     CHECK(run.GetTier() == Tier::Casual);
-    CHECK(run.Update(B, 6, 6, 0) == Event::TierRaised);
+    CHECK(run.Update(B, 6, 6) == Event::TierRaised);
     CHECK(run.GetTier() == Tier::Challenging);
-    CHECK(run.Choose(B, Tier::Casual) == ChoiceResult::BelowMinimum);
-    CHECK(run.Choose(B, Tier::Mythic) == ChoiceResult::Ok);
-    CHECK(run.Choose(B, Tier::Hard) == ChoiceResult::Ok);
-    CHECK(run.Update(B, 6, 6, 0) == Event::None);
+    CHECK(run.Choose(B, Tier::Casual, false, false) == ChoiceResult::BelowMinimum);
+    CHECK(run.Choose(B, Tier::Casual, false, true) == ChoiceResult::BelowMinimum);
+    CHECK(run.Choose(B, Tier::Mythic, false, false) == ChoiceResult::Ok);
+    CHECK(run.Choose(B, Tier::Hard, false, false) == ChoiceResult::Ok);
+    CHECK(run.Update(B, 6, 6) == Event::None);
     CHECK(run.GetTier() == Tier::Hard);
-    CHECK(run.Update(B, 5, 5, 0) == Event::None);   // one leaves: the choice stays
+    CHECK(run.Update(B, 5, 5) == Event::None);   // one leaves: the choice stays
     CHECK(run.GetTier() == Tier::Hard);
 }
 
-TEST_CASE("DungeonAscension: a run locks the tier and a wipe or the last boss frees it", "[dungeonascension]")
+TEST_CASE("DungeonAscension: the first boss locks the tier, not the first fight", "[dungeonascension]")
 {
     Run run;
-    run.Update(B, 6, 6, 0);
-    run.Choose(B, Tier::Heroic);
-    CHECK(run.Engage(1000) == Event::Started);
-    CHECK(run.Engage(1500) == Event::None);
-    CHECK(run.Choose(B, Tier::Mythic) == ChoiceResult::RunActive);
-    CHECK(run.Update(B, 6, 1, Late) == Event::None);    // one survivor is not a wipe
+    run.Update(B, 6, 6);
+    run.Engage(1000);
     CHECK(run.IsActive());
-    CHECK(run.Update(B, 6, 0, Late) == Event::Wiped);
+    CHECK_FALSE(run.IsLocked());
+    CHECK(run.Choose(B, Tier::Heroic, true, false) == ChoiceResult::Fighting);
+    CHECK(run.Choose(B, Tier::Heroic, false, false) == ChoiceResult::Ok);
+    CHECK(run.Update(B, 21, 21) == Event::TierRaised);      // the group size still raises it, long after the first fight
+    CHECK(run.GetTier() == Tier::VeryHard);
+    CHECK(run.Update(B, 6, 6) == Event::None);              // and it does not sink in the middle of a run
+    CHECK(run.GetTier() == Tier::VeryHard);
+
+    CHECK(run.BossKilled() == Event::Locked);
+    CHECK(run.BossKilled() == Event::None);
+    CHECK(run.IsLocked());
+    CHECK(run.Choose(B, Tier::Mythic, false, false) == ChoiceResult::Locked);
+    CHECK(run.Update(B, 40, 40) == Event::None);
+    CHECK(run.GetTier() == Tier::VeryHard);
+}
+
+TEST_CASE("DungeonAscension: a game master changes a locked tier", "[dungeonascension]")
+{
+    Run run;
+    run.Update(B, 5, 5);
+    run.Engage(1000);
+    run.BossKilled();
+    CHECK(run.Choose(B, Tier::Hard, false, false) == ChoiceResult::Locked);
+    CHECK(run.Choose(B, Tier::Hard, true, true) == ChoiceResult::Ok);
+    CHECK(run.GetTier() == Tier::Hard);
+    CHECK(run.IsLocked());
+    CHECK(run.Update(B, 5, 5) == Event::None);
+    CHECK(run.GetTier() == Tier::Hard);
+}
+
+TEST_CASE("DungeonAscension: a wipe keeps choice and lock, the last boss frees both", "[dungeonascension]")
+{
+    Run run;
+    run.Update(B, 6, 6);
+    run.Choose(B, Tier::Heroic, false, false);
+    run.Engage(1000);
+    CHECK(run.Update(B, 6, 1) == Event::None);  // one survivor is not a wipe
+    CHECK(run.IsActive());
+    CHECK(run.Update(B, 6, 0) == Event::None);
     CHECK_FALSE(run.IsActive());
-    CHECK(run.GetTier() == Tier::Challenging);
-    CHECK(run.Choose(B, Tier::VeryHard) == ChoiceResult::Ok);
-    run.Engage(Late);
+    CHECK(run.GetTier() == Tier::Heroic);
+    run.Update(B, 0, 0);                        // all release their spirits and are outside for a moment
+    run.Update(B, 6, 6);
+    CHECK(run.GetTier() == Tier::Heroic);
+    CHECK(run.Choose(B, Tier::Hard, false, false) == ChoiceResult::Ok);
+
+    run.Engage(2000);
+    run.BossKilled();
+    run.Update(B, 6, 0);
+    run.Update(B, 0, 0);
+    CHECK(run.IsLocked());
+    CHECK(run.GetTier() == Tier::Hard);
+    CHECK(run.Choose(B, Tier::Mythic, false, false) == ChoiceResult::Locked);
+
+    run.Update(B, 6, 6);
+    CHECK(run.Finish(B) == Event::None);        // nobody has fought since the wipe
+    run.Engage(3000);
     CHECK(run.Finish(B) == Event::Finished);
     CHECK(run.Finish(B) == Event::None);
+    CHECK_FALSE(run.IsLocked());
     CHECK(run.GetTier() == Tier::Challenging);
-
-    // everyone left: the next group starts fresh, without a wipe message
-    run.Choose(B, Tier::Mythic);
-    run.Engage(Late);
-    CHECK(run.Update(B, 0, 0, Late) == Event::None);
-    CHECK_FALSE(run.IsActive());
-    CHECK(run.GetTier() == Tier::Casual);
 }
 
-TEST_CASE("DungeonAscension: late members never get a fight made for fewer", "[dungeonascension]")
+TEST_CASE("DungeonAscension: nobody joins a boss fight or a locked tier made for fewer", "[dungeonascension]")
 {
     Run run;
-    run.Update(B, 5, 5, 0);
+    run.Update(B, 5, 5);
+    CHECK(run.CanEnter(B, 5, false, 0));
     run.Engage(1000);
 
-    // the grace time: companions still loading in are let in and raise the tier
+    // the grace time: companions still loading in are let in
     CHECK(run.CanEnter(B, 5, true, 2000));
-    CHECK(run.Update(B, 7, 7, 2000) == Event::TierRaised);
-    CHECK(run.GetTier() == Tier::Challenging);
+    CHECK(run.Update(B, 7, 7) == Event::TierRaised);
 
-    // afterwards: up to the size of the tier, not during a boss fight, and the enemies follow
+    // afterwards not during a boss fight; between the fights the tier rises with everyone who comes
     Factors const before = run.GetFactors(B);
     CHECK_FALSE(run.CanEnter(B, 7, true, Late));
     CHECK(run.CanEnter(B, 7, false, Late));
-    CHECK_FALSE(run.CanEnter(B, 10, false, Late));
-    CHECK(run.Update(B, 10, 10, Late) == Event::None);
+    CHECK(run.CanEnter(B, 10, false, Late));
+    run.Update(B, 9, 9);
     CHECK(run.GetFactors(B).Health > before.Health);
 
     // who died or lost the connection comes back, also during a boss fight; the enemies do not get weaker meanwhile
     Factors const full = run.GetFactors(B);
-    run.Update(B, 4, 4, Late);
+    run.Update(B, 4, 4);
     CHECK(run.GetFactors(B) == full);
-    CHECK(run.CanEnter(B, 9, true, Late));
+    CHECK(run.CanEnter(B, 8, true, Late));
 
-    // five on Mythic may call more, but the enemies grow with them
+    // locked: only as many as the tier allows, also right after a wipe
+    run.BossKilled();
+    CHECK(run.CanEnter(B, 9, false, Late));
+    run.Update(B, 10, 10);
+    CHECK_FALSE(run.CanEnter(B, 10, false, Late));
+    run.Update(B, 10, 0);
+    CHECK_FALSE(run.CanEnter(B, 10, false, Late));
+    run.Update(B, 0, 0);
+    CHECK(run.CanEnter(B, 9, false, Late));
+    CHECK_FALSE(run.CanEnter(B, 10, false, Late));
+
+    // five on Mythic may call more, and the enemies grow with them
     Run mythic;
-    mythic.Update(B, 5, 5, 0);
-    mythic.Choose(B, Tier::Mythic);
+    mythic.Update(B, 5, 5);
+    mythic.Choose(B, Tier::Mythic, false, false);
     mythic.Engage(1000);
+    mythic.BossKilled();
     CHECK(mythic.CanEnter(B, 39, false, Late));
-    mythic.Update(B, 40, 40, Late);
+    mythic.Update(B, 40, 40);
     CHECK(mythic.GetFactors(B) == B.For(Tier::Mythic, 40));
 }

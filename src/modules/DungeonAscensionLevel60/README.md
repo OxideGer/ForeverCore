@@ -20,7 +20,7 @@ No database changes. The module only reads the loot tables.
 | `.ascension60 [map id]` | debug permission, console | lists the dungeons, or the pre-raid items of one |
 
 - Every member inside, bots too, must be level 60 (`MinLevel`), and nobody below it can enter afterwards.
-- Not during a run. The mode stays on after a wipe or a finished run, until the server unloads the dungeon copy.
+- Not in a fight, and not after the first boss (game masters may). The mode stays on after a wipe or a finished run, until the server unloads the dungeon copy.
 
 ## Enemies
 
