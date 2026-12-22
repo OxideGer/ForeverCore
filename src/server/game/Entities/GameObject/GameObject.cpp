@@ -3343,6 +3343,17 @@ void GameObject::Use(Unit* user, bool ignoreCastInProgress /*= false*/)
 
                 spellId = info->ritual.spell;
 
+                // summon the player who was targeted when the ritual began, whoever the caster has selected by now
+                if (owner)
+                {
+                    if (Player* ritualTarget = ObjectAccessor::FindPlayer(m_ritualTargetGUID))
+                        if (ritualTarget != owner && ritualTarget->IsInSameRaidWith(owner->ToPlayer()))
+                            spellArgs.SetCustomArg(m_ritualTargetGUID);
+
+                    // tell the caster why nobody is summoned
+                    spellArgs.TriggerFlags = TriggerCastFlags(spellArgs.TriggerFlags & ~TRIGGERED_DONT_REPORT_CAST_ERROR);
+                }
+
                 if (spellId == 62330)                       // GO store nonexistent spell, replace by expected
                 {
                     // spell have reagent and mana cost but it not expected use its

@@ -2032,6 +2032,16 @@ void Spell::SelectImplicitLineTargets(SpellEffectInfo const& spellEffectInfo, Sp
     }
 }
 
+// SPELL_EFFECT_SUMMON_PLAYER: the player a completed ritual names (GameObject::Use), else the caster's target
+static ObjectGuid GetSummonedPlayerGUID(Spell const* spell, Player const* caster)
+{
+    if (spell->GetSpellInfo()->HasEffect(SPELL_EFFECT_SUMMON_PLAYER))
+        if (ObjectGuid const* ritualTarget = std::any_cast<ObjectGuid>(&spell->m_customArg))
+            return *ritualTarget;
+
+    return caster->GetTarget();
+}
+
 void Spell::SelectEffectTypeImplicitTargets(SpellEffectInfo const& spellEffectInfo)
 {
     // special case for SPELL_EFFECT_SUMMON_RAF_FRIEND and SPELL_EFFECT_SUMMON_PLAYER, queue them on map for later execution
@@ -2039,9 +2049,9 @@ void Spell::SelectEffectTypeImplicitTargets(SpellEffectInfo const& spellEffectIn
     {
         case SPELL_EFFECT_SUMMON_RAF_FRIEND:
         case SPELL_EFFECT_SUMMON_PLAYER:
-            if (m_caster->GetTypeId() == TYPEID_PLAYER && !m_caster->ToPlayer()->GetTarget().IsEmpty())
+            if (m_caster->GetTypeId() == TYPEID_PLAYER)
             {
-                WorldObject* target = ObjectAccessor::FindPlayer(m_caster->ToPlayer()->GetTarget());
+                WorldObject* target = ObjectAccessor::FindPlayer(GetSummonedPlayerGUID(this, m_caster->ToPlayer()));
                 CallScriptObjectTargetSelectHandlers(target, spellEffectInfo.EffectIndex, SpellImplicitTargetInfo());
 
                 // scripts may modify the target - recheck
@@ -2054,17 +2064,22 @@ void Spell::SelectEffectTypeImplicitTargets(SpellEffectInfo const& spellEffectIn
                     if (player->IsImmunedToSpellEffect(m_spellInfo, spellEffectInfo, nullptr))
                         return;
 
-                    target->GetMap()->AddFarSpellCallback([spell = this, &spellEffectInfo, targetGuid = target->GetGUID()](Map* map)
+                    // the callback runs after the map updates: an instant spell is finished and deleted by then, so it must not be used there
+                    target->GetMap()->AddFarSpellCallback([spellInfo = m_spellInfo, &spellEffectInfo, casterGuid = m_caster->GetGUID(), targetGuid = target->GetGUID()](Map* map)
                     {
                         Player* player = ObjectAccessor::GetPlayer(map, targetGuid);
-                        if (!player)
+                        Player* caster = ObjectAccessor::FindPlayer(casterGuid);
+                        if (!player || !caster)
                             return;
 
                         // check immunity again in case it changed during update
-                        if (player->IsImmunedToSpellEffect(spell->GetSpellInfo(), spellEffectInfo, nullptr))
+                        if (player->IsImmunedToSpellEffect(spellInfo, spellEffectInfo, nullptr))
                             return;
 
-                        spell->HandleEffects(player, nullptr, nullptr, nullptr, spellEffectInfo, SPELL_EFFECT_HANDLE_HIT_TARGET);
+                        if (spellEffectInfo.Effect == SPELL_EFFECT_SUMMON_PLAYER)
+                            player->SendSummonRequestFrom(caster);
+                        else
+                            caster->CastSpell(player, spellEffectInfo.TriggerSpell, true);
                     });
                 }
             }
@@ -6974,10 +6989,7 @@ SpellCastResult Spell::CheckCast(bool strict, int32* param1 /*= nullptr*/, int32
                 if (m_caster->GetTypeId() != TYPEID_PLAYER)
                     return SPELL_FAILED_BAD_TARGETS;
 
-                if (!m_caster->ToPlayer()->GetTarget())
-                    return SPELL_FAILED_BAD_TARGETS;
-
-                Player* target = ObjectAccessor::FindPlayer(m_caster->ToPlayer()->GetTarget());
+                Player* target = ObjectAccessor::FindPlayer(GetSummonedPlayerGUID(this, m_caster->ToPlayer()));
                 if (!target || m_caster->ToPlayer() == target || (!target->IsInSameRaidWith(m_caster->ToPlayer()) && m_spellInfo->Id != 48955)) // refer-a-friend spell
                     return SPELL_FAILED_BAD_TARGETS;
 

@@ -4721,6 +4721,7 @@ void Spell::EffectTransmitted()
             if (unitCaster->GetTypeId() == TYPEID_PLAYER)
             {
                 go->AddUniqueUse(unitCaster->ToPlayer());
+                go->SetRitualTargetGUID(unitCaster->GetTarget());
                 unitCaster->AddGameObject(go);      // will be removed at spell cancel
             }
             break;
