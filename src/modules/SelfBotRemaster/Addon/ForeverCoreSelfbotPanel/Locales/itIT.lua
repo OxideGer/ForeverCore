@@ -448,7 +448,6 @@ for key, value in pairs({
     ["Name or spell ID"] = "Nome o ID incantesimo",
     ["New"] = "Nuova",
     ["New line"] = "Nuova riga",
-    ["None yet. Start a new one, or import one that somebody shared."] = "Ancora nessuna. Creane una o importane una condivisa.",
     ["Nothing found."] = "Nessun risultato.",
     ["Only when all of this is true"] = "Solo se tutto questo è vero",
     ["Own rotations need the add-on channel; chat commands are not enough."] = "Le rotazioni personali richiedono il canale addon; i comandi in chat non bastano.",
@@ -511,4 +510,8 @@ for key, value in pairs({
     ["yes"] = "sì",
     ["no"] = "no",
     ["%d lines"] = "%d righe",
+    ["Examples"] = "Esempi",
+    ["Choose an example"] = "Scegli un esempio",
+    ["Adds a ready-made rotation for your class, to play or to change."] = "Aggiunge una rotazione pronta per la tua classe, da usare o modificare.",
+    ["None yet. Start with an example, a new one, or import one that somebody shared."] = "Ancora nessuna. Parti da un esempio, creane una o importane una condivisa.",
 }) do TFSP_LOCALES.itIT[key] = TFSP_LOCALES.itIT[key] or value end

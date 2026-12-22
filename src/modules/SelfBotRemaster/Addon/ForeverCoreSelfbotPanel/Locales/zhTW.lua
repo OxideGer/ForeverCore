@@ -448,7 +448,6 @@ for key, value in pairs({
     ["Name or spell ID"] = "名稱或法術 ID",
     ["New"] = "新增",
     ["New line"] = "新行",
-    ["None yet. Start a new one, or import one that somebody shared."] = "還沒有。新增一個，或匯入別人分享的。",
     ["Nothing found."] = "找不到。",
     ["Only when all of this is true"] = "僅當以下全部成立",
     ["Own rotations need the add-on channel; chat commands are not enough."] = "自訂循環需要插件頻道，聊天指令不夠用。",
@@ -511,4 +510,8 @@ for key, value in pairs({
     ["yes"] = "是",
     ["no"] = "否",
     ["%d lines"] = "%d 行",
+    ["Examples"] = "範例",
+    ["Choose an example"] = "選擇範例",
+    ["Adds a ready-made rotation for your class, to play or to change."] = "新增適合你職業的現成循環，可直接使用或修改。",
+    ["None yet. Start with an example, a new one, or import one that somebody shared."] = "還沒有。從範例開始、新增一個，或匯入別人分享的。",
 }) do TFSP_LOCALES.zhTW[key] = TFSP_LOCALES.zhTW[key] or value end

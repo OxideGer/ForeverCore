@@ -448,7 +448,6 @@ for key, value in pairs({
     ["Name or spell ID"] = "이름 또는 주문 ID",
     ["New"] = "새로 만들기",
     ["New line"] = "새 줄",
-    ["None yet. Start a new one, or import one that somebody shared."] = "아직 없습니다. 새로 만들거나 공유된 것을 가져오세요.",
     ["Nothing found."] = "결과가 없습니다.",
     ["Only when all of this is true"] = "아래 조건을 모두 만족할 때만",
     ["Own rotations need the add-on channel; chat commands are not enough."] = "내 주문 순서에는 애드온 채널이 필요합니다. 채팅 명령으로는 안 됩니다.",
@@ -511,4 +510,8 @@ for key, value in pairs({
     ["yes"] = "예",
     ["no"] = "아니요",
     ["%d lines"] = "%d줄",
+    ["Examples"] = "예시",
+    ["Choose an example"] = "예시 선택",
+    ["Adds a ready-made rotation for your class, to play or to change."] = "직업에 맞는 완성된 주문 순서를 추가합니다. 그대로 쓰거나 바꿀 수 있습니다.",
+    ["None yet. Start with an example, a new one, or import one that somebody shared."] = "아직 없습니다. 예시로 시작하거나, 새로 만들거나, 공유된 것을 가져오세요.",
 }) do TFSP_LOCALES.koKR[key] = TFSP_LOCALES.koKR[key] or value end

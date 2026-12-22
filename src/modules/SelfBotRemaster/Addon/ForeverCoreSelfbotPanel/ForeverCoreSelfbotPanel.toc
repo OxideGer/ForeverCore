@@ -35,6 +35,7 @@ Net.lua
 Theme.lua
 Controls.lua
 Rotation.lua
+Examples.lua
 Dialogs.lua
 Window.lua
 Page_Overview.lua

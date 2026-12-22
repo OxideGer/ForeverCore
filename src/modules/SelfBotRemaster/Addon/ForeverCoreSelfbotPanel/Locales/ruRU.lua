@@ -448,7 +448,6 @@ for key, value in pairs({
     ["Name or spell ID"] = "Название или ID",
     ["New"] = "Создать",
     ["New line"] = "Новая строка",
-    ["None yet. Start a new one, or import one that somebody shared."] = "Пока нет. Создайте свою или импортируйте чужую.",
     ["Nothing found."] = "Ничего не найдено.",
     ["Only when all of this is true"] = "Только если всё это верно",
     ["Own rotations need the add-on channel; chat commands are not enough."] = "Для своих ротаций нужен канал аддонов, команд чата недостаточно.",
@@ -511,4 +510,8 @@ for key, value in pairs({
     ["yes"] = "да",
     ["no"] = "нет",
     ["%d lines"] = "Строк: %d",
+    ["Examples"] = "Примеры",
+    ["Choose an example"] = "Выберите пример",
+    ["Adds a ready-made rotation for your class, to play or to change."] = "Добавляет готовую ротацию для вашего класса: играйте или меняйте её.",
+    ["None yet. Start with an example, a new one, or import one that somebody shared."] = "Пока нет. Начните с примера, создайте свою или импортируйте чужую.",
 }) do TFSP_LOCALES.ruRU[key] = TFSP_LOCALES.ruRU[key] or value end
