@@ -2,7 +2,7 @@
 // round.tga  filled rounded square, cut into nine parts by Theme.lua   shadow.tga  the same, blurred   icons.tga  4 x 8 symbols
 // disc.tga, pill.tga  the switch
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
-const out = path.join(__dirname, 'TortoiseForeverSelfbotPanel', 'Art');
+const out = path.join(__dirname, 'ForeverCoreSelfbotPanel', 'Art');
 fs.mkdirSync(out, { recursive: true });
 
 const clamp = v => Math.max(0, Math.min(1, v));

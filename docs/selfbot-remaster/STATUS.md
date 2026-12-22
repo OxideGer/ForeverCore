@@ -8,8 +8,8 @@ Concept: [CONCEPT.md](CONCEPT.md). Deployed on the beta server on 2026-12-22 (sw
 2. The updater creates the tables `selfbot_profile` and `selfbot_rotation`
    (`sql/custom/characters/2026_12_22_10_characters_selfbot_profile.sql`, `..._11_characters_selfbot_rotation.sql`).
 3. Set `SelfBotRemaster.Enable = 1` in `selfbot_remaster.conf` (and `LazyKey.Enable = 1` for the panel's Lazy Key page).
-4. Copy `src/modules/SelfBotRemaster/Addon/TortoiseForeverSelfbotPanel` (3.0.0) into the client's `Interface/AddOns`.
-   It replaces the old panel (same folder and saved settings). New pictures load only after a full restart of the client, not /reload.
+4. Copy `src/modules/SelfBotRemaster/Addon/ForeverCoreSelfbotPanel` (3.0.0) into the client's `Interface/AddOns`.
+   Delete the old folder `TortoiseForeverSelfbotPanel` first: both would answer the same commands. To keep the old settings, rename `TortoiseForeverSelfbotPanel.lua` in `WTF/Account/<account>/SavedVariables` to `ForeverCoreSelfbotPanel.lua`. New pictures load only after a full restart of the client, not /reload.
 
 Commands: `.selfbot <words>`, `.bot self <words>` or `.playerbot self <words>`:
 `on`, `off`, `status [raid]`, `build`, `mode auto|combat|raid|custom`, `role auto|tank|healer|dps`, `steer assist|drive`,
