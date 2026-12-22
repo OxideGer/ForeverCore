@@ -514,4 +514,11 @@ for key, value in pairs({
     ["Choose an example"] = "選擇範例",
     ["Adds a ready-made rotation for your class, to play or to change."] = "新增適合你職業的現成循環，可直接使用或修改。",
     ["None yet. Start with an example, a new one, or import one that somebody shared."] = "還沒有。從範例開始、新增一個，或匯入別人分享的。",
+    ["Start the self bot (works everywhere)"] = "啟動自我機器人（任何地方）",
+    ["Stop the self bot (works everywhere)"] = "停止自我機器人（任何地方）",
+    ["Runs as your own chat command, so it also works where the game blocks add-ons. Drag the bar at its icon."] = "作為你自己的聊天指令執行，因此在遊戲封鎖插件的地方也有效。拖曳圖示可移動此列。",
+    ["Too many messages at once. Try again in a moment."] = "訊息過多，請稍後再試。",
+    ["The game blocks add-ons while a battleground or boss fight runs. Start and Stop still work on the quick bar, by key, or typed: %s"] = "戰場或首領戰期間遊戲會封鎖插件。啟動和停止仍可透過快捷列、按鍵或輸入指令使用：%s",
+    ["Quick bar in battlegrounds and dungeons"] = "戰場和地城中的快捷列",
+    ["Two buttons, Start and Stop, that also work where the game blocks add-ons: in battlegrounds and boss fights. Shown inside instances only."] = "兩個按鈕：啟動和停止，在遊戲封鎖插件的戰場和首領戰中也有效。僅在副本內顯示。",
 }) do TFSP_LOCALES.zhTW[key] = TFSP_LOCALES.zhTW[key] or value end

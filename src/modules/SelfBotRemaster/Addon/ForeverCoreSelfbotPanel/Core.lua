@@ -7,7 +7,7 @@ local version = GetBuildInfo and GetBuildInfo()
 ns.forever = type(version) == "string" and (version:match("^1%.60%.%d+$") or version:match("^1%.60%.%d+%.%d+$"))
 if not ns.forever then return end
 
-ns.VERSION     = "3.0.0"
+ns.VERSION     = "3.0.1"
 ns.CREDITS     = "Tempritscher"
 ns.DISCORD_URL = "https://discord.gg/XQQFeCHJJR"
 ns.TORTOISE_DISCORD_URL = "https://discord.gg/EsDqre8zEW"
@@ -16,7 +16,7 @@ ns.TITLE       = "ForeverCore Selfbot Panel"
 
 local DEFAULTS = {
     scale = 0.9, locked = false, onTop = false, echo = false, shown = false, minimap = true, mmAngle = 225,
-    page = "overview", pos = nil, lang = nil, confirmOff = true, confirmDelete = true, chatOnly = false,
+    page = "overview", pos = nil, lang = nil, confirmOff = true, confirmDelete = true, chatOnly = false, quickBar = true,
 }
 
 ---------------------------------------------------------------------------------------------------- languages
@@ -333,6 +333,14 @@ local function UseChat()
     return ns.DB.chatOnly or ns.link == "chat" or not (ns.Net and ns.Net.Ready())
 end
 
+-- In a battleground and in a boss fight the client lets no add-on send. Said once in a while, not for every switch.
+local saidLocked
+function ns.SayLocked()
+    if saidLocked and GetTime() - saidLocked < 10 then return end
+    saidLocked = GetTime()
+    ns.PrintT("The game blocks add-ons while a battleground or boss fight runs. Start and Stop still work on the quick bar, by key, or typed: %s", ".bot self off")
+end
+
 local ParseProfiles, ParseGroup, ParseBuild
 local warnedChat = false
 local function Request(fields, chatFallback, label)
@@ -351,6 +359,7 @@ local function Request(fields, chatFallback, label)
             ns.Fire("LINK")
             return
         end
+        if why == "locked" then ns.SayLocked(); return end
         if why == "timeout" or why == "no prefix" then
             if ns.link ~= "addon" then
                 ns.link = "chat"
@@ -398,8 +407,9 @@ end
 local function WithState(fn)
     if ns.state.known then fn(); return end
     if UseChat() then ns.QueryStatus(false); return end
-    ns.Net.Request("SELF", { "status" }, function(resp)
+    ns.Net.Request("SELF", { "status" }, function(resp, why)
         if resp then ns.link = "addon"; ns.ApplyFields(resp); ns.Fire("LINK"); fn()
+        elseif why == "locked" then ns.SayLocked()
         else ns.PrintT("No answer from the server (timeout).") end
     end)
 end

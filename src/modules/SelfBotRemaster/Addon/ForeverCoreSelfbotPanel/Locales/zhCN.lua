@@ -514,4 +514,11 @@ for key, value in pairs({
     ["Choose an example"] = "选择示例",
     ["Adds a ready-made rotation for your class, to play or to change."] = "添加适合你职业的现成循环，可直接使用或修改。",
     ["None yet. Start with an example, a new one, or import one that somebody shared."] = "还没有。从示例开始、新建一个，或导入别人分享的。",
+    ["Start the self bot (works everywhere)"] = "启动自我机器人（任何地方）",
+    ["Stop the self bot (works everywhere)"] = "停止自我机器人（任何地方）",
+    ["Runs as your own chat command, so it also works where the game blocks add-ons. Drag the bar at its icon."] = "作为你自己的聊天命令运行，因此在游戏屏蔽插件的地方也有效。拖动图标可移动此栏。",
+    ["Too many messages at once. Try again in a moment."] = "消息过多，请稍后再试。",
+    ["The game blocks add-ons while a battleground or boss fight runs. Start and Stop still work on the quick bar, by key, or typed: %s"] = "战场或首领战期间游戏会屏蔽插件。启动和停止仍可通过快捷栏、按键或输入命令使用：%s",
+    ["Quick bar in battlegrounds and dungeons"] = "战场和地下城中的快捷栏",
+    ["Two buttons, Start and Stop, that also work where the game blocks add-ons: in battlegrounds and boss fights. Shown inside instances only."] = "两个按钮：启动和停止，在游戏屏蔽插件的战场和首领战中也有效。仅在副本内显示。",
 }) do TFSP_LOCALES.zhCN[key] = TFSP_LOCALES.zhCN[key] or value end

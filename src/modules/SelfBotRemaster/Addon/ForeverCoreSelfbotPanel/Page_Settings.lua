@@ -8,6 +8,7 @@ local SWITCHES = {
     { "onTop", "Always on top", "The window stays above every other window of the game.", function() ns.ApplyStrata() end },
     { "locked", "Lock the window", "The window can't be dragged." },
     { "minimap", "Show the minimap button", "Left click: window on / off. Right click: self bot on / off. Shift + right click: these settings. Drag it around the minimap." },
+    { "quickBar", "Quick bar in battlegrounds and dungeons", "Two buttons, Start and Stop, that also work where the game blocks add-ons: in battlegrounds and boss fights. Shown inside instances only.", function() ns.ShowQuickBar() end },
     { "confirmOff", "Ask before stopping the self bot", "Stopping the self bot (button, minimap, key binding) opens a confirmation window first." },
     { "confirmDelete", "Ask before deleting a profile", "Deleting a saved profile opens a confirmation window first." },
     { "echo", "Echo chat commands", "Every chat command the panel sends is also written into your chat window." },
@@ -37,16 +38,16 @@ ns.AddPage({
             chips[i] = ns.Clickable(b, function() ns.SetLang(l.code) end)
         end
 
-        local box = ns.Card(f, W, 7 * 38 + 14)
+        local box = ns.Card(f, W, 8 * 34 + 14)
         box:SetPoint("TOPLEFT", 0, -178)
         local rows = {}
         for i, s in ipairs(SWITCHES) do
-            local r = ns.SwitchCard(box, W - 36, s[2], { plain = true, h = 38, tip = { s[2], s[3] }, onClick = function()
+            local r = ns.SwitchCard(box, W - 36, s[2], { plain = true, h = 34, tip = { s[2], s[3] }, onClick = function()
                 ns.DB[s[1]] = not ns.DB[s[1]]
                 if s[4] then s[4]() end
                 ns.Fire("SETTINGS")
             end })
-            r:SetPoint("TOPLEFT", 18, -7 - (i - 1) * 38)
+            r:SetPoint("TOPLEFT", 18, -7 - (i - 1) * 34)
             if i > 1 then
                 local rule = ns.Line(r)
                 rule:SetPoint("TOPLEFT")

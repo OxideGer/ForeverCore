@@ -8,7 +8,7 @@ Concept: [CONCEPT.md](CONCEPT.md). Deployed on the beta server on 2026-12-22 (sw
 2. The updater creates the tables `selfbot_profile` and `selfbot_rotation`
    (`sql/custom/characters/2026_12_22_10_characters_selfbot_profile.sql`, `..._11_characters_selfbot_rotation.sql`).
 3. Set `SelfBotRemaster.Enable = 1` in `selfbot_remaster.conf` (and `LazyKey.Enable = 1` for the panel's Lazy Key page).
-4. Copy `src/modules/SelfBotRemaster/Addon/ForeverCoreSelfbotPanel` (3.0.0) into the client's `Interface/AddOns`.
+4. Copy `src/modules/SelfBotRemaster/Addon/ForeverCoreSelfbotPanel` (3.0.1) into the client's `Interface/AddOns`.
    Delete the old folder `TortoiseForeverSelfbotPanel` first: both would answer the same commands. To keep the old settings, rename `TortoiseForeverSelfbotPanel.lua` in `WTF/Account/<account>/SavedVariables` to `ForeverCoreSelfbotPanel.lua`. New pictures load only after a full restart of the client, not /reload.
 
 Commands: `.selfbot <words>`, `.bot self <words>` or `.playerbot self <words>`:
@@ -40,6 +40,8 @@ Commands: `.selfbot <words>`, `.bot self <words>` or `.playerbot self <words>`:
   2. A group member is attacked: no turning round and no running there. Only a tank with "Pick Up Mobs" picks such an enemy as target,
      and not while you run.
   3. Battleground: `off` and the panel's Stop must work there, and by default (`AllowInBattlegrounds = 0`) the self bot does nothing.
+- **Add-ons may not send in a battleground or boss fight** (the client refuses it, seen by the user 2026-12-22 as "send failed"). Panel 3.0.1 has
+  a quick bar with secure Start and Stop buttons for that, also as key bindings; all other switches must be set before the match. To be tested.
 - **The old self bot is still in PlayerbotV2.** While the module is enabled it answers the self commands instead. Removal waits only
   for the client test.
 - **Questing on its own** (`go`, `stop`, `quest`, `guide`, `say`, `announce`; panel `/fbself`): dropped by the user on 2026-12-22, no

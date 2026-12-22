@@ -514,4 +514,11 @@ for key, value in pairs({
     ["Choose an example"] = "예시 선택",
     ["Adds a ready-made rotation for your class, to play or to change."] = "직업에 맞는 완성된 주문 순서를 추가합니다. 그대로 쓰거나 바꿀 수 있습니다.",
     ["None yet. Start with an example, a new one, or import one that somebody shared."] = "아직 없습니다. 예시로 시작하거나, 새로 만들거나, 공유된 것을 가져오세요.",
+    ["Start the self bot (works everywhere)"] = "셀프 봇 시작 (어디서나)",
+    ["Stop the self bot (works everywhere)"] = "셀프 봇 중지 (어디서나)",
+    ["Runs as your own chat command, so it also works where the game blocks add-ons. Drag the bar at its icon."] = "직접 입력한 채팅 명령으로 실행되어 게임이 애드온을 막는 곳에서도 작동합니다. 아이콘을 끌어 막대를 옮기세요.",
+    ["Too many messages at once. Try again in a moment."] = "메시지가 너무 많습니다. 잠시 후 다시 시도하세요.",
+    ["The game blocks add-ons while a battleground or boss fight runs. Start and Stop still work on the quick bar, by key, or typed: %s"] = "전장이나 우두머리 전투 중에는 게임이 애드온을 막습니다. 시작과 중지는 빠른 막대, 단축키 또는 직접 입력으로 됩니다: %s",
+    ["Quick bar in battlegrounds and dungeons"] = "전장과 던전의 빠른 막대",
+    ["Two buttons, Start and Stop, that also work where the game blocks add-ons: in battlegrounds and boss fights. Shown inside instances only."] = "게임이 애드온을 막는 전장과 우두머리 전투에서도 작동하는 시작, 중지 버튼입니다. 인스턴스 안에서만 보입니다.",
 }) do TFSP_LOCALES.koKR[key] = TFSP_LOCALES.koKR[key] or value end

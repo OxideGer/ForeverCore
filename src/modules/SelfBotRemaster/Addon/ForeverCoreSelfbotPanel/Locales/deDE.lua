@@ -627,4 +627,11 @@ for key, value in pairs({
     ["Choose an example"] = "Beispiel wählen",
     ["Adds a ready-made rotation for your class, to play or to change."] = "Fügt eine fertige Rotation für deine Klasse hinzu, zum Spielen oder Ändern.",
     ["None yet. Start with an example, a new one, or import one that somebody shared."] = "Noch keine. Beginne mit einem Beispiel, einer neuen oder importiere eine geteilte.",
+    ["Start the self bot (works everywhere)"] = "Selfbot starten (geht überall)",
+    ["Stop the self bot (works everywhere)"] = "Selfbot stoppen (geht überall)",
+    ["Runs as your own chat command, so it also works where the game blocks add-ons. Drag the bar at its icon."] = "Läuft als dein eigener Chatbefehl und geht deshalb auch dort, wo das Spiel Addons sperrt. Zum Verschieben am Symbol ziehen.",
+    ["Too many messages at once. Try again in a moment."] = "Zu viele Nachrichten auf einmal. Versuch es gleich noch einmal.",
+    ["The game blocks add-ons while a battleground or boss fight runs. Start and Stop still work on the quick bar, by key, or typed: %s"] = "Das Spiel sperrt Addons, solange ein Schlachtfeld oder Bosskampf läuft. Start und Stopp gehen weiter über die Schnellleiste, per Taste oder getippt: %s",
+    ["Quick bar in battlegrounds and dungeons"] = "Schnellleiste in Schlachtfeldern und Dungeons",
+    ["Two buttons, Start and Stop, that also work where the game blocks add-ons: in battlegrounds and boss fights. Shown inside instances only."] = "Zwei Knöpfe, Start und Stopp, die auch dort gehen, wo das Spiel Addons sperrt: in Schlachtfeldern und Bosskämpfen. Nur in Instanzen sichtbar.",
 }) do TFSP_LOCALES.deDE[key] = TFSP_LOCALES.deDE[key] or value end

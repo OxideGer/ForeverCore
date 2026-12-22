@@ -46,6 +46,14 @@ local function Next()
     if ask then Net.Request("SELF", ask.fields, ask.callback) end
 end
 
+-- What the client says when it refuses a message: 11 = add-ons may not send now (a battleground or boss fight), 3 and 8 = too many.
+local function WhyNotSent(ok, result)
+    local asked, locked = pcall(function() return C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() end)
+    if ok and result == 11 or asked and not ns.IsSecret(locked) and locked then return "locked" end
+    if ok and (result == 3 or result == 8) then return ns.T("Too many messages at once. Try again in a moment.") end
+    return "send failed (" .. (ok and tostring(result) or "error") .. ")"
+end
+
 function Net.Request(verb, fields, callback)
     if verb ~= "SELF" or not registered then callback(nil, "no prefix"); return false end
     if pending then
@@ -73,7 +81,7 @@ function Net.Request(verb, fields, callback)
     if not ok or not (result == nil or result == true or result == 0
         or (Enum and Enum.SendAddonMessageResult and result == Enum.SendAddonMessageResult.Success)) then
         pending = nil
-        callback(nil, "send failed")
+        callback(nil, WhyNotSent(ok, result))
         return false
     end
     C_Timer.After(8, function()

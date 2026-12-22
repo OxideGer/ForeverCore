@@ -514,4 +514,11 @@ for key, value in pairs({
     ["Choose an example"] = "Выберите пример",
     ["Adds a ready-made rotation for your class, to play or to change."] = "Добавляет готовую ротацию для вашего класса: играйте или меняйте её.",
     ["None yet. Start with an example, a new one, or import one that somebody shared."] = "Пока нет. Начните с примера, создайте свою или импортируйте чужую.",
+    ["Start the self bot (works everywhere)"] = "Запустить самобота (везде)",
+    ["Stop the self bot (works everywhere)"] = "Остановить самобота (везде)",
+    ["Runs as your own chat command, so it also works where the game blocks add-ons. Drag the bar at its icon."] = "Выполняется как ваша команда чата, поэтому работает и там, где игра блокирует аддоны. Перетаскивайте панель за значок.",
+    ["Too many messages at once. Try again in a moment."] = "Слишком много сообщений. Повторите чуть позже.",
+    ["The game blocks add-ons while a battleground or boss fight runs. Start and Stop still work on the quick bar, by key, or typed: %s"] = "Игра блокирует аддоны во время поля боя или боя с боссом. Старт и стоп работают через быструю панель, клавишу или команду: %s",
+    ["Quick bar in battlegrounds and dungeons"] = "Быстрая панель на полях боя и в подземельях",
+    ["Two buttons, Start and Stop, that also work where the game blocks add-ons: in battlegrounds and boss fights. Shown inside instances only."] = "Две кнопки, старт и стоп, работающие и там, где игра блокирует аддоны: на полях боя и в боях с боссами. Только в подземельях и на полях боя.",
 }) do TFSP_LOCALES.ruRU[key] = TFSP_LOCALES.ruRU[key] or value end

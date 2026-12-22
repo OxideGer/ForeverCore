@@ -268,6 +268,7 @@ local function Ask(fields, done)
     ns.Net.Request("SELF", fields, function(resp, why, kind, body)
         if not resp then
             R.sending = nil
+            if why == "locked" then ns.SayLocked(); ns.Fire("ROTATIONS"); return end
             ns.PrintT("Not sent: %s", why == "timeout" and T("No answer from the server (timeout).") or tostring(why))
             ns.Fire("ROTATIONS")
             return
