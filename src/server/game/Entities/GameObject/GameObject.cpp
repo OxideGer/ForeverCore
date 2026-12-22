@@ -1910,8 +1910,22 @@ void GameObject::DespawnForPlayer(Player* seer, Seconds respawnTime)
     seer->UpdateVisibilityOf(this);
 }
 
+// Ends the channels of the players helping with a summoned ritual (a warlock's portal), see GAMEOBJECT_TYPE_RITUAL in GameObject::Use
+static void FinishRitualHelperChannels(GameObject const* ritual)
+{
+    for (ObjectGuid const& userGuid : ritual->GetUniqueUsers())
+        if (Player* user = ObjectAccessor::GetPlayer(*ritual, userGuid))
+            if (Spell const* channel = user->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                if (ObjectGuid const* helpedRitual = std::any_cast<ObjectGuid>(&channel->m_customArg))
+                    if (*helpedRitual == ritual->GetGUID())
+                        user->FinishSpell(CURRENT_CHANNELED_SPELL);
+}
+
 void GameObject::Delete()
 {
+    if (GetGoType() == GAMEOBJECT_TYPE_RITUAL)
+        FinishRitualHelperChannels(this);
+
     SetLootState(GO_NOT_READY);
     RemoveFromOwner();
 
@@ -3260,6 +3274,10 @@ void GameObject::Use(Unit* user, bool ignoreCastInProgress /*= false*/)
             if (user->GetTypeId() != TYPEID_PLAYER)
                 return;
 
+            // already completed, waits for its despawn
+            if (getLootState() == GO_JUST_DEACTIVATED)
+                return;
+
             Player* player = user->ToPlayer();
 
             Unit* owner = GetOwner();
@@ -3305,7 +3323,13 @@ void GameObject::Use(Unit* user, bool ignoreCastInProgress /*= false*/)
 
             if (info->ritual.animSpell)
             {
-                player->CastSpell(player, info->ritual.animSpell, true);
+                CastSpellExtraArgs animArgs(TRIGGERED_FULL_MASK);
+                // Ritual of Summoning and Ritual of Doom: the helpers channel the very spell that summoned this object. Name the object they
+                // help with, so that Spell::EffectTransmitted does not summon another one for each of them
+                if (info->ritual.animSpell == GetSpellId())
+                    animArgs.SetCustomArg(GetGUID());
+
+                player->CastSpell(player, info->ritual.animSpell, animArgs);
 
                 // for this case, summoningRitual.spellId is always triggered
                 spellArgs.TriggerFlags = TRIGGERED_FULL_MASK;
@@ -3342,7 +3366,10 @@ void GameObject::Use(Unit* user, bool ignoreCastInProgress /*= false*/)
 
                 // can be deleted now, if
                 if (!info->ritual.ritualPersistent)
+                {
+                    FinishRitualHelperChannels(this);
                     SetLootState(GO_JUST_DEACTIVATED);
+                }
                 else
                 {
                     // reset ritual for this GO
