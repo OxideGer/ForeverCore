@@ -36,6 +36,7 @@
 #include "Config.h"
 #include "DB2Stores.h"
 #include "DatabaseEnv.h"
+#include "GameTime.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Guild.h"
@@ -223,6 +224,7 @@ struct Director::Actor
     bool Real = false;          // a player; an anchor of a soak test counts for "a player is near" only
     bool Anchor = false;
     bool Free = false;          // a world bot nobody uses
+    bool Busy = false;          // in combat
     u8 SideIndex = 0;
     u32 MapId = 0, Zone = 0, Level = 0;
     float X = 0, Y = 0, Z = 0;
@@ -301,6 +303,8 @@ void Director::LoadConfig()
         c.Share = Shares{};
     }
     c.MinLevel = number("WorldAtWar.Groups.MinLevel", 10, 1, 60);
+    c.KeepYards = float(number("WorldAtWar.Groups.PlayerYards", 2000, 0, 20000));
+    c.FormYards = float(number("WorldAtWar.Groups.GatherYards", 400, 50, 2000));
     c.LifeMs = number("WorldAtWar.Groups.LifeMin", 45, 5, 600) * 60000;
 
     c.Pvp = sConfigMgr->GetBoolDefault("WorldAtWar.Pvp.Enable", true);
@@ -348,6 +352,10 @@ void Director::LoadConfig()
     c.TickLimitMs = double(number("WorldAtWar.Guard.MaxTickMs", 150, 0, 10000));
     c.GuardHoldMs = number("WorldAtWar.Guard.HoldSec", 60, 5, 3600) * 1000;
 
+    std::unordered_set<u32> mixed = c.Zones;
+    mixed.insert(c.WarZones.begin(), c.WarZones.end());
+    War::Board::Get().SetMix(c.Enable && c.Pvp ? number("WorldAtWar.Pvp.FriendlyPct", 50, 20, 100) : 100, std::move(mixed));
+
     if (_cfg.Enable && !c.Enable)
         StopAll();
     if (c.Enable != _cfg.Enable)
@@ -376,7 +384,15 @@ void Director::OnKill(Player* killer, Player* killed)
 
 void Director::Update(u32 diff)
 {
-    _tickAverage = _tickAverage * 0.98 + double(sWorldUpdateTime.GetLastUpdateTime()) * 0.02;
+    // The mean over about a minute: one slow second while bots log in is no overload, nor is the loading of the maps after a start.
+    ++_windowTicks;
+    if ((_windowMs += diff) >= 10000)
+    {
+        double const mean = double(_windowMs) / _windowTicks;
+        if (GameTime::GetUptime() > 180)
+            _tickAverage += (mean - _tickAverage) * (_tickAverage > 0 ? 0.2 : 1.0);
+        _windowMs = _windowTicks = 0;
+    }
     _timer += diff;
     if (_timer < 1000)
         return;
@@ -397,6 +413,7 @@ void Director::Update(u32 diff)
     if (!_cfg.Enable || !Services::Initialized())
         return;
 
+    auto const begin = std::chrono::steady_clock::now();
     _now = getMSTime();
     if (!_lastWar)
         _lastWar = _now;    // no war in the first minutes after a start
@@ -419,6 +436,9 @@ void Director::Update(u32 diff)
     StepTowers(seconds);
     if (_cfg.Taunts)
         ChatterRound();
+    double const own = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+    _ownAverage += (own - _ownAverage) * 0.05;
+    _ownMax = std::max(_ownMax * 0.99, own);
 }
 
 Director::Actor* Director::Find(u64 id)
@@ -456,9 +476,15 @@ void Director::Collect()
 
     for (Actor& a : _actors)
         if (a.Who->GetSession()->IsBot() && !a.Anchor)
-            a.Free = ::Playerbot::Pool::CheckDraftableForWorldBoss(::Playerbot::Pool::FreeFactsOf(a.Who, a.Id)) == ::Playerbot::Pool::Verdict::Free
+        {
+            // A bot at work on a wolf is free too: most of them fight something most of the time.
+            ::Playerbot::Pool::FreeFacts facts = ::Playerbot::Pool::FreeFactsOf(a.Who, a.Id);
+            a.Busy = facts.in_combat;
+            facts.in_combat = false;
+            a.Free = ::Playerbot::Pool::CheckDraftableForWorldBoss(facts) == ::Playerbot::Pool::Verdict::Free
                 && !::Playerbot::V2::World::IsVanillaCapitalZone(a.Zone) && !a.Who->IsInFlight() && !a.Who->InBattlegroundQueue()
                 && a.Level >= _cfg.MinLevel && !War::Board::Get().Owns(a.Id);
+        }
 
     for (auto const& squad : _squads)
         for (u64 bot : squad->Bots)
@@ -496,7 +522,7 @@ void Director::Guard(u32 /*diff*/)
     std::vector<std::pair<float, u64>> far;
     for (Actor const& a : _actors)
     {
-        if (!a.Free || SeenByPlayer(a.MapId, a.X, a.Y, HiddenYards))
+        if (!a.Free || a.Busy || SeenByPlayer(a.MapId, a.X, a.Y, HiddenYards))
             continue;
         float nearest = 1e9f;
         for (Actor const& p : _actors)
@@ -507,6 +533,11 @@ void Director::Guard(u32 /*diff*/)
     std::ranges::sort(far);
     for (std::size_t i = 0; i < far.size() && i < 2; ++i)
         Services::SessionMgr().LogoutBot(ObjectGuid::Create<HighGuid::Player>(far[i].second));
+}
+
+bool Director::InPlay(Actor const& a) const
+{
+    return SeenByPlayer(a.MapId, a.X, a.Y, _cfg.KeepYards);
 }
 
 bool Director::SeenByPlayer(u32 map, float x, float y, float yards) const
@@ -598,6 +629,8 @@ void Director::Dissolve(Squad& squad)
 
 void Director::StepSquads()
 {
+    ::Playerbot::V2::Fleet::WorldLoadFacts const load = Services::Population().WorldLoad();
+    _full = load.cap && load.awake + 5 >= load.cap;
     for (auto const& squad : _squads)
     {
         bool fighting = false, near = false;
@@ -609,7 +642,7 @@ void Director::StepSquads()
             {
                 fighting = fighting || p->IsInCombat();
                 if (Actor* a = Find(bot))
-                    near = near || a->In || SeenByPlayer(a->MapId, a->X, a->Y, _cfg.KeepYards);
+                    near = near || a->In || InPlay(*a);
                 return false;
             }
             Release(bot);
@@ -617,7 +650,7 @@ void Director::StepSquads()
         });
         squad->AloneSince = near ? 0 : squad->AloneSince ? squad->AloneSince : _now;
         bool const over = int32(squad->Until - _now) <= 0 || squad->Bots.size() * 2 < squad->Size
-            || (squad->AloneSince && _now - squad->AloneSince > 120000);
+            || (_full && squad->AloneSince && _now - squad->AloneSince > 120000);
         if (over && (!fighting || squad->Bots.size() < 2))
             Dissolve(*squad);
     }
@@ -631,14 +664,20 @@ void Director::StepSquads()
 void Director::FormSquad()
 {
     u32 world = 0, parties = 0, tens = 0;
-    std::vector<Actor*> free;
+    std::vector<Actor*> free, seeds;
     for (Actor& a : _actors)
     {
         if (a.Free || a.Group || a.InWar)
             ++world;
-        if (a.Free && !a.In && !_rest.contains(a.Id) && SeenByPlayer(a.MapId, a.X, a.Y, _cfg.KeepYards))
-            free.push_back(&a);
+        if (!a.Free || a.In || _rest.contains(a.Id))
+            continue;
+        free.push_back(&a);
+        if (InPlay(a))
+            seeds.push_back(&a);
     }
+    // Every other group starts near a player. With the bot limit reached all of them do.
+    if (seeds.empty() || (!_full && urand(0, 1)))
+        seeds = free;
     _plan = PlanGroups(world, _cfg.Share, _cfg.Size, _cfg.MaxGroupSize);
     for (auto const& squad : _squads)
         ++(squad->Size > 5 ? tens : parties);
@@ -650,19 +689,25 @@ void Director::FormSquad()
     if (!size)
         return;
 
-    Actor const& seed = *Trinity::Containers::SelectRandomContainerElement(free);
+    Actor const& seed = *Trinity::Containers::SelectRandomContainerElement(seeds);
     u32 const levels = size > 5 ? 5 : 3;
     u64 const guild = seed.Who->GetGuildId();
+    // The ones near walk to the leader. From farther off a bot joins only when nobody sees it go or come.
+    bool const hidden = !SeenByPlayer(seed.MapId, seed.X, seed.Y, HiddenYards);
     std::vector<std::pair<float, Actor*>> near;
     for (Actor* a : free)
         if (a->SideIndex == seed.SideIndex && a->MapId == seed.MapId && u32(std::abs(int32(a->Level) - int32(seed.Level))) <= levels)
-            if (float const d = Dist(a->X, a->Y, seed.X, seed.Y); d <= _cfg.FormYards)
+            if (float const d = Dist(a->X, a->Y, seed.X, seed.Y); d <= _cfg.FormYards
+                || (hidden && !a->Busy && !SeenByPlayer(a->MapId, a->X, a->Y, HiddenYards)))
                 near.emplace_back(guild && a->Who->GetGuildId() == guild ? d * 0.3f : d, a);      // guild mates first
+    TC_LOG_DEBUG("scripts.worldatwar", "Group of {} around {} (level {}, zone {}{}): {} of {} free bots fit. Plan {}/{}, there are {}/{}.", size,
+        seed.Who->GetName(), seed.Level, seed.Zone, hidden ? "" : ", seen", near.size(), free.size(), _plan.Party, _plan.Raid10, parties, tens);
     if (near.size() < size)
         return;
     std::ranges::sort(near, {}, &std::pair<float, Actor*>::first);
 
-    std::vector<Actor*> members;
+    std::vector<Actor*> members{ const_cast<Actor*>(&seed) };
+    std::erase_if(near, [&](auto const& entry) { return entry.second == &seed; });
     auto take = [&](Role role, std::size_t count)
     {
         for (auto& [d, a] : near)
@@ -673,8 +718,8 @@ void Director::FormSquad()
                 --count;
             }
     };
-    take(Role::Tank, 1);
-    take(Role::Healer, size / 5);
+    take(Role::Tank, RoleOf(seed.Id) == Role::Tank ? 0 : 1);
+    take(Role::Healer, size / 5 - (RoleOf(seed.Id) == Role::Healer ? 1 : 0));
     take(Role::Damage, size - members.size());
     for (auto& [d, a] : near)
         if (a && members.size() < size)
@@ -699,6 +744,8 @@ void Director::FormSquad()
     {
         if (a != members[0] && !group->AddMember(a->Who))
             continue;
+        if (Dist(a->X, a->Y, seed.X, seed.Y) > _cfg.FormYards)
+            ::Playerbot::BotMovement::SafeTeleport(a->Who, seed.MapId, seed.X + frand(-4.f, 4.f), seed.Y + frand(-4.f, 4.f), seed.Z + 0.5f, 0.f, 0);
         squad->Bots.push_back(a->Id);
         a->Group = squad.get();
         a->Free = false;
@@ -706,7 +753,7 @@ void Director::FormSquad()
         order.map = a->MapId;
         War::Board::Get().Set(a->Id, order);
     }
-    TC_LOG_DEBUG("scripts.worldatwar", "Group of {} ({}, level {}) formed in {}.", squad->Bots.size(), SideName(Side(squad->SideIndex), false),
+    TC_LOG_DEBUG("scripts.worldatwar", "Group of {} ({}, level {}) formed: {}.", squad->Bots.size(), SideName(Side(squad->SideIndex), false),
         seed.Level, ZoneName(seed.Zone, false));
     _squads.push_back(std::move(squad));
 }
@@ -814,7 +861,7 @@ void Director::FindFights()
             bool starts = false;
             for (auto const& [bot, enemy] : { std::pair(a, h), std::pair(h, a) })
             {
-                if (bot->Real || !MayAttack(*bot, *enemy) || enemy->Level + _cfg.LevelsBelow < bot->Level || enemy->Level > bot->Level + _cfg.LevelsAbove)
+                if (bot->Real || (bot->Busy && !bot->Group) || !MayAttack(*bot, *enemy) || enemy->Level + _cfg.LevelsBelow < bot->Level || enemy->Level > bot->Level + _cfg.LevelsAbove)
                     continue;
                 if (_grudges.EnemyOf(bot->Id) == enemy->Id || (_cfg.BountyKills && _bounties.StreakOf(enemy->Id) >= _cfg.BountyKills)
                     || (bot->Group && bot->Group->Prey == enemy->Id))
@@ -1322,7 +1369,7 @@ void Director::DraftRecruits()
     {
         std::vector<std::pair<u32, Actor*>> near;
         for (Actor& a : _actors)
-            if (a.Free && !a.In && a.SideIndex == s && a.Level >= _cfg.WarMinLevel)
+            if (a.Free && !a.Busy && !a.In && a.SideIndex == s && a.Level >= _cfg.WarMinLevel)
                 near.emplace_back(a.Who->GetGuildId() && a.Who->GetGuildId() == _war->GuildId[s] ? 0 : 1, &a);
         std::ranges::sort(near, {}, &std::pair<u32, Actor*>::first);
         for (std::size_t i = 0; i < near.size() && i < 4 && _war->Bots[s].size() + coming[s] < _war->Wanted[s]; ++i)
@@ -1354,7 +1401,7 @@ void Director::DraftRecruits()
         {
             // full: a bot nobody sees and the war cannot use makes room, the new one comes when it is gone
             for (Actor& a : _actors)
-                if (a.Free && !a.In && a.Level < _cfg.WarMinLevel && !SeenByPlayer(a.MapId, a.X, a.Y, HiddenYards))
+                if (a.Free && !a.Busy && !a.In && a.Level < _cfg.WarMinLevel && !SeenByPlayer(a.MapId, a.X, a.Y, HiddenYards))
                 {
                     Services::SessionMgr().LogoutBot(a.Who->GetGUID());
                     a.Free = false;
@@ -1670,6 +1717,7 @@ void Director::Taunt(Player* bot, Player* target, Mood mood)
     if (target)
         packet.TargetGUID = target->GetGUID();
     packet.EmoteID = int32(text);
+    TC_LOG_DEBUG("scripts.worldatwar", "{} taunts {} (mood {}, emote {}).", bot->GetName(), target ? target->GetName() : "nobody", u32(mood), text);
     bot->SendMessageToSetInRange(packet.Write(), sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_TEXTEMOTE), true);
 }
 
@@ -1767,6 +1815,7 @@ std::vector<std::string> Director::Status(bool german) const
                     GuildName(_war->GuildId[s]), record->Wins, record->Losses, GuildName(_guilds.RivalOf(_war->GuildId[s]))));
     out.push_back(fmt::format(fmt::runtime(german ? "Last: {} ({:.0f} von {:.0f} MB, Tick {:.0f} ms)" : "Load: {} ({:.0f} of {:.0f} MB, tick {:.0f} ms)"),
         LoadNames[std::size_t(_guard.Level())], _memoryMb, _cfg.MemoryLimitMb, _tickAverage));
+    out.push_back(fmt::format(fmt::runtime(german ? "Eigene Rechenzeit: {:.1f} ms je Sekunde, höchstens {:.1f} ms" : "Own time: {:.1f} ms a second, {:.1f} ms at most"), _ownAverage, _ownMax));
     return out;
 }
 }

@@ -28,6 +28,15 @@ WorldAtWar.Profile = "Medium"
 #    WorldAtWar.Groups.LifeMin
 #        Description: A group stays together this long, give or take a third.
 
+#    WorldAtWar.Groups.PlayerYards
+#        Description: Every other group starts within this distance of a player. When the bot limit is
+#                     reached, groups with no player in this distance break up after two minutes, so
+#                     their bots can make room.
+#
+#    WorldAtWar.Groups.GatherYards
+#        Description: Members within this distance walk to their leader. Others join from farther off
+#                     when no player can see it.
+
 WorldAtWar.Groups.PartyPct  = 25
 WorldAtWar.Groups.Raid10Pct = 15
 WorldAtWar.Groups.Raid25Pct = 8
@@ -35,6 +44,8 @@ WorldAtWar.Groups.Raid40Pct = 12
 WorldAtWar.Groups.MaxSize   = 40
 WorldAtWar.Groups.MinLevel  = 10
 WorldAtWar.Groups.LifeMin   = 45
+WorldAtWar.Groups.PlayerYards = 2000
+WorldAtWar.Groups.GatherYards = 400
 
 ###################################################################################################
 # WORLD PVP
@@ -43,6 +54,11 @@ WorldAtWar.Groups.LifeMin   = 45
 #
 #    WorldAtWar.Pvp.Zones
 #        Description: Zone ids, separated by spaces. Capitals and starting zones do not belong here.
+#
+#    WorldAtWar.Pvp.FriendlyPct
+#        Description: Around a player in these zones and in the war zones, and among the bots that fill
+#                     the rest of the world, at most this share belongs to the player's own faction.
+#                     Without the module a normal realm is almost all friends. 100 - unchanged.
 #
 #    WorldAtWar.Pvp.SoloPct / SoloAttackPct / GroupAttackPct
 #        Description: Share of the lone bots that start fights; chance that a lone bot or a group
@@ -58,6 +74,7 @@ WorldAtWar.Groups.LifeMin   = 45
 WorldAtWar.Pvp.Enable         = 1
 WorldAtWar.Pvp.AttackPlayers  = 1
 WorldAtWar.Pvp.Zones          = "3 4 15 16 267 45 47 33 331 361 400 405 406 440 490 28 51"
+WorldAtWar.Pvp.FriendlyPct    = 50
 WorldAtWar.Pvp.SoloPct        = 35
 WorldAtWar.Pvp.SoloAttackPct  = 40
 WorldAtWar.Pvp.GroupAttackPct = 80

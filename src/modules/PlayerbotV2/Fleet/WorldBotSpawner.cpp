@@ -2434,7 +2434,7 @@ void WorldBotSpawner::DriveSpawn(uint32 now_ms, std::vector<Anchor> const& ancho
         uint8 qlo = lo, qhi = hi;           // the level range the pool query asks for (the mix reaches above the window)
         for (uint32 i = 0; i < want; ++i)
         {
-            slots.push_back(BotIsAllianceInZone(a.zone, a.alliance, urand(0, 99), FriendlyPctFor(cfg_.mix, a.zone)));
+            slots.push_back(BotIsAllianceInZone(a.zone, a.alliance, urand(0, 99), War::Board::Get().Friendly(a.zone, FriendlyPctFor(cfg_.mix, a.zone))));
             uint8 lvl = uint8(urand(lo, hi));
             if (mix)
             {
@@ -4170,7 +4170,7 @@ void WorldBotSpawner::DriveWake(uint32 now_ms, Anchor const& a, uint32 want)
                         continue;
                     }
                 }
-                c.faction_ok = IsAllianceRace(f[2].GetUInt8()) == BotIsAllianceInZone(a.zone, a.alliance, urand(0, 99), FriendlyPctFor(cfg_.mix, a.zone));
+                c.faction_ok = IsAllianceRace(f[2].GetUInt8()) == BotIsAllianceInZone(a.zone, a.alliance, urand(0, 99), War::Board::Get().Friendly(a.zone, FriendlyPctFor(cfg_.mix, a.zone)));
                 cands.push_back(c);
             } while (res->NextRow());
             // Never more than the target still lacks, and never past the global cap.
@@ -4279,7 +4279,7 @@ void WorldBotSpawner::DriveGlobalSpawn(uint32 now_ms, std::vector<Anchor> const&
     std::vector<uint8> slot_levels;
     for (uint32 i = 0; i < want; ++i)
     {
-        slots.push_back(urand(0, 99) < cfg_.friendly_pct ? g.alliance : !g.alliance);
+        slots.push_back(urand(0, 99) < War::Board::Get().FriendlyEverywhere(cfg_.friendly_pct) ? g.alliance : !g.alliance);
         slot_levels.push_back(uint8(urand(cfg_.min_level, cfg_.max_level)));
     }
     // FollowContinent: only bots saved on a continent a player is on.

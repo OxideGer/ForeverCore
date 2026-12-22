@@ -1,0 +1,43 @@
+# World at War
+
+Optional module. World bots roam alone, in groups of 5 and in raids of 10, fight the other faction in the contested zones and wage raid wars at level 60. It needs PlayerbotV2 with the world bots switched on.
+
+Build with `-DBUILD_WORLD_AT_WAR=1` (off by default). Switch on with `WorldAtWar.Enable = 1` in `worldserver.conf.d/world_at_war.conf`. `.reload config` applies changes. There are no database changes: grudges, bounties, towers and guild records live in memory and end with a restart.
+
+## What it does
+
+| Part | Behaviour |
+|---|---|
+| Groups | A share of the bots forms real groups all over the world (tank, healer, damage; guild mates first), every other one near a player. They break up after about 45 minutes. When the bot limit is reached, groups far from every player make room first. |
+| World PvP | In `Pvp.Zones` lone hunters and groups attack enemies they meet. A duel grows to 5 and then 10 a side, a fight of 8 a side in a war zone becomes a war. A side that is losing badly runs. |
+| Real players | Attacked only with the PvP flag on, never far below the bot's level, and not again for two minutes after a death. Groups hunt a flagged player in a contested zone. |
+| Faction wars | One at a time: recruit, gather, march, battle, aftermath. The size follows the bot limit, up to 40 a side. Fallen bots are out for the rest of the war. |
+| Eastern Plaguelands | Four towers change hands. While a player is in the zone they are fought over every few minutes. Players there get Echoes of Lordaeron for the towers of their faction. |
+| Taunts | Emotes at enemies, at the own faction and at players, chosen by race and occasion. |
+| Arch-enemies, bounties | A bot remembers its killer and attacks on sight. Five kills without dying put a price on a head. |
+| Reports | In chat (English, German) and, with a webhook address, on Discord. |
+
+## Commands
+
+| Command | Who | Effect |
+|---|---|---|
+| `.war` | everybody | war, groups, towers, bounties, load |
+| `.war join` / `.war leave` | everybody | fight along in the raid of the own faction |
+| `.war start [theatre]` | GM | `crownguard`, `eastwall`, `northpass`, `plaguewood`, `silithus`, `winterspring`, `burningsteppes` |
+| `.war stop` | GM | ends the war |
+
+## The bot limit and the load guard
+
+The module never raises the bot limit. The spawner does not count bots in ordinary groups and would refill their places. Bots the module owns are entered in `Fleet/WarBoard.h` and stay part of the population. Places of bots still logging in for a war are held the same way.
+
+The guard watches the memory of the process and the mean world tick. Yellow (85% of a limit): no new war. Orange (95%): no new group, raids of 10 break up. Red (105%): the war ends and free bots log out, two a second, never one a player can see and never a player's own bot. It rises at once and falls only after `Guard.HoldSec`.
+
+## Files
+
+| File | Content |
+|---|---|
+| `WarRules.h` | the rules without the server, tested in `tests/game/WorldAtWarRules.cpp` |
+| `WarDirector.*` | the director: one pass a second on the world thread |
+| `WarDiscord.cpp` | Discord posts in a thread of their own |
+| `PlayerbotV2/Fleet/WarBoard.h` | orders from the director to the bots |
+| `PlayerbotV2/Bot/States/Rules/WarRules.cpp` | how a bot carries out its order |

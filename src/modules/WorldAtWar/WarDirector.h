@@ -45,7 +45,7 @@ namespace WorldAtWar
         u32 MaxGroupSize = 40;
         u32 MinLevel = 10;
         u32 LifeMs = 45 * 60000;
-        float FormYards = 400.f, KeepYards = 1500.f;
+        float FormYards = 400.f, KeepYards = 2000.f;
 
         bool Pvp = true, AttackPlayers = true;
         std::unordered_set<u32> Zones, WarZones;
@@ -131,6 +131,7 @@ namespace WorldAtWar
         void Announce(std::string const& en, std::string const& de, bool discord);
         void Release(u64 bot);
         void SetFlag(Player* bot) const;
+        bool InPlay(Actor const& actor) const;     // near enough to a player for a group to be worth it
         bool SeenByPlayer(u32 map, float x, float y, float yards) const;
         Actor* Find(u64 id);
 
@@ -142,6 +143,9 @@ namespace WorldAtWar
         Settings _cfg;
         u32 _now = 0, _timer = 0, _nextForm = 0, _nextHunt = 0;
         double _tickAverage = 0;
+        u32 _windowMs = 0, _windowTicks = 0;
+        double _ownAverage = 0, _ownMax = 0;    // what the director itself costs
+        bool _full = false;                     // the bot limit is reached
         LoadGuard _guard;
         GroupPlan _plan;
         double _memoryMb = 0;
