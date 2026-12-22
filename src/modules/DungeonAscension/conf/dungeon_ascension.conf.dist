@@ -80,3 +80,8 @@ DungeonAscension.LateJoinSeconds = 60
 #        Default:     ""
 
 DungeonAscension.ExtraFinalBosses = ""
+
+#    Logger.scripts.dungeonascension
+#        Description: Writes tier changes, run starts and run ends to the server log.
+
+Logger.scripts.dungeonascension=3,Console Server
