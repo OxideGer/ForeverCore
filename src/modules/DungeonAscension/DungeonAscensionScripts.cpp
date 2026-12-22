@@ -114,6 +114,13 @@ namespace
         return s_enabled && map && map->IsNonRaidDungeon();
     }
 
+    // A player, or what one owns or controls. Not Unit::IsCharmedOwnedByPlayerOrPlayer: WorldObject::GetCharmerOrOwnerOrOwnGUID has its
+    // condition the wrong way round and returns an empty guid for a player.
+    bool IsOnPlayerSide(Unit const* unit)
+    {
+        return unit->IsPlayer() || unit->GetCharmerOrOwnerGUID().IsPlayer();
+    }
+
     bool IsRealPlayer(Player const* player)
     {
         return player && player->GetSession() && !player->GetSession()->IsBot();
@@ -422,7 +429,7 @@ Optional<RunInfo> Ascension::GetRunInfo(Map const* map)
 // Pets, guardians and summons of a player keep the server's rates.
 bool Ascension::BelongsToPlayer(Creature const* creature)
 {
-    if (creature->IsPet() || creature->IsCharmedOwnedByPlayerOrPlayer())
+    if (creature->IsPet() || IsOnPlayerSide(creature))
         return true;
     TempSummon const* summon = creature->ToTempSummon();
     return summon && summon->GetSummonerGUID().IsPlayer();
@@ -545,7 +552,7 @@ public:
     void OnCreatureEngage(Creature* creature, Unit* target) override
     {
         Map const* map = creature->FindMap();
-        if (!IsManaged(map) || !target || !target->IsCharmedOwnedByPlayerOrPlayer() || BelongsToPlayer(creature) || creature->IsCritter())
+        if (!IsManaged(map) || !target || !IsOnPlayerSide(target) || BelongsToPlayer(creature) || creature->IsCritter())
             return;
 
         std::unique_lock<std::shared_mutex> guard(s_lock);
