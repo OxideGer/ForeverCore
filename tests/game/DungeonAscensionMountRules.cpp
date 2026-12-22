@@ -52,7 +52,7 @@ TEST_CASE("DungeonAscensionMounts: the draw", "[dungeonascension]")
     for (int i = 0; i < 20000; ++i)
     {
         auto const draw = DrawMount(usable, random);
-        REQUIRE(draw);
+        REQUIRE(draw.has_value());
         ++wins[draw->first];
         ++items[draw->second];
     }
