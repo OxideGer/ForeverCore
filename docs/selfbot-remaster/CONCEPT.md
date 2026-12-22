@@ -2,7 +2,7 @@
 
 Module: `src/modules/SelfBotRemaster` (CMake `BUILD_SELFBOT_REMASTER`, config `SelfBotRemaster.Enable`, both off by default).
 Branch: `feature/selfbot-remaster-pbv2`, from `feature/region-hunter-pet` (76a10d02e2). Written 2026-12-22.
-Status: module and panel 3.0.0 built; not tested in the client. What is done and what is open: [STATUS.md](STATUS.md).
+Status: module and panel 2.0.0 built; not tested in the client. What is done and what is open: [STATUS.md](STATUS.md).
 
 ## 1. Why a rewrite
 
@@ -97,7 +97,7 @@ Walks are split into short segments, because the server ignores movement keys wh
 
 Bits are the panel's and never change. *Session only* = asks for confirmation, off again when the bot stops, never saved in a profile.
 
-| Bit | Feature | Old self bot | Panel 2.0.0 | Remaster |
+| Bit | Feature | Old self bot | Old panel | Remaster |
 | ---: | --- | --- | --- | --- |
 | 1 | combat | rotation | yes | routine |
 | 2 | heal | yes | yes | routine |
@@ -148,7 +148,7 @@ New in the remaster: `steer assist|drive`, `style auto|dots|standard`, `build` (
 
 Request: add-on prefix `TBM`, whisper to oneself, `selfpanel <id> <words>`. Answer: `TBM:SELF|<id>|state|attached=1 marked=0 keys=client
 mode=auto role=auto plan=0 steer=assist style=auto ... features=<mask>`, `|group|...`, `|profiles|...` or `|error|<code>`. `features`
-stays last because panel 2.0.0 checks for it at the end. The same words work as `.bot self <words>`; there the state is the line `Self-bot status: ...`.
+stays last because the old TortoiseForever panel checks for it at the end. The same words work as `.bot self <words>`; there the state is the line `Self-bot status: ...`.
 
 Some client builds do not raise the add-on event for whispers to oneself; the panel then falls back to chat commands by itself.
 
@@ -158,7 +158,7 @@ Some client builds do not raise the add-on event for whispers to oneself; the pa
 | --- | --- | --- |
 | 1 | Rules, build recognition, avoidance geometry, tests | untouched |
 | 2 | LazyKey options, sessions, commands, panel protocol, profiles | module takes the self commands only while enabled |
-| 3 | Panel 3.0.0 with the new functions | untouched |
+| 3 | Panel 2.0.0 with the new functions | untouched |
 | 4 | Test in the client by the user | untouched |
 | 5 | Own rotations: condition engine, storage, editor, export and import (section 4a); built before phase 4 on the wish of the user | untouched |
 | 6 | Remove the old self bot from PlayerbotV2 | after the test in the client; questing goes with it |
