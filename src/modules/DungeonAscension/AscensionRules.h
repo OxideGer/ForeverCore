@@ -102,70 +102,78 @@ namespace Ascension
         }
     };
 
-    enum class Event : uint8_t { None, TierRaised, Started, Wiped, Finished };
-    enum class ChoiceResult : uint8_t { Ok, RunActive, BelowMinimum };
+    enum class Event : uint8_t { None, TierRaised, Locked, Finished };
+    enum class ChoiceResult : uint8_t { Ok, Locked, Fighting, BelowMinimum };
 
-    // One dungeon copy. A run starts with the first fight and ends with the last boss or when nobody inside is alive.
+    // One dungeon copy. The tier follows the group and the leader's choice until the first boss dies. From then on it is locked until
+    // the last boss dies, also over a wipe: otherwise a group could kill all but one boss on Casual and take the last one on Mythic.
     class Run
     {
     public:
         Tier GetTier() const { return _tier; }
         uint32_t GetMembers() const { return _members; }
-        bool IsActive() const { return _active; }
+        bool IsActive() const { return _active; }   // between the first fight and the last boss or a wipe
+        bool IsLocked() const { return _locked; }
         Factors GetFactors(Balance const& balance) const { return balance.For(_tier, _members); }
 
         // Called regularly with who is inside.
-        Event Update(Balance const& balance, uint32_t inside, uint32_t alive, uint64_t nowMs)
+        Event Update(Balance const& balance, uint32_t inside, uint32_t alive)
         {
-            if (_active)
-            {
-                if (!alive)
-                {
-                    End(balance, inside);
-                    return inside ? Event::Wiped : Event::None;
-                }
+            if (!alive)
+                _active = false;
 
-                // Members who come late make the enemies stronger; members who leave do not make them weaker.
-                _members = std::max(_members, inside);
-                if (InGrace(balance, nowMs))
-                    return RaiseTo(balance.MinimumTier(_members));
+            // During a run, members who come late make the enemies stronger and members who leave do not make them weaker.
+            _members = _active ? std::max(_members, inside) : inside;
+            if (_locked)
                 return Event::None;
-            }
 
-            if (!inside)
-            {
-                _chosen = _tier = Tier::Casual;
-                _members = 0;
-                return Event::None;
-            }
-
-            _members = inside;
             Tier const before = _tier;
-            _tier = std::max(_chosen, balance.MinimumTier(inside));
+            Tier const lowest = std::max(_chosen, balance.MinimumTier(_members));
+            _tier = _active ? std::max(_tier, lowest) : lowest;
             return _tier > before ? Event::TierRaised : Event::None;
         }
 
-        Event Engage(uint64_t nowMs)
+        void Engage(uint64_t nowMs)
         {
             if (_active)
-                return Event::None;
+                return;
             _active = true;
             _startedMs = nowMs;
-            return Event::Started;
+        }
+
+        Event BossKilled()
+        {
+            if (_locked)
+                return Event::None;
+            _locked = true;
+            return Event::Locked;
         }
 
         Event Finish(Balance const& balance)
         {
             if (!_active)
                 return Event::None;
-            End(balance, _members);
+            _active = _locked = false;
+            _chosen = Tier::Casual;
+            _tier = balance.MinimumTier(_members);
             return Event::Finished;
         }
 
-        ChoiceResult Choose(Balance const& balance, Tier tier)
+        // May the difficulty be changed now? A game master always may.
+        ChoiceResult CanChange(bool fighting, bool gameMaster) const
         {
-            if (_active)
-                return ChoiceResult::RunActive;
+            if (gameMaster)
+                return ChoiceResult::Ok;
+            if (_locked)
+                return ChoiceResult::Locked;
+            // creatures in a fight keep their stats: a boss begun on Casual would leave the loot of the new tier
+            return fighting ? ChoiceResult::Fighting : ChoiceResult::Ok;
+        }
+
+        ChoiceResult Choose(Balance const& balance, Tier tier, bool fighting, bool gameMaster)
+        {
+            if (ChoiceResult const result = CanChange(fighting, gameMaster); result != ChoiceResult::Ok)
+                return result;
             if (tier < balance.MinimumTier(_members))
                 return ChoiceResult::BelowMinimum;
             _chosen = _tier = tier;
@@ -173,36 +181,22 @@ namespace Ascension
         }
 
         // May one more member enter? `bossFight`: a newcomer in the middle of a boss fight would fight a boss made for fewer.
+        // Who died or lost the connection may always come back.
         bool CanEnter(Balance const& balance, uint32_t inside, bool bossFight, uint64_t nowMs) const
         {
-            if (!_active || inside < _members || InGrace(balance, nowMs))
+            if (inside < _members)
                 return true;
-            return !bossFight && inside < balance.MaxMembers(_tier);
+            if (_locked && inside >= balance.MaxMembers(_tier))
+                return false;
+            return !_active || !bossFight || nowMs < _startedMs + balance.LateJoinMs;
         }
 
     private:
-        bool InGrace(Balance const& balance, uint64_t nowMs) const { return nowMs < _startedMs + balance.LateJoinMs; }
-
-        Event RaiseTo(Tier tier)
-        {
-            if (tier <= _tier)
-                return Event::None;
-            _tier = tier;
-            return Event::TierRaised;
-        }
-
-        void End(Balance const& balance, uint32_t inside)
-        {
-            _active = false;
-            _members = inside;
-            _chosen = Tier::Casual;
-            _tier = balance.MinimumTier(inside);
-        }
-
         Tier _tier = Tier::Casual;
         Tier _chosen = Tier::Casual;
         uint32_t _members = 0;
         bool _active = false;
+        bool _locked = false;
         uint64_t _startedMs = 0;
     };
 }

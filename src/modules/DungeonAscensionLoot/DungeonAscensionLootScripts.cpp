@@ -30,7 +30,6 @@
 #include "ChatCommand.h"
 #include "Config.h"
 #include "Creature.h"
-#include "Formulas.h"
 #include "ItemTemplate.h"
 #include "Log.h"
 #include "Loot.h"
@@ -198,16 +197,6 @@ namespace
         return added;
     }
 
-    // Extra loot only from enemies that still give experience to the highest member, or a level 60 would farm low dungeons.
-    bool IsWorthy(Creature const* creature)
-    {
-        uint8 highest = 0;
-        for (MapReference const& ref : creature->GetMap()->GetPlayers())
-            if (Player const* player = ref.GetSource(); player && !player->IsGameMaster())
-                highest = std::max<uint8>(highest, player->GetLevel());
-        return creature->GetLevel() > Trinity::XP::GetGrayLevel(highest);
-    }
-
     void LoadSettings()
     {
         static constexpr std::array<char const*, TierCount> Names = { "Casual", "Challenging", "Hard", "Heroic", "VeryHard", "Mythic" };
@@ -237,6 +226,16 @@ namespace
         s_enabled = sConfigMgr->GetBoolDefault("DungeonAscension.Loot.Enable", false);
     }
 }
+
+class LootExtension : public Extension
+{
+public:
+    void AppendHubState(Map const* /*map*/, std::string& state) const override
+    {
+        if (s_enabled)
+            state += " loot=1";
+    }
+};
 
 class dungeon_ascension_loot_world : public WorldScript
 {
@@ -269,7 +268,7 @@ public:
         Optional<RunInfo> const run = GetRunInfo(creature->GetMap());
         if (!run || !run->Active || run->Difficulty == Tier::Casual)
             return;
-        if (s_requireLevel && !IsWorthy(creature))
+        if (s_requireLevel && !IsWorthwhile(creature))
             return;
 
         if (!GetLootTableInfo(lootId).Boss)
@@ -345,6 +344,8 @@ public:
 
 void AddSC_dungeon_ascension_loot()
 {
+    static LootExtension extension;
+    RegisterExtension(&extension);
     new dungeon_ascension_loot_world();
     new dungeon_ascension_loot_creature();
     new dungeon_ascension_loot_command();

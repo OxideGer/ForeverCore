@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="FCHUB_TOGGLE" header="FCHUB" category="ADDONS">
+        ForeverCoreHub_Toggle()
+    </Binding>
+</Bindings>

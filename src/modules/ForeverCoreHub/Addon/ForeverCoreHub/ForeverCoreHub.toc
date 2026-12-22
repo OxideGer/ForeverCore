@@ -1,0 +1,38 @@
+## Interface: 16001
+## Title: ForeverCore Hub |cff9fd4ffv1.0.0|r
+## Notes: The server modules of a ForeverCore realm in one window: state, commands and choices. |n/hub — open
+## Notes-deDE: Die Servermodule eines ForeverCore-Realms in einem Fenster: Status, Befehle und Auswahl. |n/hub – öffnen
+## Notes-esES: Los módulos de un reino ForeverCore en una ventana: estado, comandos y opciones. |n/hub: abrir
+## Notes-esMX: Los módulos de un reino ForeverCore en una ventana: estado, comandos y opciones. |n/hub: abrir
+## Notes-frFR: Les modules d'un royaume ForeverCore dans une fenêtre : état, commandes et choix. |n/hub : ouvrir
+## Notes-itIT: I moduli di un reame ForeverCore in una finestra: stato, comandi e scelte. |n/hub: apri
+## Notes-koKR: ForeverCore 서버 모듈을 한 창에서: 상태, 명령어, 선택. |n/hub: 열기
+## Notes-ptBR: Os módulos de um reino ForeverCore em uma janela: estado, comandos e opções. |n/hub: abrir
+## Notes-ruRU: Модули сервера ForeverCore в одном окне: состояние, команды и выбор. |n/hub — открыть
+## Notes-zhCN: 在一个窗口中查看 ForeverCore 服务器模块：状态、命令和选项。|n/hub 打开
+## Notes-zhTW: 在一個視窗中查看 ForeverCore 伺服器模組：狀態、指令和選項。|n/hub 開啟
+## Author: Tempritscher
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Misc_Rune_01
+## SavedVariables: ForeverCoreHubDB
+
+Locales\deDE.lua
+Locales\esES.lua
+Locales\esMX.lua
+Locales\frFR.lua
+Locales\itIT.lua
+Locales\koKR.lua
+Locales\ptBR.lua
+Locales\ruRU.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
+
+Core.lua
+Net.lua
+Theme.lua
+Controls.lua
+Window.lua
+Page_Modules.lua
+Module_DungeonAscension.lua
+Page_Settings.lua
+System.lua

@@ -6,7 +6,7 @@
 #    DungeonAscension.Enable
 #        Description: Six difficulty tiers for dungeons (not raids). The number of members inside
 #                     (players and bots) sets the lowest tier, the group leader may raise it with
-#                     ".ascension <tier>" until the first fight.
+#                     ".ascension <tier>" until the first boss dies.
 #                     Instance.MaxPlayers.Dungeon must be above 5 to let bigger groups in.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
@@ -67,9 +67,9 @@ DungeonAscension.MaxHealth = 40
 DungeonAscension.MaxDamage = 6
 
 #    DungeonAscension.LateJoinSeconds
-#        Description: How long after the first fight members may still arrive and raise the tier
-#                     (0 - 600). Afterwards only as many as the tier allows can enter, and nobody new
-#                     during a boss fight.
+#        Description: How long after the first fight members may still arrive during a boss fight
+#                     (0 - 600). Between the fights they may arrive at any time. After the first boss
+#                     only as many as the tier allows can enter.
 #        Default:     60
 
 DungeonAscension.LateJoinSeconds = 60
@@ -82,6 +82,6 @@ DungeonAscension.LateJoinSeconds = 60
 DungeonAscension.ExtraFinalBosses = ""
 
 #    Logger.scripts.dungeonascension
-#        Description: Writes tier changes, run starts and run ends to the server log.
+#        Description: Writes tier changes, locks and finished runs to the server log.
 
 Logger.scripts.dungeonascension=3,Console Server
