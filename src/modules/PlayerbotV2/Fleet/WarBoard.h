@@ -96,6 +96,18 @@ public:
     bool Strict() const { return strict_.load(std::memory_order_relaxed); }
     void SetStrict(bool strict) { strict_.store(strict, std::memory_order_relaxed); }
 
+    // Bots in a war die often on one spot: that is no death loop, they stay online (WorldBotSpawner::DriveSpiralLogout).
+    void SetFighters(std::unordered_set<std::uint64_t> bots)
+    {
+        std::unique_lock lock(mutex_);
+        fighters_ = std::move(bots);
+    }
+    bool Fighter(std::uint64_t bot) const
+    {
+        std::shared_lock lock(mutex_);
+        return fighters_.contains(bot);
+    }
+
     // In these zones, and among the bots that fill the rest of the world, the player's own faction gets at most `pct` percent:
     // without an enemy there is no war. 100 = the spawner's own mix.
     void SetMix(std::uint32_t pct, std::unordered_set<std::uint32_t> zones)
@@ -118,6 +130,7 @@ public:
 private:
     std::uint32_t                            mix_pct_ = 100;
     std::unordered_set<std::uint32_t>        mix_zones_;
+    std::unordered_set<std::uint64_t>        fighters_;
     mutable std::shared_mutex                mutex_;
     std::unordered_map<std::uint64_t, Order> orders_;
     std::atomic<std::uint32_t>               count_{ 0 };

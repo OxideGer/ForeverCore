@@ -1380,6 +1380,7 @@ void WorldBotSpawner::DriveSpiralLogout(uint32 now_ms)
         if (!bot || !bot->IsInWorld())                                   held = "not_in_world";
         else if (bot->IsBeingTeleported())                               held = "teleporting";
         else if (!owner_.IsAmbientBot(id, bot))                          held = "not_ambient";
+        else if (War::Board::Get().Fighter(uint64(id)))                  held = "war";
         else if (Group const* grp = bot->GetGroup())
         {
             // A group of world bots only (quest party, bot-led finder group) does not keep a looping member online: it leaves the

@@ -1532,6 +1532,9 @@ void Director::StepWar()
                 ++facts.Ready[s];
         }
     }
+    std::unordered_set<u64> fighters(_war->Bots[0].begin(), _war->Bots[0].end());
+    fighters.insert(_war->Bots[1].begin(), _war->Bots[1].end());
+    War::Board::Get().SetFighters(std::move(fighters));
     for (Actor* a : sides[0])
         for (Actor* h : sides[1])
             facts.Contact = facts.Contact || (a->MapId == h->MapId && Dist(a->X, a->Y, h->X, h->Y) < SightYards);
@@ -1769,6 +1772,7 @@ void Director::EndWar()
         Release(r.Bot);
     _recruits.clear();
     War::Board::Get().SetSlotHold(0);
+    War::Board::Get().SetFighters({});
     for (Actor& a : _actors)
         a.InWar = false;
     _war.reset();
