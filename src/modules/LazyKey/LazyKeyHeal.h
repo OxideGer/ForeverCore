@@ -98,4 +98,19 @@ inline Choice PickHeal(Input const& in)
     return Nothing("small gap: no heal yet");
 }
 
+// The healer's own mana, when nobody is in danger: the big mana spells come before the next heal, because a healer heals all the time.
+inline Choice HealerMana(Input const& in)
+{
+    using namespace Id;
+    if (!in.in_combat || (in.has_healee && in.healee_hp_pct <= 50)) return Nothing("");
+    if (in.cls == kShaman)
+    {
+        if (in.mana_pct <= 40 && Can(in, ManaTideTotem)) return Cast(ManaTideTotem, At::Self, "healer: Mana Tide Totem");
+        if (in.mana_pct < 60 && !OnSelf(in, WaterShield) && Can(in, WaterShield)) return Cast(WaterShield, At::Self, "healer: Water Shield");
+    }
+    if (in.cls == kDruid && (in.form == Form::None || in.form == Form::Moonkin) && in.mana_pct <= 25 && Can(in, Innervate))
+        return Cast(Innervate, At::Self, "healer: Innervate");
+    return Nothing("");
+}
+
 } // namespace LazyKey

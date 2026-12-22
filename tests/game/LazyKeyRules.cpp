@@ -339,7 +339,7 @@ TEST_CASE("LazyKey module: A paladin Consecrates with three fighting enemies aro
     CHECK(Pick(in).spell == Id::HolyStrike);
     in.enemies_close = 3;
     CHECK(Pick(in).spell == Id::Consecration);
-    in.mana_pct = 20;
+    in.mana_pct = 25;
     CHECK(Pick(in).spell == Id::HolyStrike);       // saving mana
 
     Input tank = Fresh(kPaladin, Role::Tank);
@@ -381,4 +381,34 @@ TEST_CASE("LazyKey: the press starts the swing where it makes sense", "[LazyKey]
     REQUIRE(WantsAutoAttack(warrior));
 
     REQUIRE_FALSE(WantsAutoAttack(Fresh(kMage)));
+}
+
+TEST_CASE("LazyKey module: A healer looks after its own mana while nobody is in danger", "[LazyKey]")
+{
+    Input shaman = Fresh(kShaman, Role::Heal);
+    shaman.healee_hp_pct = 70;                          // somebody always needs a heal
+    shaman.mana_pct = 40;
+    CHECK(Pick(shaman).spell == Id::ManaTideTotem);
+    Drop(shaman.ready, Id::ManaTideTotem);
+    CHECK(Pick(shaman).spell == Id::WaterShield);
+    shaman.on_self = { Id::WaterShield };
+    CHECK(Pick(shaman).spell == Id::HealingWave);
+
+    Input druid = Fresh(kDruid, Role::Heal);
+    druid.healee_hp_pct = 70;
+    druid.on_healee = { Id::Rejuvenation };
+    druid.mana_pct = 26;
+    CHECK(Pick(druid).spell == Id::HealingTouch);
+    druid.mana_pct = 25;
+    CHECK(Pick(druid).spell == Id::Innervate);
+    druid.healee_hp_pct = 30;                           // a life goes first
+    CHECK(Pick(druid).spell != Id::Innervate);
+
+    Input priest = Fresh(kPriest, Role::Heal);
+    priest.mana_pct = 30;
+    CHECK(Pick(priest).spell == 0);                     // no wand: wait
+    priest.wand = true;
+    CHECK(Pick(priest).spell == Id::Shoot);
+    priest.auto_shooting = true;
+    CHECK(Pick(priest).spell == 0);
 }

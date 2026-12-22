@@ -166,7 +166,7 @@ inline Choice FeralDps(Input const& in)
 // Support: main: the PvE build players actually play; tested and tuned first, a failure blocks a ship (31/0/13 and its PvE flex builds; the PvP 33/0/18 rides along: fringe).
 // Balance (every Balance build) and, when nobody needs a heal, Restoration. Never Cat Form. Moonkin Form for damage; Insect Swarm, then
 // Moonfire (dropped first when mana is short) on a target that lasts; Starfire on Eclipse charges or Clearcasting; Wrath to bank Eclipse
-// and as the low-mana spam. Innervate on self at 10 % mana. Before Eclipse (levelling): Starfire at good mana, Wrath when low.
+// and as the low-mana spam. Innervate on self at 20 % mana (it takes 20 s to pay out). Before Eclipse (levelling): Starfire at good mana, Wrath when low.
 inline Choice BalanceDps(Input const& in)
 {
     using namespace Id;
@@ -182,7 +182,7 @@ inline Choice BalanceDps(Input const& in)
     if (!in.has_target) return Nothing("no target");
     if (!in.target_in_range) return Nothing("target out of range");
     bool const lasts = DruidTargetLasts(in);
-    if (in.in_combat && in.mana_pct <= 10 && Can(in, Innervate)) return Cast(Innervate, At::Self, "10 % mana: Innervate");
+    if (in.in_combat && in.mana_pct <= 20 && Can(in, Innervate)) return Cast(Innervate, At::Self, "20 % mana: Innervate");
     // One druid's Faerie Fire is enough: none if anyone's (or a feral's) is on the target.
     if ((in.target_boss || in.target_player) && !Find(in.target_auras_any, FaerieFire) && !Find(in.target_auras_any, FaerieFireFeral)
         && Can(in, FaerieFire))

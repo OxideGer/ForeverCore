@@ -173,6 +173,8 @@ TEST_CASE("SelfBotRemaster: switches take spells out of the rotation", "[selfbot
     CHECK(Allowed(kDefault & ~uint32_t(Combat), Id::Heal, false));
     CHECK(!Allowed(kDefault & ~uint32_t(Heal), Id::Heal, false));
     CHECK(!Allowed(kDefault & ~uint32_t(DotManagement), Id::ShadowWordPain, false));
+    CHECK(!Allowed(kDefault & ~uint32_t(ManaManagement), Id::SealOfWisdom, false));
+    CHECK(!Allowed(kDefault & ~uint32_t(ManaManagement), 1454 /* Life Tap */, false));
     CHECK(Allowed(kDefault & ~uint32_t(AoeAggro), Id::ThunderClap, false));
     CHECK(!Allowed(kDefault & ~uint32_t(AoeAggro), Id::ThunderClap, true));
     // With everything on, nothing is missing from any class's list.

@@ -387,3 +387,56 @@ TEST_CASE("LazyLock module: Without a wand Shadow Bolt goes on to 5 percent mana
     in.mana_pct = 3;
     CHECK(Pick(in) == None);
 }
+
+TEST_CASE("LazyLock module: Life Tap keeps every build's filler going, early while healthy", "[LazyLock]")
+{
+    // The markers of each build: Leveling, Wrack, SM Ruin, Demonology Fire and Shadow, Destruction, and damage over time only.
+    struct Case { uint64_t known; uint32_t talents; bool dots; };
+    for (Case const& c : { Case{ 0, 0, false }, Case{ Bit(Wrack), 0, false }, Case{ 0, TBit(ShadowMastery), false }, Case{ 0, TBit(DemonicPact) | TBit(ImprovedImp), false },
+             Case{ 0, TBit(DemonicPact), false }, Case{ Bit(Incinerate), 0, false }, Case{ 0, TBit(ShadowMastery), true } })
+    {
+        Input in = Fresh();
+        in.known |= c.known;
+        in.talents = c.talents;
+        in.dots_only = c.dots;
+        in.on_target = Bit(BaneOfAgony) | Bit(BaneOfDoom) | Bit(CurseOfElements) | Bit(Corruption) | Bit(Immolate) | Bit(SiphonLife);
+        in.ready &= ~(Bit(Conflagrate) | Bit(DrainSoul) | Bit(AmplifyCurse));
+        in.mana_pct = 60;
+        CHECK(Pick(in) != LifeTap);
+        in.mana_pct = 59;
+        CHECK(Pick(in) == LifeTap);
+        in.hp_pct = 79;
+        CHECK(Pick(in) != LifeTap);
+        in.mana_pct = 39;
+        CHECK(Pick(in) == LifeTap);
+        in.hp_pct = 49;
+        CHECK(Pick(in) != LifeTap);
+        in.hp_pct = 100;
+        in.target_hp_pct = 20;                          // about to die: after the fight
+        CHECK(Pick(in) != LifeTap);
+    }
+}
+
+TEST_CASE("LazyLock module: Life Tap in need: from half health alone, from 40 percent with healers around", "[LazyLock]")
+{
+    Input in = Fresh();
+    in.mana_pct = 25;
+    in.hp_pct = 45;
+    CHECK(Pick(in) != LifeTap);
+    in.in_group = true;
+    CHECK(Pick(in) == LifeTap);
+}
+
+TEST_CASE("LazyLock module: Life Tap fills the mana between fights, not below 70 percent health", "[LazyLock]")
+{
+    Input in = Fresh();
+    in.has_target = false;
+    in.in_combat = false;
+    in.mana_pct = 79;
+    CHECK(Pick(in) == LifeTap);
+    in.hp_pct = 69;
+    CHECK(Pick(in) == None);
+    in.hp_pct = 100;
+    in.mana_pct = 80;
+    CHECK(Pick(in) == None);
+}

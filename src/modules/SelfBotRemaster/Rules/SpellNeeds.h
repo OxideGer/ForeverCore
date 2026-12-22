@@ -73,7 +73,7 @@ inline uint32_t NeedsOf(uint32_t spell, bool tank)
         case DivineFavor: case ShamanSwiftness: case DruidSwiftness: case 20572: case 20554: case 1259821 /* racials */:
             return Cooldowns;
         // mana back
-        case Evocation: case Innervate: case ManaTideTotem: case 1454 /* Life Tap */:
+        case Evocation: case Innervate: case ManaTideTotem: case SealOfWisdom: case 1454 /* Life Tap */:
             return ManaManagement;
         // damage over time
         case Rend: case SerpentSting: case Garrote: case Rupture: case ShadowWordPain: case DevouringPlague: case FlameShock:

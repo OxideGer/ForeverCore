@@ -192,7 +192,7 @@ TEST_CASE("LazyKey paladin: Shockadin Holy Shocks out of melee and saves Consecr
     CHECK(Pick(in).spell == Id::HolyShock);
     in.target_in_melee = true;
     Drop(in.ready, Id::Judgement);
-    in.mana_pct = 20;
+    in.mana_pct = 25;
     CHECK(Pick(in).spell == Id::HolyStrike);
 }
 
@@ -241,4 +241,31 @@ TEST_CASE("LazyKey paladin: out of combat Blessing of Might and Retribution Aura
     heal.role = Role::Heal;
     heal.on_self = { Id::SealOfCommand };
     CHECK(Pick(heal).spell == Id::SealOfRighteousness);      // nobody hurt: fights as a Shockadin
+}
+
+TEST_CASE("LazyKey module: A paladin short on mana swings with Seal of Wisdom until half is back", "[LazyKey]")
+{
+    for (Role role : { Role::Dps, Role::Tank })
+        for (Input in : { UwBuild(), ShockBuild() })
+        {
+            in.role = role;
+            in.on_self = { Id::SealOfRighteousness, Id::SealOfCommand, Id::RighteousFury };
+            in.mana_pct = 21;
+            CHECK(Pick(in).spell != Id::SealOfWisdom);
+            in.mana_pct = 20;
+            CHECK(Pick(in).spell == Id::SealOfWisdom);
+            in.target_hp_pct = 25;                      // nearly dead: not worth the seal
+            CHECK(Pick(in).spell != Id::SealOfWisdom);
+            in.target_hp_pct = 100;
+            in.on_self = { Id::SealOfWisdom, Id::RighteousFury };
+            in.mana_pct = 49;
+            CHECK(Pick(in).spell == Id::Judgement);     // kept, and judged
+            in.mana_pct = 50;
+            uint32_t const next = Pick(in).spell;
+            CHECK((next == Id::SealOfCommand || next == Id::SealOfRighteousness));
+            in.mana_pct = 15;                           // Mana Management off
+            in.blocked = { Id::SealOfWisdom };
+            in.on_self = { Id::SealOfRighteousness, Id::SealOfCommand, Id::RighteousFury };
+            CHECK(Pick(in).spell == Id::Judgement);
+        }
 }

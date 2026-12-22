@@ -7,7 +7,7 @@ local version = GetBuildInfo and GetBuildInfo()
 ns.forever = type(version) == "string" and (version:match("^1%.60%.%d+$") or version:match("^1%.60%.%d+%.%d+$"))
 if not ns.forever then return end
 
-ns.VERSION     = "3.0.1"
+ns.VERSION     = "2.0.0"
 ns.CREDITS     = "Tempritscher"
 ns.DISCORD_URL = "https://discord.gg/XQQFeCHJJR"
 ns.TORTOISE_DISCORD_URL = "https://discord.gg/EsDqre8zEW"

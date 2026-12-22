@@ -158,7 +158,7 @@ struct Status
     int own = 0;                        // the player's own rotation: 0 none, 1 plays, 2 is for another tree
 };
 
-// The state body. `features` stays last: panel 2.0.0 looks for it at the end.
+// The state body. `features` stays last: the old TortoiseForever panel looks for it at the end.
 inline std::string StateText(Settings const& s, Status const& st)
 {
     std::string out = st.attached ? "attached=1" : "attached=0";

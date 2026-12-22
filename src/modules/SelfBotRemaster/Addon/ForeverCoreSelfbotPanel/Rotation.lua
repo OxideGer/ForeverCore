@@ -222,11 +222,32 @@ function R.Find(name)
     end
 end
 
+-- The ready-made ones of the class, the played tree first: { name, text, ready = true }, the same tables every time.
+local ready
+function R.Ready()
+    if not ready then
+        local _, class = UnitClass("player")
+        ready = {}
+        for i, e in ipairs(ns.Examples[class] or {}) do ready[i] = { name = e.name, text = e.text, ready = true, at = i, tree = R.Parse(e.text).tree } end
+    end
+    local mine = ns.build and tonumber(ns.build.tree) or 0
+    table.sort(ready, function(a, b)
+        local x, y = a.tree == mine, b.tree == mine
+        if x ~= y then return x end
+        return a.at < b.at
+    end)
+    return ready
+end
+
+function R.FindReady(name)
+    for _, item in ipairs(R.Ready()) do if item.name == name then return item end end
+end
+
 function R.FreeName(name)
-    if not R.Find(name) then return name end
+    if not R.Find(name) and not R.FindReady(name) then return name end
     for i = 2, 99 do
         local try = name:sub(1, 21) .. "-" .. i
-        if not R.Find(try) then return try end
+        if not R.Find(try) and not R.FindReady(try) then return try end
     end
     return name
 end
@@ -307,6 +328,6 @@ end
 
 -- Is this the one the server has, and was it changed here since?
 function R.IsActive(item)
-    if not (R.active and R.active.name == item.name) then return false, false end
+    if not (R.active and R.active.name == item.name) or (item.ready and R.Find(item.name)) then return false, false end
     return true, ns.DB.sentRotation[Me()] ~= item.text
 end

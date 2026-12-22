@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: ForeverCore Selfbot Panel |cff9fd4ffBeta v3.0.1|r
+## Title: ForeverCore Selfbot Panel |cff9fd4ffBeta v2.0.0|r
 ## Notes: Switch board for the ForeverCore self bot: start and stop it, every feature, mode, role, profiles and group status with one click. |n/tfsb — open; Options > AddOns — settings.
 ## Notes-deDE: Schaltzentrale für den ForeverCore-Selfbot: starten und stoppen, jede Funktion, Modus, Rolle, Profile und Gruppenstatus per Klick. |n/tfsb – öffnen; Optionen > AddOns – Einstellungen.
 ## Notes-esES: Panel de control del self-bot de ForeverCore: activarlo, cada función, modo, rol, perfiles y estado del grupo con un clic. |n/tfsb: abrir; Opciones > Accesorios: ajustes.
@@ -15,7 +15,7 @@
 ## X-Credits: Tempritscher
 ## X-Discord: https://discord.gg/XQQFeCHJJR
 ## X-Discord-TortoiseBots: https://discord.gg/EsDqre8zEW
-## Version: 3.0.1
+## Version: 2.0.0
 ## IconTexture: Interface\Icons\INV_Misc_Head_ClockworkGnome_01
 ## SavedVariables: TortoiseForeverSelfbotPanelDB
 
