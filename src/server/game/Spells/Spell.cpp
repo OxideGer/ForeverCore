@@ -2077,7 +2077,11 @@ void Spell::SelectEffectTypeImplicitTargets(SpellEffectInfo const& spellEffectIn
                             return;
 
                         if (spellEffectInfo.Effect == SPELL_EFFECT_SUMMON_PLAYER)
+                        {
+                            TC_LOG_INFO("playerbot.v2", "[ritual] summon request from {} to {}{}", caster->GetName(), player->GetName(),
+                                player->HasSummonPending() ? " (not sent: one is still open)" : "");
                             player->SendSummonRequestFrom(caster);
+                        }
                         else
                             caster->CastSpell(player, spellEffectInfo.TriggerSpell, true);
                     });

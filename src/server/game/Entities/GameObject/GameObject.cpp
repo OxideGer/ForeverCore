@@ -3811,6 +3811,11 @@ void GameObject::Use(Unit* user, bool ignoreCastInProgress /*= false*/)
     else
         castResult = CastSpell(user, spellId, spellArgs);
 
+    if (GetGoType() == GAMEOBJECT_TYPE_RITUAL)
+        TC_LOG_INFO("playerbot.v2", "[ritual] {} (entry {}) complete: spell {} by {}, target at the start {}, target now {}, cast result {}",
+            GetGUID().ToString(), GetEntry(), spellId, spellCaster ? spellCaster->GetName() : GetName(), m_ritualTargetGUID.ToString(),
+            spellCaster ? spellCaster->GetTarget().ToString() : std::string("-"), uint32(castResult));
+
     if (castResult == SPELL_FAILED_SUCCESS)
     {
         if (addUse)
