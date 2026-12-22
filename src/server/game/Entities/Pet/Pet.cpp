@@ -1803,6 +1803,10 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 SetStatFlatModifier(UNIT_MOD_ARMOR, BASE_VALUE, float(pInfo->armor));
         }
     }
+    // A player's guardian has its create health alone too: Creature::UpdateLevelDependantStats left the health of the level it was created at in
+    // the flat modifier, and Guardian::UpdateMaxHealth adds the two up.
+    else if (!IsPet() && GetOwner()->IsCharmedOwnedByPlayerOrPlayer())
+        SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, 0.0f);
 
     UpdateAllStats();
 
