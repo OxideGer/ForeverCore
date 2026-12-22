@@ -1,6 +1,6 @@
 # SelfBot Remaster PBv2 - status (2026-12-22)
 
-Concept: [CONCEPT.md](CONCEPT.md). Nothing here was played in the client yet: "built" means compiled and, where named, tested as a rule.
+Concept: [CONCEPT.md](CONCEPT.md). Deployed on the beta server on 2026-12-22 (switched on there), not started yet. Nothing here was played in the client yet: "built" means compiled and, where named, tested as a rule.
 
 ## Try it
 
