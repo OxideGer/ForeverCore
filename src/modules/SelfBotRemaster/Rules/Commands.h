@@ -20,6 +20,7 @@
 #pragma once
 
 #include "Features.h"
+#include "Rotation.h"
 
 #include <vector>
 
@@ -31,6 +32,7 @@ enum class Ask : uint8_t
     State,          // settings changed or asked for: answer with the state
     Start, Stop, Pull, Group, Build, Help,
     ProfileList, ProfileSave, ProfileLoad, ProfileDelete,
+    RotationShow, RotationClear, RotationPut,       // put: `text` is the name; the words hold the piece
     Error           // `text` is the error code
 };
 
@@ -121,6 +123,16 @@ inline Reading Read(std::vector<std::string> const& w, uint8_t cls, Settings& s)
         return { ask, std::string(arg(2)) };
     }
 
+    if (verb == "rotation")
+    {
+        if (arg(1).empty() || arg(1) == "show") return { Ask::RotationShow, {} };
+        if (arg(1) == "clear") return { Ask::RotationClear, {} };
+        // rotation put <n>/<count> <name> <piece>
+        if (arg(1) != "put" || arg(4).empty()) return bad("bad-value");
+        if (!ValidProfileName(arg(3))) return bad("profile-name");
+        return { Ask::RotationPut, std::string(arg(3)) };
+    }
+
     bool const on = arg(1) == "on", off = arg(1) == "off";
     if (verb == "plan")
     {
@@ -143,6 +155,7 @@ struct Status
     bool attached = false;
     std::string_view goal = "idle";     // what the session is doing, one word
     int tree = 0;                       // talent tree played, 0 = unknown
+    int own = 0;                        // the player's own rotation: 0 none, 1 plays, 2 is for another tree
 };
 
 // The state body. `features` stays last: panel 2.0.0 looks for it at the end.
@@ -159,6 +172,7 @@ inline std::string StateText(Settings const& s, Status const& st)
     out += " style=";
     out += kStyleNames[size_t(s.style)];
     out += " tree=" + std::to_string(st.tree);
+    out += " own=" + std::to_string(st.own);
     out += " goal=";
     out += st.goal;
     out += " features=" + std::to_string(s.features);

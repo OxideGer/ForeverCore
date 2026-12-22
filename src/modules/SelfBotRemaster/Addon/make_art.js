@@ -1,5 +1,5 @@
 // Draws the panel's textures (white shapes with alpha, tinted in the game): node make_art.js [folder for PNG copies]
-// round.tga  filled rounded square, cut into nine parts by Theme.lua   shadow.tga  the same, blurred   icons.tga  4 x 4 symbols
+// round.tga  filled rounded square, cut into nine parts by Theme.lua   shadow.tga  the same, blurred   icons.tga  4 x 8 symbols
 // disc.tga, pill.tga  the switch
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const out = path.join(__dirname, 'TortoiseForeverSelfbotPanel', 'Art');
@@ -83,10 +83,16 @@ const icons = [
     cut(any(rrect(9, 13, 46, 32, 9), poly([[18, 42], [34, 42], [18, 56]])), any(disc(22, 29, 3.4), disc(32, 29, 3.4), disc(42, 29, 3.4))),         // chat
     any(rrect(12, 24, 30, 28, 7), cut(disc(43, 35, 10), disc(43, 35, 5)), seg(21, 17, 21, 11, 2.2), seg(32, 17, 32, 11, 2.2)),      // cup
     poly([[36, 6], [14, 36], [29, 36], [25, 58], [50, 26], [34, 26]]),                                                              // bolt
+    any(...[14, 32, 50].map(y => any(disc(15, y, 5), seg(27, y, 51, y, 3)))),                                                       // rotation
+    any(seg(32, 15, 32, 49, 3.2), seg(15, 32, 49, 32, 3.2)),                                                                        // plus
+    any(seg(16, 40, 32, 24, 3.4), seg(32, 24, 48, 40, 3.4)),                                                                        // up
+    any(seg(16, 24, 32, 40, 3.4), seg(32, 40, 48, 24, 3.4)),                                                                        // down
+    any(seg(24, 40, 46, 18, 5), poly([[12, 52], [16, 40], [24, 48]])),                                                              // edit
+    any(seg(20, 32, 45, 17, 2.4), seg(20, 32, 45, 47, 2.4), disc(18, 32, 7.5), disc(46, 16, 7.5), disc(46, 48, 7.5)),               // share
 ];
-const atlas = new Uint8Array(256 * 256);
+const atlas = new Uint8Array(256 * 512);
 icons.forEach((f, i) => {
     const a = raster(64, (x, y) => 0.5 - f(x, y));
     for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) atlas[((i >> 2) * 64 + y) * 256 + (i % 4) * 64 + x] = a[y * 64 + x];
 });
-save('icons', atlas, 256, 256);
+save('icons', atlas, 256, 512);

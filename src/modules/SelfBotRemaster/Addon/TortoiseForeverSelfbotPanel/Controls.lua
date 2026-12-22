@@ -162,6 +162,7 @@ function ns.Segments(parent, w, h, items, onPick)
     bar:SetSize(w, h)
     ns.Surface(bar, C.well, C.line)
     local each = (w - 6) / #items      -- equal shares, as long as every label fits into its share
+    bar.byKey = {}                     -- apart from the list: a key may be a number
     bar.buttons = {}
     for i, item in ipairs(items) do
         local b = CreateFrame("Button", nil, bar)
@@ -178,7 +179,7 @@ function ns.Segments(parent, w, h, items, onPick)
             return T(item.label), T(item.tip) .. (b.off and "\n" .. ns.Paint("bad", T(item.why or "Your class cannot play this role.")) or ""), item.cmd
         end)
         bar.buttons[i] = b
-        bar.buttons[item.key] = b
+        bar.byKey[item.key] = b
     end
     local function Arrange()
         local want, sum, widest = {}, 0, 0

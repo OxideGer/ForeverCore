@@ -18,6 +18,7 @@
 // One player's self bot: the settings, and what a tick decides with them. World thread only.
 #pragma once
 
+#include "Game/OwnRotation.h"
 #include "Rules/BuildProfile.h"
 #include "Rules/Commands.h"
 #include "Rules/Steering.h"
@@ -44,6 +45,12 @@ namespace SelfBot
         ObjectGuid opened;                      // corpse or quest giver opened for this selection
         std::unordered_map<uint32, uint32> refused;     // support spell -> not again before
 
+        std::string rotationName;               // the player's own rotation, empty = none
+        Rotation rotation;
+        OwnRotation::Memory memory;
+        Pieces pieces;                          // of the one the panel is sending
+        void SetRotation(std::string name, Rotation own);
+
         void Start(uint32 now);
         void Stop();
     };
@@ -59,6 +66,9 @@ namespace SelfBot
     // The tree the character plays, by its talents and an assigned spec.
     Build BuildOf(Player const* player);
     RoleChoice RoleOf(Player const* player, Settings const& settings, Build const& build);
+
+    // The player's own rotation: 0 none, 1 plays, 2 is for another tree than the one played.
+    int OwnRotationState(Player const* player, Session const& session);
 
     // One decision. The caller made sure the player is in the world.
     void Decide(Player* player, Session& session, Config const& config, uint32 now);

@@ -169,11 +169,12 @@ end
 ---------------------------------------------------------------------------------------------------- symbols and spell icons
 local GLYPH = {}
 for i, name in ipairs({ "overview", "abilities", "profiles", "group", "key", "settings", "power", "close",
-                        "lock", "unlock", "refresh", "search", "delete", "chat", "cup", "bolt" }) do GLYPH[name] = i - 1 end
+                        "lock", "unlock", "refresh", "search", "delete", "chat", "cup", "bolt",
+                        "rotation", "plus", "up", "down", "edit", "share" }) do GLYPH[name] = i - 1 end
 
 function ns.SetGlyph(tex, name)
     local col, row = GLYPH[name] % 4, math.floor(GLYPH[name] / 4)
-    tex:SetTexCoord(col / 4, (col + 1) / 4, row / 4, (row + 1) / 4)
+    tex:SetTexCoord(col / 4, (col + 1) / 4, row / 8, (row + 1) / 8)
 end
 
 function ns.Glyph(parent, name, size, color)

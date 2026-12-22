@@ -71,9 +71,9 @@ ns.AddPage({
         local role = Choice(2, "Role", "role", ns.ROLES, ns.SetRole)
         local steer = Choice(3, "Steering", "steer", STEERS, ns.SetSteer)
         local style = Choice(4, "Rotation", "style", STYLES, ns.SetStyle)
-        for _, r in ipairs(ns.ROLES) do role.buttons[r.key]:SetOff(not ns.RoleAllowed(r.key)) end
+        for _, r in ipairs(ns.ROLES) do role.byKey[r.key]:SetOff(not ns.RoleAllowed(r.key)) end
         local _, class = UnitClass("player")
-        style.buttons.dots:SetOff(class ~= "WARLOCK")
+        style.byKey.dots:SetOff(class ~= "WARLOCK")
 
         -- what needs attention, and shortcuts ----------------------------------------------------------
         local warn = ns.Text(f, 12, C.warn, nil, { width = W - 4 })
@@ -99,6 +99,8 @@ ns.AddPage({
             role:Show_(st.known and st.role)
             steer:Show_(st.remaster and st.steer)
             style:Show_(st.remaster and st.style)
+            if st.own == 1 then ns.SetFitted(style.note, ns.Paint("accent", T("Your own rotation plays. This choice only fills its gaps."))) end
+            if st.own == 2 then ns.SetFitted(style.note, ns.Paint("warn", T("Your own rotation is for another talent tree and rests."))) end
             local lines = {}
             if not st.known then lines[1] = T("Not known yet: the server has not answered. Click Refresh, or start the self bot.")
             else

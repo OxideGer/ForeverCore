@@ -295,3 +295,90 @@ TEST_CASE("SelfBotRemaster: walking and turning are off until switched on", "[se
     CHECK_FALSE(s.Has(Move));
     CHECK_FALSE(s.Has(Facing));
 }
+
+TEST_CASE("SelfBotRemaster: the text of an own rotation", "[selfbotremaster]")
+{
+    std::string const text = "1;9;1;1;172@t,tl<2;980@t,tl<2,th>20;1454@s,mp<30,hp>50,bu=17941;2050@h,fh<60,gr=1";
+    Rotation r;
+    REQUIRE(ParseRotation(text, r) == 0);
+    CHECK(r.cls == 9);
+    CHECK(r.lines.size() == 4u);
+    CHECK(r.lines[1].conditions.size() == 2u);
+    CHECK(r.lines[2].on == On::Self);
+    CHECK(r.lines[3].on == On::Friend);
+    CHECK(RotationText(r) == text);         // the same text goes back out
+    CHECK(r.PlaysTree(1));
+    CHECK_FALSE(r.PlaysTree(2));
+    CHECK_FALSE(Rotation{}.PlaysTree(1));
+
+    // Refused as a whole, and what was there stays.
+    CHECK(ParseRotation("", r) == -1);
+    CHECK(ParseRotation("2;9;1;1;172@t", r) == -1);
+    CHECK(ParseRotation("1;9;4;1;172@t", r) == -1);
+    CHECK(ParseRotation("1;9;1;1", r) == -1);
+    CHECK(ParseRotation("1;9;1;1;", r) == 1);
+    for (char const* line : { "172", "@t", "172@x", "172@tt", "0@t", "99999999@t", "-5@t", "172@t,", "172@t,zz<2", "172@t,tl=2", "172@t,tl<", "172@t,tl<2x",
+            "172@t,hp<1001", "172@t,mv<1", "172@t,mv=2", "172@t,bu=0", "172@t,hp<1,hp<1,hp<1,hp<1,hp<1", "172@t'; DROP TABLE x" })
+        CHECK(ParseRotation(std::string("1;9;1;1;172@t;") + line, r) == 2);
+    CHECK(r.lines.size() == 4u);
+
+    std::string many = "1;9;0;0";
+    for (size_t i = 0; i < kMaxLines; ++i) many += ";172@t";
+    CHECK(ParseRotation(many, r) == 0);
+    CHECK(ParseRotation(many + ";172@t", r) == -1);
+    CHECK(ParseRotation(std::string(kMaxRotationText + 1, '1'), r) == -1);
+
+    for (size_t i = 0; i < kFacts.size(); ++i)      // RotationText looks the code up by the fact
+        CHECK(size_t(kFacts[i].fact) == i);
+}
+
+TEST_CASE("SelfBotRemaster: the conditions of a line", "[selfbotremaster]")
+{
+    Line line;
+    REQUIRE(ParseLine("172@t,hp<50,cp>5,mv=0,bu=99", line));
+    int64_t hp = 49, cp = 5, moving = 0, buff = 1;
+    auto const value = [&](Fact f, uint32_t number) -> int64_t
+    {
+        return f == Fact::Health ? hp : f == Fact::Combo ? cp : f == Fact::Moving ? moving : f == Fact::IHave && number == 99 ? buff : 0;
+    };
+    CHECK(Holds(line, value));
+    hp = 50; CHECK_FALSE(Holds(line, value)); hp = 0;
+    cp = 4;  CHECK_FALSE(Holds(line, value)); cp = 6;
+    moving = 1; CHECK_FALSE(Holds(line, value)); moving = 0;
+    buff = 0; CHECK_FALSE(Holds(line, value)); buff = 1;
+    CHECK(Holds(line, value));
+}
+
+TEST_CASE("SelfBotRemaster: a rotation arrives in pieces", "[selfbotremaster]")
+{
+    Pieces p;
+    CHECK_FALSE(p.Done());
+    CHECK(p.Add("1/2", "mine", "1;9;1"));
+    CHECK_FALSE(p.Done());
+    CHECK(p.Add("2/2", "mine", ";1;172@t"));
+    CHECK(p.Done());
+    CHECK(p.text == "1;9;1;1;172@t");
+    CHECK(p.Add("1/2", "mine", "a"));               // a new one starts over
+    CHECK(p.text == "a");
+    CHECK_FALSE(p.Add("2/2", "other", "b"));        // another name, a gap, nonsense
+    CHECK_FALSE(p.Add("2/2", "mine", "b"));
+    for (char const* n : { "0/1", "2/1", "1/11", "1", "/", "1/", "x/y" }) CHECK_FALSE(p.Add(n, "mine", "a"));
+
+    Settings s;
+    CHECK(Read(Words("rotation"), 9, s).ask == Ask::RotationShow);
+    CHECK(Read(Words("rotation clear"), 9, s).ask == Ask::RotationClear);
+    CHECK(Read(Words("rotation put 1/1 mine 1;9;1;1;172@t"), 9, s).ask == Ask::RotationPut);
+    CHECK(Read(Words("rotation put 1/1 mi'ne x"), 9, s).ask == Ask::Error);
+    CHECK(Read(Words("rotation put 1/1 mine"), 9, s).ask == Ask::Error);
+}
+
+TEST_CASE("SelfBotRemaster: a rotation as the panel writes it", "[selfbotremaster]")
+{
+    // The same text is written and read by the add-on's Rotation.lua.
+    std::string const text = "1;9;1;1;17941@t;172@t,tl<2;980@t,tl<2,th>20;18265@t,tl<2,th>30;1454@s,mp<30,hp>50;6789@t,hp<35,ag=1;686@t,bu=17941;"
+        "1120@t,th<25,mv=0";
+    Rotation r;
+    REQUIRE(ParseRotation(text, r) == 0);
+    CHECK(r.lines.size() == 8);
+    CHECK(RotationText(r) == text);
+}

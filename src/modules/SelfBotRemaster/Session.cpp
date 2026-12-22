@@ -238,6 +238,25 @@ namespace
         return o;
     }
 
+    // The player's own rotation, when there is one for this tree. True = it acted, or nothing else may (its "fill" is off).
+    bool PlayOwn(Tick& t, Unit* target)
+    {
+        Rotation const& own = t.session.rotation;
+        if (!own.PlaysTree(t.build.tree))
+            return false;
+        LazyKeyModule::PressOptions const o = OptionsFor(t);
+        OwnRotation::Orders orders;
+        orders.target = target;
+        orders.features = t.set.features;
+        orders.tank = t.role == RoleChoice::Tank;
+        orders.face = t.mayFace;
+        orders.fitHealRank = o.fitHealRank;
+        orders.startMelee = PlaysInMelee(t.player->GetClass(), t.build.tree, t.role);
+        orders.interruptLastMs = o.interruptLastMs;
+        orders.mayHeal = o.mayHeal;
+        return OwnRotation::Play(t.player, own, t.session.memory, orders, t.now) || !own.fill;
+    }
+
     void Press(Player* player, LazyKeyModule::PressOptions const& options)
     {
         if (player->GetClass() == CLASS_WARLOCK)
@@ -257,6 +276,8 @@ namespace
 
     bool HealOnly(Tick& t)
     {
+        if (t.player->IsInCombat() && PlayOwn(t, nullptr))
+            return true;
         if (!SomebodyHurt(t, 85))
             return false;
         LazyKeyModule::PressOptions o = OptionsFor(t);
@@ -281,6 +302,8 @@ namespace
     {
         if (t.mayFace && t.standing && !t.player->isInFront(t.target) && !t.player->IsNonMeleeSpellCast(false))
             t.player->SetFacingToObject(t.target);
+        if (PlayOwn(t, t.target))
+            return true;
         Press(t.player, OptionsFor(t));
         return true;
     }
@@ -583,6 +606,18 @@ void Session::Stop()
     goal = "idle";
     pull.Clear();
     settings.EndSession();
+}
+
+void Session::SetRotation(std::string name, Rotation own)
+{
+    rotationName = std::move(name);
+    rotation = std::move(own);
+    memory = {};
+}
+
+int OwnRotationState(Player const* player, Session const& session)
+{
+    return session.rotation.lines.empty() ? 0 : session.rotation.PlaysTree(BuildOf(player).tree) ? 1 : 2;
 }
 
 Build BuildOf(Player const* player)

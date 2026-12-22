@@ -34,9 +34,11 @@ Core.lua
 Net.lua
 Theme.lua
 Controls.lua
+Rotation.lua
 Dialogs.lua
 Window.lua
 Page_Overview.lua
+Page_Rotation.lua
 Page_Abilities.lua
 Page_Profiles.lua
 Page_Group.lua

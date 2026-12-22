@@ -57,22 +57,26 @@ target > rotation or heal > resurrect > eat / drink > loot window > quest window
 5. Trees: every class has a list for each of its three trees. Holy, Discipline and Restoration heal and fight with their class's
    damage list when nobody is hurt; Protection and bear are the tank lists.
 
-## 4a. Own rotations: editor and sharing (planned, idea of the user, 2026-12-22)
+## 4a. Own rotations: editor and sharing
 
-A rotation is a priority list, so a player can write one: lines of *spell + conditions*, tried from top to bottom.
+A rotation is a priority list a player writes: lines of *spell + conditions*, tried from top to bottom. It belongs to a class and, if
+wanted, to one talent tree.
 
-- **Editor** in the panel: add, move and delete lines; pick a spell from the spell book; pick conditions from a fixed list (own health,
-  mana, rage, energy, combo points; target health; DoT or debuff missing or running out; buff or proc up; number of enemies; moving;
-  boss; group or solo). One rotation belongs to a class and, if wanted, to a talent tree.
-- **Sharing** as a text to copy and paste (`TFR1:...` with version, class, tree, name, author and a checksum). An add-on cannot write
-  files into its own folder, only its saved variables, so the text is the thing to post on Discord. The panel shows every line before
-  an import is stored.
-- **Server decides.** The panel sends the list in parts; the module checks every line against known spells and conditions, with limits
-  on length, and evaluates it as data. Nothing in a shared text is ever run as code, neither Lua nor SQL.
-- The feature switches, avoidance, healing scope and all cast checks of the server apply to own rotations too. When no line fits, the
-  standard rotation can fill in (a switch per rotation).
-- Rotations are stored per account like profiles, with their own limit.
-
+- **Text.** One format for the panel, the server, the database and sharing: `1;<class>;<tree 0-3>;<fill 0|1>;<line>;...`, a line is
+  `<spell>@<t|s|h>[,<fact><op><number>]...` (target, self, most hurt of the group). At most 24 lines, 4 conditions a line, 1400
+  characters. `Rules/Rotation.h` describes and reads it; 25 facts (health, power, combo points, time left, stacks, enemies, distance,
+  moving, boss, effects by spell id ...).
+- **Defaults without a condition**: a heal waits until somebody is below 90 %, a buff or form is cast only when it is not up, a damage
+  over time only when it has run out, an interrupt only while the target casts.
+- **Editor**: panel page "My Rotation" (`Rotation.lua`, `Page_Rotation.lua`). The library is in the saved variables of the add-on, up to
+  20 rotations for a class. The server keeps only the one that plays, one for each character (`selfbot_rotation`).
+- **Sharing** as a text to copy and paste: `FCR1:<name>:<rotation>:<checksum>`. An add-on cannot write files into its own folder, so
+  this text is the thing to post on Discord. Class and checksum are checked and every line is shown before an import is stored.
+- **Server decides.** The panel sends the text in pieces (`rotation put <n>/<count> <name> <piece>`); the module checks every line and
+  evaluates it as data. Nothing in a shared text is ever run as code, neither Lua nor SQL. The switches, avoidance, healing scope and all
+  cast checks apply to own rotations too. When no line fits, the standard rotation fills in (a switch of each rotation).
+- **Option for later: an external app** (web page or program) to write rotations, if the panel turns out too cumbersome (idea of the
+  user, 2026-12-22). The text does not depend on the add-on, so an app only has to write an `FCR1:` text for the import window.
 
 ## 5. Avoidance
 
@@ -154,7 +158,7 @@ Some client builds do not raise the add-on event for whispers to oneself; the pa
 | 2 | LazyKey options, sessions, commands, panel protocol, profiles | module takes the self commands only while enabled |
 | 3 | Panel 3.0.0 with the new functions | untouched |
 | 4 | Test in the client by the user | untouched |
-| 5 | Own rotations: condition engine, storage, editor, export and import (section 4a) | untouched |
+| 5 | Own rotations: condition engine, storage, editor, export and import (section 4a); built before phase 4 on the wish of the user | untouched |
 | 6 | Remove the old self bot from PlayerbotV2 | after the test in the client; questing goes with it |
 
 **Decision on questing (user, 2026-12-22): dropped without a replacement.** The module is no levelling bot, so `go`, `quest`, `guide`, `say` and

@@ -76,6 +76,10 @@ namespace
         if (code == "profile-incompatible") return "this profile was made for another class.";
         if (code == "profile-limit")        return "you can save up to eight profiles.";
         if (code == "profile-busy")         return "please wait a moment before the next change.";
+        if (code == "rotation-class")       return "this rotation was made for another class.";
+        if (code == "rotation-text")        return "this rotation could not be read.";
+        if (code.starts_with("rotation-line-"))  return "a line of this rotation could not be read.";
+        if (code.starts_with("rotation-spell-")) return "a line of this rotation holds a spell that is not allowed.";
         return "that did not work.";
     }
 
@@ -98,7 +102,7 @@ namespace
 
     void AnswerState(Asker const& asker, Player const* player, Session const& session)
     {
-        Answer(asker, "state", StateText(session.settings, Status{ session.active, session.goal, BuildOf(player).tree }));
+        Answer(asker, "state", StateText(session.settings, Status{ session.active, session.goal, BuildOf(player).tree, OwnRotationState(player, session) }));
     }
 
     std::string BuildText(Player const* player, Session const& session, bool panel)
@@ -190,11 +194,94 @@ namespace
         Answer(asker, "profiles", names.empty() ? "none" : names);
     }
 
+    // ------------------------------------------------------------------------------------------------------------ own rotation
+
+    // Characters whose stored rotation was read, and what waits for it.
+    struct RotationShelf { bool loaded = false; std::vector<std::function<void()>> waiting; };
+    std::unordered_map<ObjectGuid, RotationShelf> s_shelves;
+
+    void WithRotation(Player* player, std::function<void()> then)
+    {
+        ObjectGuid const guid = player->GetGUID();
+        RotationShelf& shelf = s_shelves[guid];
+        if (shelf.loaded)
+            return then();
+        shelf.waiting.push_back(std::move(then));
+        if (shelf.waiting.size() > 1)
+            return;
+        s_queries.AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat("SELECT name, rotation FROM selfbot_rotation WHERE guid = {}", guid.GetCounter()).c_str())
+            .WithCallback([guid](QueryResult result)
+        {
+            auto const itr = s_shelves.find(guid);
+            if (itr == s_shelves.end())             // logged out meanwhile
+                return;
+            itr->second.loaded = true;
+            Rotation own;
+            if (auto session = s_sessions.find(guid); result && session != s_sessions.end())
+                if (Field* fields = result->Fetch(); !ParseRotation(fields[1].GetString(), own))
+                    session->second.SetRotation(fields[0].GetString(), std::move(own));
+            for (std::function<void()> const& run : std::exchange(itr->second.waiting, {}))
+                run();
+        }));
+    }
+
+    void AnswerRotation(Asker const& asker, Player const* player, Session const& session)
+    {
+        if (session.rotation.lines.empty())
+            return Answer(asker, "rotation", "none");
+        Answer(asker, "rotation", Trinity::StringFormat("name={} lines={} tree={} fill={} unknown={} plays={}", session.rotationName, session.rotation.lines.size(),
+            session.rotation.tree, session.rotation.fill ? 1 : 0, OwnRotation::UnknownLines(player, session.rotation), OwnRotationState(player, session) == 1 ? 1 : 0));
+    }
+
+    // `code` of what is wrong with the text, empty when it is now the player's rotation.
+    std::string TakeRotation(Player const* player, Session& session, std::string const& name, std::string const& text)
+    {
+        Rotation own;
+        if (int const wrong = ParseRotation(text, own))
+            return wrong < 0 ? "rotation-text" : "rotation-line-" + std::to_string(wrong);
+        if (own.cls != player->GetClass())
+            return "rotation-class";
+        for (size_t i = 0; i < own.lines.size(); ++i)
+            if (!OwnRotation::SpellAllowed(own.lines[i].spell))
+                return "rotation-spell-" + std::to_string(i + 1);
+        // Written out again from what was read, so it only holds digits, a-z and ;,@<>= : nothing to escape. The name is limited as well.
+        CharacterDatabase.Execute(Trinity::StringFormat("REPLACE INTO selfbot_rotation (guid, name, rotation) VALUES ({}, '{}', '{}')",
+            player->GetGUID().GetCounter(), name, RotationText(own)).c_str());
+        session.SetRotation(name, std::move(own));
+        return {};
+    }
+
+    void HandleRotation(Asker const& asker, Ask ask, std::vector<std::string> const& words)
+    {
+        Player* player = ObjectAccessor::FindConnectedPlayer(asker.player);
+        auto const itr = s_sessions.find(asker.player);
+        if (!player || itr == s_sessions.end())
+            return;
+        Session& session = itr->second;
+        if (ask == Ask::RotationClear)
+        {
+            if (!session.rotation.lines.empty())
+                CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM selfbot_rotation WHERE guid = {}", asker.player.GetCounter()).c_str());
+            session.SetRotation({}, {});
+        }
+        else if (ask == Ask::RotationPut)
+        {
+            if (!session.pieces.Add(words[2], words[3], words[4]))
+                return Answer(asker, "error", "rotation-text");
+            if (!session.pieces.Done())
+                return Answer(asker, "rotation", "piece=" + words[2]);
+            Pieces const whole = std::exchange(session.pieces, {});
+            if (std::string const wrong = TakeRotation(player, session, whole.name, whole.text); !wrong.empty())
+                return Answer(asker, "error", wrong);
+        }
+        AnswerRotation(asker, player, session);
+    }
+
     void SendHelp(Asker const& asker)
     {
         Answer(asker, "help", "on | off | status [raid] | build | mode auto|combat|raid|custom | role auto|tank|healer|dps | steer assist|drive");
         if (asker.panelId.empty())      // the panel takes one answer per request
-            Answer(asker, "help", "style auto|dots|standard | plan on|off | <switch> on|off | pull on | profile list|save|load|delete <name>");
+            Answer(asker, "help", "style auto|dots|standard | plan on|off | <switch> on|off | pull on | profile list|save|load|delete <name> | rotation show|clear");
     }
 
     // False when the words are not this module's.
@@ -225,6 +312,7 @@ namespace
                 if (!session.active)
                 {
                     session.Start(now);
+                    WithRotation(player, [] { });
                     TC_LOG_INFO("module.selfbot", "[selfbot] {} starts", player->GetName());
                 }
                 break;
@@ -258,6 +346,9 @@ namespace
                 WithProfiles(account, [asker, account, reading] { HandleProfile(asker, account, reading.ask, reading.text); });
                 return true;
             }
+            case Ask::RotationShow: case Ask::RotationClear: case Ask::RotationPut:
+                WithRotation(player, [asker, ask = reading.ask, words] { HandleRotation(asker, ask, words); });
+                return true;
             case Ask::State:
                 break;
         }
@@ -324,6 +415,13 @@ public:
     void OnLogout(Player* player) override
     {
         SelfBot::s_sessions.erase(player->GetGUID());
+        SelfBot::s_shelves.erase(player->GetGUID());
+    }
+
+    void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
+    {
+        if (SelfBot::s_config.enabled)      // the table may be missing where the module never ran
+            CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM selfbot_rotation WHERE guid = {}", guid.GetCounter()).c_str());
     }
 
     // .selfbot ..., .bot self ..., .playerbot self ...: words this module does not know (go, quest, guide) stay with PlayerbotV2.

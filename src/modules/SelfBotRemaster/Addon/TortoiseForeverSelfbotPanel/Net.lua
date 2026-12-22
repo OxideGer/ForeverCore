@@ -16,7 +16,16 @@ local errors = {
     ["profile-busy"] = "Please wait briefly before editing another profile.",
     ["profile-save-failed"] = "Could not save your profile.",
     ["profile-delete-failed"] = "Could not delete your profile.",
+    ["rotation-text"] = "The server could not read this rotation.",
+    ["rotation-class"] = "This rotation was made for another class.",
+    ["rotation-line"] = "Line %d of this rotation could not be read.",
+    ["rotation-spell"] = "The spell in line %d is not allowed in a rotation.",
 }
+local function Reason(code)
+    local base, line = code:match("^(rotation%-%a+)%-(%d+)$")
+    if errors[base] then return ns.T(errors[base]):format(tonumber(line)) end
+    return ns.T(errors[code] or code)
+end
 local sequence, pending, registered, waiting = 0, nil, false, {}
 local prefix = "TBM"
 
@@ -89,8 +98,8 @@ frame:SetScript("OnEvent", function(_, event, received, message, channel, sender
     if not id or id ~= pending.id then return end
     local callback = pending.callback
     pending = nil
-    if kind == "error" then callback(nil, ns.T(errors[body] or body)); Next(); return end
-    if kind == "group" or kind == "profiles" or kind == "build" then callback({}, nil, kind, body); Next(); return end
+    if kind == "error" then callback(nil, Reason(body)); Next(); return end
+    if kind == "group" or kind == "profiles" or kind == "build" or kind == "rotation" then callback({}, nil, kind, body); Next(); return end
     if kind ~= "state" or not body:match("^attached=[01] ") or not body:match(" features=%d+$") then
         callback(nil, "invalid response")
         Next()

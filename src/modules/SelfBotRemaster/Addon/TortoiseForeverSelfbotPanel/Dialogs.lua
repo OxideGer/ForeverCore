@@ -4,11 +4,12 @@ local _, ns = ...
 if not ns.forever then return end
 local T, C = ns.T, ns.C
 
-local function Window(name, w, h)
+local function Window(name, w, h, level)
     local f = CreateFrame("Frame", name, UIParent)
     f:SetSize(w, h)
     f:SetPoint("CENTER", 0, 110)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
+    if level then f:SetFrameLevel(level) end
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
     f:SetMovable(true)
@@ -22,6 +23,77 @@ local function Window(name, w, h)
     f:Hide()
     if UISpecialFrames then table.insert(UISpecialFrames, name) end     -- Esc closes it
     return f
+end
+ns.DialogWindow = Window
+
+---------------------------------------------------------------------------------------------------- pick one out of a long list
+local pick
+local ROWS, ROW_H = 9, 34
+-- opts: title, items = { { key, label, icon, tip } }, accept(key), number = true: a typed number can be picked, too
+function ns.Pick(opts)
+    if not pick then
+        pick = Window("TortoiseForeverSelfbotPanelPick", 380, 452, 200)
+        local close = ns.IconButton(pick, "close", 28, function() pick:Hide() end, { "Cancel" })
+        close:SetPoint("TOPRIGHT", -12, -12)
+        pick.find = ns.Field(pick, 336, 34, "Search", "search")
+        pick.find.box:SetPoint("TOPLEFT", 22, -54)
+        pick.scroll = ns.Scroll(pick, 336, ROWS * (ROW_H + 2))
+        pick.scroll:SetPoint("TOPLEFT", 22, -98)
+        pick.none = ns.Text(pick, 12, C.muted, "Nothing found.")
+        pick.none:SetPoint("TOP", 0, -120)
+        pick.rows = {}
+        local function Fill()
+            local search, y, n = ns.Trim(pick.find:GetText()):lower(), 0, 0
+            local function Show(item)
+                n = n + 1
+                local b = pick.rows[n]
+                if not b then
+                    b = CreateFrame("Button", nil, pick.scroll.child)
+                    b:SetSize(324, ROW_H)
+                    b:SetPoint("TOPLEFT", 0, -(n - 1) * (ROW_H + 2))
+                    ns.Surface(b, C.raised, nil, 5)
+                    b.icon = ns.Icon(b, ns.LOGO, 22)
+                    b.icon.back:SetPoint("LEFT", 6, 0)
+                    b.label = ns.Text(b, 12, C.text, nil, { fit = 280 })
+                    function b:Look() self.fill:SetColor(C.raised, self.over and 1 or 0.35) end
+                    ns.Clickable(b, function(self)
+                        local accept = pick.accept
+                        pick:Hide()
+                        accept(self.item.key)
+                    end, function(self) if self.item.tip then return self.item.label, self.item.tip end end)
+                    pick.rows[n] = b
+                end
+                b.item = item
+                b.icon:SetShown(item.icon ~= nil)
+                b.icon.back:SetShown(item.icon ~= nil)
+                if item.icon then ns.SetIcon(b.icon, item.icon) end
+                b.label:ClearAllPoints()
+                b.label:SetPoint("LEFT", item.icon and 38 or 12, 0)
+                ns.SetFitted(b.label, item.label)
+                b:Show()
+            end
+            local id = pick.number and tonumber(search:match("^%d+$") or "")
+            if id and id > 0 and id <= 9999999 then
+                local name, icon = ns.Rotations.SpellInfo(id)
+                Show({ key = id, label = name .. " (" .. id .. ")", icon = icon })
+            end
+            for _, item in ipairs(pick.items) do if search == "" or item.label:lower():find(search, 1, true) then Show(item) end end
+            for i = n + 1, #pick.rows do pick.rows[i]:Hide() end
+            pick.none:SetShown(n == 0)
+            pick.scroll:SetContent(n * (ROW_H + 2))
+            pick.scroll:Top()
+        end
+        pick.Fill = Fill
+        pick.find.onText = Fill
+        pick.find.onEnter = function() if pick.rows[1] and pick.rows[1]:IsShown() then pick.rows[1]:GetScript("OnClick")(pick.rows[1]) end end
+    end
+    ns.SetFitted(pick.title, opts.title)
+    ns.SetLabel(pick.find.hint, opts.number and "Name or spell ID" or "Search")
+    pick.items, pick.accept, pick.number = opts.items, opts.accept, opts.number
+    pick:SetScale(ns.DB.scale)
+    pick:Show()
+    pick.find:SetText("")
+    pick.Fill()
 end
 
 local ask

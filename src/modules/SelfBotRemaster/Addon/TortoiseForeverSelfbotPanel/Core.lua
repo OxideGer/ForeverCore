@@ -270,6 +270,7 @@ local function ApplyPairs(get)
     -- SelfBot Remaster only; an older server leaves these out and the Playstyle page says so
     local steer = get("steer"); if steer then set("steer", steer); set("remaster", true) end
     local style = get("style"); if style then set("style", style) end
+    local own = tonumber(get("own") or ""); if own then set("own", own) end    -- own rotation: 0 none, 1 plays, 2 for another tree
     local goal = get("goal");   if goal then set("goal", goal) end
     local tree = tonumber(get("tree") or ""); if tree then set("tree", tree) end
     if not st.known then st.known = true; changed = true end
