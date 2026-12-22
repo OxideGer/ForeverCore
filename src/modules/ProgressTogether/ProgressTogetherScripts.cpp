@@ -36,6 +36,7 @@
 #include "ScriptMgr.h"
 #include "StringFormat.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <map>
 #include <mutex>
 #include <tuple>
@@ -52,6 +53,7 @@ namespace
         bool LevelCap = true;
         bool BotChat = true;
         bool DropTrashWhenFull = false;
+        bool ShareTradableItems = false;
     } s_cfg;
 
     enum class EventKind : uint8 { Progress, Accepted, Completed, LeaderLevelUp };
@@ -65,7 +67,6 @@ namespace
         uint32 ObjectiveId = 0;
         int32 Delta = 0;
         int32 NewAmount = 0;
-        uint8 OldLevel = 0;
     };
 
     std::mutex s_lock;
@@ -98,6 +99,15 @@ namespace
     bool IsBot(Player const* player)
     {
         return player->GetSession() && player->GetSession()->IsBot();
+    }
+
+    // In a battleground GetGroup() is the raid of strangers: the player's own group is what progresses together.
+    Group* GetOwnGroup(Player const* player)
+    {
+        Group* group = const_cast<Player*>(player)->GetGroup();
+        if (group && (group->isBGGroup() || group->isBFGroup()))
+            return player->GetOriginalGroup();
+        return group;
     }
 
     Player* GetLeader(Group const* group)
@@ -182,6 +192,16 @@ namespace
         return leader ? leader->GetSession()->GetSessionDbLocaleIndex() : LOCALE_enUS;
     }
 
+    // Handing out an item others can buy or trade would copy it: one stack traded back and forth between two members gives a
+    // new stack each time. So only quest and soulbound items are shared, unless ProgressTogether.ShareTradableItems is on.
+    bool MayShareItem(uint32 itemId)
+    {
+        if (s_cfg.ShareTradableItems)
+            return true;
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(itemId);
+        return item && (item->GetClass() == ITEM_CLASS_QUEST || item->GetBonding() == BIND_QUEST || item->GetBonding() == BIND_ON_ACQUIRE);
+    }
+
     // Throws away one poor-quality (grey) stack to make room. Returns false if there is none.
     bool DropOneTrashStack(Player* member)
     {
@@ -205,9 +225,12 @@ namespace
 
     // Gives a shared quest item. With full bags a bot or alt may throw away grey items first
     // (ProgressTogether.DropTrashWhenFull); if there is still no room it shouts that its bags are full.
-    // Real players never lose items.
-    void GiveQuestItem(Player* member, uint32 itemId, int32 count, LocaleConstant locale)
+    // Real players never lose items. Returns true when the member got the item.
+    bool GiveQuestItem(Player* member, uint32 itemId, int32 count, LocaleConstant locale)
     {
+        if (!MayShareItem(itemId))
+            return false;
+
         auto fits = [&]()
         {
             ItemPosCountVec dest;
@@ -220,8 +243,7 @@ namespace
 
         if (room)
         {
-            member->AddItem(itemId, count);
-            return;
+            return member->AddItem(itemId, count);
         }
 
         ItemTemplate const* item = sObjectMgr->GetItemTemplate(itemId);
@@ -229,6 +251,7 @@ namespace
         member->Yell(locale == LOCALE_deDE
             ? Trinity::StringFormat("Mein Inventar ist voll! Ich kann {} nicht aufnehmen.", name)
             : Trinity::StringFormat("My bags are full! I can't pick up {}.", name), LANG_UNIVERSAL);
+        return false;
     }
 
     // ---- Applying events (world thread) --------------------------------------------------------------------------
@@ -236,7 +259,12 @@ namespace
     void GiveObjectiveProgress(Player* member, QuestObjective const& objective, int32 amount, LocaleConstant locale)
     {
         if (objective.Type == QUEST_OBJECTIVE_ITEM)
-            GiveQuestItem(member, objective.ObjectID, amount, locale); // the item check updates the counter, and turn-in needs the items
+        {
+            // the item check updates the counter, and turn-in needs the items; never more than the quest asks for
+            amount = std::min(amount, objective.Amount - int32(member->GetItemCount(objective.ObjectID)));
+            if (amount > 0)
+                GiveQuestItem(member, objective.ObjectID, amount, locale);
+        }
         else
             member->UpdateQuestObjectiveProgress(QuestObjectiveType(objective.Type), objective.ObjectID, amount);
     }
@@ -317,24 +345,26 @@ namespace
             if (!member || member->GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_INCOMPLETE)
                 continue;
 
-            // Turn-in takes the quest items, so a member gets the ones still missing.
+            // Turn-in takes the quest items, so a member gets the ones still missing. Without them (full bags) the quest stays
+            // open: a complete quest that can not be turned in would leave the member stuck.
+            bool hasItems = true;
             for (QuestObjective const& objective : quest->GetObjectives())
                 if (objective.Type == QUEST_OBJECTIVE_ITEM)
                 {
                     int32 have = int32(member->GetItemCount(objective.ObjectID));
-                    if (have < objective.Amount)
-                        GiveQuestItem(member, objective.ObjectID, objective.Amount - have, GroupLocale(group));
+                    if (have < objective.Amount && !GiveQuestItem(member, objective.ObjectID, objective.Amount - have, GroupLocale(group)))
+                        hasItems = false;
                 }
 
-            member->CompleteQuest(quest->GetQuestId());
+            if (hasItems && member->GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_INCOMPLETE)
+                member->CompleteQuest(quest->GetQuestId());
         }
     }
 
-    // Called once per member when the leader gained a level (leader is at its new level, oldLevel is the level before).
-    void ApplyLeaderLevelUp(Player* leader, uint8 oldLevel, Player* member)
+    // Called once per member when the leader gained a level. Everyone below the leader's new level follows, also members who were
+    // several levels behind.
+    void ApplyLeaderLevelUp(Player const* leader, Player* member)
     {
-        // Everyone below the leader's new level follows, also members who were several levels behind.
-        (void)oldLevel;
         if (member->GetLevel() >= leader->GetLevel())
             return;
         member->GiveLevel(leader->GetLevel());
@@ -351,7 +381,7 @@ namespace
         for (GroupReference const& ref : group->GetMembers())
             if (Player* member = ref.GetSource())
                 if (member != leader)
-                    ApplyLeaderLevelUp(leader, ev.OldLevel, member);
+                    ApplyLeaderLevelUp(leader, member);
     }
 }
 
@@ -369,6 +399,7 @@ public:
         s_cfg.LevelCap = sConfigMgr->GetBoolDefault("ProgressTogether.LevelCap", true);
         s_cfg.BotChat = sConfigMgr->GetBoolDefault("ProgressTogether.BotChat", true);
         s_cfg.DropTrashWhenFull = sConfigMgr->GetBoolDefault("ProgressTogether.DropTrashWhenFull", false);
+        s_cfg.ShareTradableItems = sConfigMgr->GetBoolDefault("ProgressTogether.ShareTradableItems", false);
     }
 
     void OnBeforeMapsUpdate(uint32 /*diff*/) override
@@ -407,7 +438,7 @@ public:
     {
         if (!s_cfg.Enable || s_applying)
             return;
-        Group* group = player->GetGroup();
+        Group* group = GetOwnGroup(player);
         if (!group || !group->IsLeader(player->GetGUID()))
             return;
 
@@ -421,7 +452,7 @@ public:
     {
         if (!s_cfg.Enable || !s_cfg.ShareProgress || s_applying || newAmount <= oldAmount || !IsSharedObjectiveType(QuestObjectiveType(objective.Type)))
             return;
-        Group* group = player->GetGroup();
+        Group* group = GetOwnGroup(player);
         if (!group)
             return;
 
@@ -439,7 +470,7 @@ public:
     {
         if (!s_cfg.Enable || !s_cfg.LevelCap || !amount)
             return;
-        Group* group = player->GetGroup();
+        Group* group = GetOwnGroup(player);
         if (!group || group->IsLeader(player->GetGUID()))
             return;
         Player* leader = GetLeader(group);
@@ -459,13 +490,11 @@ public:
     {
         if (!s_cfg.Enable || !s_cfg.LevelCap || s_applying || player->GetLevel() <= oldLevel)
             return;
-        Group* group = player->GetGroup();
+        Group* group = GetOwnGroup(player);
         if (!group || !group->IsLeader(player->GetGUID()))
             return;
 
-        Event ev{ EventKind::LeaderLevelUp, group->GetGUID(), player->GetGUID() };
-        ev.OldLevel = oldLevel;
-        Push(std::move(ev));
+        Push({ EventKind::LeaderLevelUp, group->GetGUID(), player->GetGUID() });
     }
 };
 

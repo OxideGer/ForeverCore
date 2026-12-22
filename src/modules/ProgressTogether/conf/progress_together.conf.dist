@@ -52,5 +52,14 @@ ProgressTogether.BotChat = 1
 
 ProgressTogether.DropTrashWhenFull = 0
 
+#    ProgressTogether.ShareTradableItems
+#        Description: Share quest items that players can also trade or sell (cloth, meat, ...).
+#                     On, a stack traded back and forth between members is copied each time: only
+#                     for realms where everybody trusts each other. Off: only quest and soulbound
+#                     items are shared, each member collects the others.
+#        Default:     0
+
+ProgressTogether.ShareTradableItems = 0
+
 #
 ###################################################################################################
