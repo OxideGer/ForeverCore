@@ -118,12 +118,18 @@ inline Choice Pick(Input const& in)
         return in.channeling ? WhileChanneling(in) : Nothing("busy casting");
     if (in.role == Role::Heal && CanHeal(in.cls))
     {
+        if (Choice const mana = HealerMana(in); mana.spell)
+            return mana;
         Choice const heal = PickHeal(in);
         if (heal.spell || heal.cancel_form)
             return heal;
         // Nobody needs a heal: fight, but keep mana for the next heal.
         if (in.in_combat && in.mana_pct < 40 && in.has_target)
+        {
+            if (in.wand && !in.auto_shooting && !in.on_gcd && in.target_in_range && Can(in, Id::Shoot))
+                return Cast(Id::Shoot, At::Target, "healer: saving mana, wand");
             return Nothing("healer: saving mana");
+        }
     }
     switch (in.cls)
     {

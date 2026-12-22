@@ -70,8 +70,8 @@ wanted, to one talent tree.
   over time only when it has run out, an interrupt only while the target casts.
 - **Editor**: panel page "My Rotation" (`Rotation.lua`, `Page_Rotation.lua`). The library is in the saved variables of the add-on, up to
   20 rotations for a class. The server keeps only the one that plays, one for each character (`selfbot_rotation`).
-- **Examples** (`Examples.lua`, button "Examples"): two for each class, named after known builds and jokes; the player gets a copy to play or
-  change. The same texts to share: [EXAMPLES.md](EXAMPLES.md).
+- **Ready-made** (`Examples.lua`): 36, at least one for every talent tree, named after known builds and jokes. The page always lists them, the
+  played tree first; they can be played as they are, and the first change makes a copy. The same texts to share: [EXAMPLES.md](EXAMPLES.md).
 - **Sharing** as a text to copy and paste: `FCR1:<name>:<rotation>:<checksum>`. An add-on cannot write files into its own folder, so
   this text is the thing to post on Discord. Class and checksum are checked and every line is shown before an import is stored.
 - **Server decides.** The panel sends the text in pieces (`rotation put <n>/<count> <name> <piece>`); the module checks every line and

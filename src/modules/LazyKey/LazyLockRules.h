@@ -31,11 +31,13 @@
 //   1. busy       a cast going: nothing, except a Wrack channel clipped for a due DoT or a Shadow Trance proc, and a Hellfire
 //                 channel cut by Death Coil when health runs low
 //   2. emergency  Death Coil <=30% hp; an enemy hitting the warlock in melee range: Death Coil, then Howl of Terror on two or more,
-//                 then Fear (outside dungeons and raids, or on a player; never a boss); Life Tap <=25% mana while healthy
+//                 then Fear (outside dungeons and raids, or on a player; never a boss); Life Tap <=25% mana from 50% health
+//                 (40% in a group: healers)
 //   3. upkeep     with no enemy selected: Demon Armor; out of combat the build's demon (summoned, sacrificed, or the kept one; never a
-//                 summon that would undo Demonic Sacrifice); Soul Link with a demon out
+//                 summon that would undo Demonic Sacrifice); Soul Link with a demon out; Life Tap between fights while healthy
 //   4. the build's list (Forever: a target carries one Bane of ours AND one Curse of ours; trinkets, racial and Amplify Curse cost
 //                 no global cooldown: the caller casts them and picks again in the same press)
+//                 Life Tap before the filler (LifeTapStep): early while healthy, so the mana never runs dry
 //   5. tail       Life Tap while moving; the wand when nothing else (each list has Drain Soul on a dying mob out of dungeons
 //                 when shards are low before its filler)
 // `blocked` lets the caller take a spell out of the choice for a while (it failed for want of a shard, mana, ...): the rest
@@ -359,6 +361,17 @@ inline Picked TranceStep(Input const& in)
     return {};
 }
 
+// Mana for the filler: from 60 % while the health is there to give, from 40 % at half health. Not for a mob about to die: the tap
+// between the fights (Pick) costs no damage.
+inline Picked LifeTapStep(Input const& in)
+{
+    bool const dying = !in.target_boss && !in.target_player && in.target_hp_pct <= 20;
+    if (dying || !Can(in, LifeTap)) return {};
+    if (in.mana_pct < 40 && in.hp_pct >= 50) return P(LifeTap, "mana <40%, half health: Life Tap");
+    if (in.mana_pct < 60 && in.hp_pct >= 80) return P(LifeTap, "mana <60%, healthy: Life Tap");
+    return {};
+}
+
 // Vanilla Shadowburn: a finisher in the last 20 %, keeping one shard.
 inline Picked ShadowburnFinisherStep(Input const& in)
 {
@@ -381,7 +394,7 @@ inline Picked DrainSoulStep(Input const& in)
 
 // Support: main: the PvE build players actually play; tested and tuned first, a failure blocks a ship.
 // Wrack (35/11/5): markers Wrack 1316697 (and Soul Siphon, Pandemic, Malevolence, Demonic Sacrifice of the Imp).
-// Bane of Agony (Amplify first), Curse, Corruption, Siphon Life, Trance bolt, cooldowns, Life Tap <40 % before a new Wrack, Wrack.
+// Bane of Agony (Amplify first), Curse, Corruption, Siphon Life, Trance bolt, cooldowns, Life Tap before a new Wrack (no mana comes back while channelling), Wrack.
 // No hard-cast Shadow Bolt, no Immolate (Fire: Soul Siphon doesn't count it), no Doom (Wrack doesn't speed it up).
 inline Picked WrackDps(Input const& in)
 {
@@ -392,8 +405,7 @@ inline Picked WrackDps(Input const& in)
     LAZYLOCK_STEP(TranceStep(in));
     LAZYLOCK_STEP(CooldownStep(in));
     LAZYLOCK_STEP(HellfireStep(in));
-    // No mana comes back while channelling: tap at ~40 % between two Wracks, while healthy.
-    LAZYLOCK_RULE(in.mana_pct < 40 && in.hp_pct >= 50 && Can(in, LifeTap), LifeTap, "mana <40% before Wrack");
+    LAZYLOCK_STEP(LifeTapStep(in));
     LAZYLOCK_STEP(DrainSoulStep(in));
     LAZYLOCK_RULE(in.mana_pct >= 5 && Can(in, Wrack), Wrack, "filler: Wrack");
     return {};
@@ -427,6 +439,7 @@ inline Picked ShadowBoltAfflictionDps(Input const& in)
     LAZYLOCK_STEP(HellfireStep(in));
     LAZYLOCK_RULE(in.moving && in.mana_pct >= 10 && in.soul_shards >= 2 && Can(in, Shadowburn), Shadowburn, "moving: Shadowburn");
     LAZYLOCK_STEP(ShadowburnFinisherStep(in));
+    LAZYLOCK_STEP(LifeTapStep(in));
     LAZYLOCK_STEP(DrainSoulStep(in));
     LAZYLOCK_RULE(in.mana_pct >= 5 && Can(in, ShadowBolt), ShadowBolt, "filler: Shadow Bolt");
     return {};
@@ -448,6 +461,7 @@ inline Picked DemoFireDps(Input const& in)
     LAZYLOCK_STEP(CooldownStep(in));
     LAZYLOCK_STEP(ImpManaStep(in));
     LAZYLOCK_STEP(HellfireStep(in));
+    LAZYLOCK_STEP(LifeTapStep(in));
     LAZYLOCK_STEP(DrainSoulStep(in));
     LAZYLOCK_RULE(in.mana_pct >= 5 && Can(in, SearingPain), SearingPain, "filler: Searing Pain");
     return {};
@@ -467,6 +481,7 @@ inline Picked DemoShadowDps(Input const& in)
     LAZYLOCK_STEP(TranceStep(in));
     LAZYLOCK_STEP(CooldownStep(in));
     LAZYLOCK_STEP(HellfireStep(in));
+    LAZYLOCK_STEP(LifeTapStep(in));
     LAZYLOCK_STEP(DrainSoulStep(in));
     LAZYLOCK_RULE(in.mana_pct >= 5 && Can(in, ShadowBolt), ShadowBolt, "filler: Shadow Bolt");
     return {};
@@ -489,6 +504,7 @@ inline Picked DestructionDps(Input const& in)
     LAZYLOCK_STEP(ShadowburnFinisherStep(in));
     LAZYLOCK_STEP(ImpManaStep(in));
     LAZYLOCK_STEP(HellfireStep(in));
+    LAZYLOCK_STEP(LifeTapStep(in));
     LAZYLOCK_STEP(DrainSoulStep(in));
     LAZYLOCK_RULE(in.mana_pct >= 5 && Can(in, Incinerate), Incinerate, "filler: Incinerate");
     LAZYLOCK_RULE(!Knows(in, Incinerate) && in.mana_pct >= 5 && Can(in, ShadowBolt), ShadowBolt, "filler: Shadow Bolt (no Incinerate yet)");
@@ -510,6 +526,7 @@ inline Picked LevelingDps(Input const& in)
     LAZYLOCK_STEP(HellfireStep(in));
     LAZYLOCK_RULE(in.mana_pct >= 10 && Up(in, Immolate) && Can(in, Conflagrate), Conflagrate, "Immolate up: Conflagrate");
     LAZYLOCK_STEP(ShadowburnFinisherStep(in));
+    LAZYLOCK_STEP(LifeTapStep(in));
     LAZYLOCK_STEP(DrainSoulStep(in));
     LAZYLOCK_RULE(in.mana_pct >= 5 && Can(in, ShadowBolt), ShadowBolt, "filler: Shadow Bolt");
     return {};
@@ -527,7 +544,7 @@ inline Picked AfflictionDotsDps(Input const& in)
     LAZYLOCK_STEP(TranceStep(in));
     LAZYLOCK_STEP(CooldownStep(in));
     LAZYLOCK_STEP(HellfireStep(in));
-    LAZYLOCK_RULE(in.mana_pct < 40 && in.hp_pct >= 50 && Can(in, LifeTap), LifeTap, "mana <40% before the channel");
+    LAZYLOCK_STEP(LifeTapStep(in));
     LAZYLOCK_STEP(DrainSoulStep(in));
     LAZYLOCK_RULE(in.mana_pct >= 10 && Can(in, DrainLife), DrainLife, "filler: Drain Life");
     LAZYLOCK_RULE(!Knows(in, DrainLife) && in.mana_pct >= 5 && Can(in, ShadowBolt), ShadowBolt, "filler: Shadow Bolt (no Drain Life yet)");
@@ -600,7 +617,7 @@ inline Cast Pick(Input const& in, char const** why = nullptr)
         if (fear_ok && in.target_fearable && Can(in, Fear)) return pick(Fear, "enemy in melee: Fear");
     }
 
-    if (in.mana_pct <= 25 && in.hp_pct >= 50 && Can(in, LifeTap)) return pick(LifeTap, "mana <=25%, health ok");
+    if (in.mana_pct <= 25 && in.hp_pct >= (in.in_group ? 40 : 50) && Can(in, LifeTap)) return pick(LifeTap, "mana <=25%, health ok");
 
     // Upkeep only with no enemy selected: a press at an enemy always fights.
     if (!in.has_target)
@@ -609,6 +626,7 @@ inline Cast Pick(Input const& in, char const** why = nullptr)
         if (!in.in_combat)
             if (Picked const p = PetStep(in, build); p.cast != None) return picked(p);
         if (in.has_pet && !in.soul_link_up && Can(in, SoulLink)) return pick(SoulLink, "Soul Link down");
+        if (!in.in_combat && in.mana_pct < 80 && in.hp_pct >= 70 && Can(in, LifeTap)) return pick(LifeTap, "between fights: Life Tap");
         return pick(None, "no target");
     }
     if (!in.target_in_range) return pick(None, "target out of range");

@@ -23,7 +23,7 @@
 namespace LazyKey {
 
 namespace Id {
-constexpr uint32_t SealOfRighteousness = 21084, SealOfCommand = 20375, SealOfTheCrusader = 21082, Judgement = 20271,
+constexpr uint32_t SealOfRighteousness = 21084, SealOfCommand = 20375, SealOfTheCrusader = 21082, SealOfWisdom = 20166, Judgement = 20271,
                    HolyLight = 635, FlashOfLight = 19750, HolyShock = 20473, Consecration = 26573, HolyShield = 20925, Exorcism = 879,
                    HammerOfWrath = 24275, HammerOfJustice = 853, BlessingOfMight = 19740, BlessingOfWisdom = 19742,
                    DevotionAura = 465, RetributionAura = 7294, RighteousFury = 25780, DivineShield = 642, LayOnHands = 633,
@@ -38,7 +38,7 @@ constexpr uint32_t SealOfRighteousness = 21084, SealOfCommand = 20375, SealOfThe
 inline std::vector<uint32_t> const& PaladinSpells()
 {
     using namespace Id;
-    static std::vector<uint32_t> const spells = { SealOfRighteousness, SealOfCommand, SealOfTheCrusader, Judgement, HolyLight,
+    static std::vector<uint32_t> const spells = { SealOfRighteousness, SealOfCommand, SealOfTheCrusader, SealOfWisdom, Judgement, HolyLight,
         FlashOfLight, HolyShock, Consecration, HolyShield, Exorcism, HammerOfWrath, HammerOfJustice, BlessingOfMight, BlessingOfWisdom,
         DevotionAura, RetributionAura, RighteousFury, DivineShield, LayOnHands, HolyStrike, UnsealedWrath, DivineFavor, ConsecratedGround,
         OathOfLight };
@@ -78,12 +78,22 @@ inline PaladinBuild PaladinBuildOf(Input const& in)
     return in.tree == 1 ? PaladinBuild::Shockadin : PaladinBuild::UnsealedWrath;
 }
 
+// Short on mana: Seal of Wisdom from 20 % until half is back (its swings give mana, and so does its Judgement), then the damage seal
+// again. Not started on a mob about to die.
+inline bool PaladinWantsWisdom(Input const& in)
+{
+    using namespace Id;
+    if (!Knows(in, SealOfWisdom) || In(in.blocked, SealOfWisdom)) return false;
+    if (OnSelf(in, SealOfWisdom)) return in.mana_pct < 50;
+    return in.in_combat && in.mana_pct <= 20 && (in.target_boss || in.target_player || in.target_hp_pct >= 30);
+}
+
 // The opener on a target that will last (elite, boss, player), both builds: Seal of the Crusader, judged, before the damage seal.
 inline bool PaladinOpener(Input const& in)
 {
     using namespace Id;
     bool const lasting = in.target_boss || in.target_player || in.target_elite;
-    return lasting && !in.crusader_judged && Knows(in, SealOfTheCrusader) && Knows(in, Judgement) && in.target_hp_pct >= 35;
+    return lasting && !PaladinWantsWisdom(in) && !in.crusader_judged && Knows(in, SealOfTheCrusader) && Knows(in, Judgement) && in.target_hp_pct >= 35;
 }
 
 inline Choice PaladinOpenerStep(Input const& in)
@@ -111,11 +121,12 @@ inline Choice UnsealedWrathDps(Input const& in)
         if (Choice const c = PaladinOpenerStep(in); c.spell)
             return c;
     bool const crusader_wanted = opener && OnSelf(in, SealOfTheCrusader);   // kept until it is judged
-    uint32_t const primary = Knows(in, SealOfCommand) ? SealOfCommand : SealOfRighteousness;
+    bool const wisdom = PaladinWantsWisdom(in);
+    uint32_t const primary = wisdom ? SealOfWisdom : Knows(in, SealOfCommand) ? SealOfCommand : SealOfRighteousness;
     bool const spending = primary == SealOfCommand && Knows(in, UnsealedWrath) && OnSelf(in, SealOfRighteousness) && in.echo_stacks >= 1;
-    bool const seal_up = OnSelf(in, SealOfRighteousness) || OnSelf(in, SealOfCommand) || OnSelf(in, SealOfTheCrusader);
+    bool const seal_up = OnSelf(in, SealOfRighteousness) || OnSelf(in, SealOfCommand) || OnSelf(in, SealOfTheCrusader) || OnSelf(in, SealOfWisdom);
     if (!OnSelf(in, primary) && !spending && !crusader_wanted && Can(in, primary))
-        return Cast(primary, At::Self, seal_up ? "back to the damage seal" : "no seal: seal");
+        return Cast(primary, At::Self, wisdom ? "low mana: Seal of Wisdom" : seal_up ? "back to the damage seal" : "no seal: seal");
     if (seal_up && !crusader_wanted && in.target_in_melee && engaged && Can(in, Judgement)) return Cast(Judgement, At::Target, "Judgement on cooldown");
     if (in.in_combat && in.enemies_close >= 3 && in.mana_pct >= 30 && Can(in, Consecration)) return Cast(Consecration, At::Self, "three or more around me: Consecration");
     if (in.target_hp_pct <= 20 && Can(in, HammerOfWrath)) return Cast(HammerOfWrath, At::Target, "execute range: Hammer of Wrath");
@@ -142,9 +153,11 @@ inline Choice ShockadinDps(Input const& in)
         if (Choice const c = PaladinOpenerStep(in); c.spell)
             return c;
     bool const crusader_wanted = opener && OnSelf(in, SealOfTheCrusader);
-    bool const seal_up = OnSelf(in, SealOfRighteousness) || OnSelf(in, SealOfCommand) || OnSelf(in, SealOfTheCrusader);
-    if (!OnSelf(in, SealOfRighteousness) && !crusader_wanted && Can(in, SealOfRighteousness))
-        return Cast(SealOfRighteousness, At::Self, seal_up ? "back to Seal of Righteousness" : "no seal: Seal of Righteousness");
+    bool const seal_up = OnSelf(in, SealOfRighteousness) || OnSelf(in, SealOfCommand) || OnSelf(in, SealOfTheCrusader) || OnSelf(in, SealOfWisdom);
+    bool const wisdom = PaladinWantsWisdom(in);
+    uint32_t const primary = wisdom ? SealOfWisdom : SealOfRighteousness;
+    if (!OnSelf(in, primary) && !crusader_wanted && Can(in, primary))
+        return Cast(primary, At::Self, wisdom ? "low mana: Seal of Wisdom" : seal_up ? "back to Seal of Righteousness" : "no seal: Seal of Righteousness");
     if (seal_up && !crusader_wanted && in.target_in_melee && engaged && Can(in, Judgement)) return Cast(Judgement, At::Target, "Judgement on cooldown");
     if (in.in_combat && in.target_in_melee && in.enemies_close >= 1 && in.mana_pct >= 30 && Can(in, Consecration))
         return Cast(Consecration, At::Self, "Consecrated Ground: Consecration on cooldown");
@@ -157,15 +170,17 @@ inline Choice ShockadinDps(Input const& in)
     return Nothing("melee swings");
 }
 
-// The protection tank (unchanged): Righteousness, Judgement, Holy Shield, Consecration on anything around, Hammer of Wrath, Holy
+// The protection tank: Righteousness (Seal of Wisdom while short on mana), Judgement, Holy Shield, Consecration on anything around, Hammer of Wrath, Holy
 // Strike, Exorcism.
 inline Choice PaladinTank(Input const& in)
 {
     using namespace Id;
-    bool const seal_up = OnSelf(in, SealOfRighteousness) || OnSelf(in, SealOfCommand) || OnSelf(in, SealOfTheCrusader);
+    bool const seal_up = OnSelf(in, SealOfRighteousness) || OnSelf(in, SealOfCommand) || OnSelf(in, SealOfTheCrusader) || OnSelf(in, SealOfWisdom);
     bool const engaged = in.in_combat || in.target_in_melee;
-    if (!OnSelf(in, SealOfRighteousness) && Can(in, SealOfRighteousness))
-        return Cast(SealOfRighteousness, At::Self, seal_up ? "back to the damage seal" : "no seal: seal");
+    bool const wisdom = PaladinWantsWisdom(in);
+    uint32_t const primary = wisdom ? SealOfWisdom : SealOfRighteousness;
+    if (!OnSelf(in, primary) && Can(in, primary))
+        return Cast(primary, At::Self, wisdom ? "low mana: Seal of Wisdom" : seal_up ? "back to the damage seal" : "no seal: seal");
     if (seal_up && in.target_in_melee && engaged && Can(in, Judgement)) return Cast(Judgement, At::Target, "Judgement on cooldown");
     if (in.in_combat && !OnSelf(in, HolyShield) && Can(in, HolyShield)) return Cast(HolyShield, At::Self, "tank: Holy Shield");
     if (in.in_combat && in.enemies_close >= 1 && in.mana_pct >= 30 && Can(in, Consecration)) return Cast(Consecration, At::Self, "enemies around me: Consecration");

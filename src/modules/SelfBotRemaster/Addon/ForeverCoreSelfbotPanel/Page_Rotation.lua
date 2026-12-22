@@ -215,38 +215,36 @@ ns.AddPage({
         local open, rot                             -- the library entry on the right, and what its text says
         local Paint
 
-        local function Keep() open.text = R.Write(rot); ns.Fire("ROTATIONS") end
+        -- A ready-made one stays as it is: the first change goes into a copy in the library.
+        local function Own(name)
+            if not open.ready then return true end
+            local copy = R.Add(name or open.name, open.text)
+            if not copy then return false end
+            open, ns.DB.openRotation = copy, copy.name
+            return true
+        end
+        local function Keep()
+            local text = R.Write(rot)
+            if Own() then open.text = text else rot = R.Parse(open.text) end
+            ns.Fire("ROTATIONS")
+        end
         local function Open(item) open, rot = item, item and R.Parse(item.text) or nil; ns.DB.openRotation = item and item.name; Paint() end
 
         -- the library ------------------------------------------------------------------------------
         local left = ns.Card(f, LIST_W, H - 8)
         left:SetPoint("TOPLEFT")
         ns.Text(left, 13, C.text, "Your rotations", { fit = LIST_W - 28 }):SetPoint("TOPLEFT", 14, -14)
-        local list = ns.Scroll(left, LIST_W - 16, H - 182)
+        local list = ns.Scroll(left, LIST_W - 16, H - 144)
         list:SetPoint("TOPLEFT", 8, -42)
-        local none = ns.Text(list.child, 11, C.muted, "None yet. Start with an example, a new one, or import one that somebody shared.", { width = LIST_W - 44 })
+        local none = ns.Text(list.child, 11, C.muted, "None yet. Play a ready-made one from below, start a new one or import one.", { width = LIST_W - 44 })
         none:SetPoint("TOPLEFT", 6, -4)
+        local head = ns.Text(list.child, 13, C.text, "Ready-made", { fit = LIST_W - 44 })
         local new = ns.Button(left, LIST_W - 20, 32, "New", function()
             local tree = ns.build and tonumber(ns.build.tree) or 0
             local item = R.Add("rotation", R.Write({ cls = R.Class(), tree = tree <= 3 and tree or 0, fill = true, lines = {} }))
             if item then Open(item) end
         end, { glyph = "plus", tip = { "New", "Starts an empty rotation for your talent tree." } })
-        new:SetPoint("BOTTOMLEFT", 10, 86)
-        local examples = ns.Button(left, LIST_W - 20, 32, "Examples", function()
-            local _, class = UnitClass("player")
-            local items = {}
-            for i, e in ipairs(ns.Examples[class] or {}) do
-                local r = R.Parse(e.text)
-                local _, icon = R.SpellInfo(r.lines[#r.lines].spell)
-                items[i] = { key = i, icon = icon, label = e.name .. "  ·  " .. (r.tree == 0 and T("All talent trees") or T(R.TreeNames()[r.tree])) }
-            end
-            ns.Pick({ title = T("Choose an example"), items = items, accept = function(i)
-                local e = ns.Examples[class][i]
-                local item = R.Add(e.name, e.text)
-                if item then Open(item) end
-            end })
-        end, { glyph = "rotation", tip = { "Examples", "Adds a ready-made rotation for your class, to play or to change." } })
-        examples:SetPoint("BOTTOMLEFT", 10, 48)
+        new:SetPoint("BOTTOMLEFT", 10, 48)
         local import_ = ns.Button(left, LIST_W - 20, 32, "Import", function() Import(Open) end,
             { glyph = "profiles", tip = { "Import", "Adds a rotation that somebody shared as a text." } })
         import_:SetPoint("BOTTOMLEFT", 10, 10)
@@ -254,14 +252,15 @@ ns.AddPage({
         local function Entry(i)
             local b = CreateFrame("Button", nil, list.child)
             b:SetSize(LIST_W - 30, 40)
-            b:SetPoint("TOPLEFT", 0, -(i - 1) * 43)
             ns.Surface(b, C.raised, nil, 6)
             b.name = ns.Text(b, 12, C.text, nil, { fit = LIST_W - 50 })
             b.name:SetPoint("TOPLEFT", 10, -6)
             b.sub = ns.Text(b, 10, C.muted, nil, { fit = LIST_W - 50 })
             b.sub:SetPoint("TOPLEFT", 10, -23)
             function b:Look() self.fill:SetColor(self.chosen and C.accentDim or C.raised, (self.chosen or self.over) and 1 or 0.3) end
-            entries[i] = ns.Clickable(b, function(self) Open(self.item) end)
+            entries[i] = ns.Clickable(b, function(self) Open(self.item) end, function(self)
+                return self.item.name, self.item.ready and T("Ready to play. Your first change makes a copy, this one stays as it is.") or nil
+            end)
             return b
         end
 
@@ -275,7 +274,11 @@ ns.AddPage({
         name.box:SetPoint("TOPLEFT")
         local function Rename()
             local to = ns.ValidProfileName(name:GetText())
-            if open and to and to ~= open.name then
+            if open and open.ready and to and to ~= open.name then
+                Own(to)
+                rot = R.Parse(open.text)
+                ns.Fire("ROTATIONS")
+            elseif open and to and to ~= open.name then
                 open.name = "?"                     -- not in its own way
                 open.name = R.FreeName(to)
                 ns.DB.openRotation = open.name
@@ -361,13 +364,23 @@ ns.AddPage({
         function Paint()
             local items = R.List()
             local still = false
+            local own = #items
+            for _, item in ipairs(R.Ready()) do items[#items + 1] = item end
             for _, item in ipairs(items) do still = still or item == open end
             if not still then
-                open = R.Find(ns.DB.openRotation or "") or items[1]
+                open = R.Find(ns.DB.openRotation or "") or R.FindReady(ns.DB.openRotation or "") or (own > 0 and items[1] or nil)
                 rot = open and R.Parse(open.text) or nil
             end
+            none:SetShown(own == 0)
+            local y = own == 0 and none:GetStringHeight() + 14 or 0
             for i, item in ipairs(items) do
+                if i == own + 1 then
+                    head:SetPoint("TOPLEFT", 6, -y - 8)
+                    y = y + 32
+                end
                 local b = entries[i] or Entry(i)
+                b:SetPoint("TOPLEFT", 0, -y)
+                y = y + 43
                 local active, changed = R.IsActive(item)
                 local r = R.Parse(item.text)
                 b.item, b.chosen = item, item == open
@@ -378,14 +391,15 @@ ns.AddPage({
                 b:Look()
             end
             for i = #items + 1, #entries do entries[i]:Hide() end
-            none:SetShown(#items == 0)
-            list:SetContent(#items * 43)
-            local other = R.active and not R.Find(R.active.name)
+            head:SetShown(#items > own)
+            list:SetContent(y)
+            local other = R.active and not R.Find(R.active.name) and not R.FindReady(R.active.name)
             playing:SetText(other and T("The server plays your rotation %s, which is not in this library."):format(R.active.name) or "")
             stop:SetShown(other and true or false)
             side:SetShown(open ~= nil)
             intro:SetShown(open == nil)
             if not open then return end
+            drop:SetShown(not open.ready)
 
             if name:GetText() ~= open.name and not (name.HasFocus and name:HasFocus()) then name:SetText(open.name) end
             tree:SetValue(rot.tree)

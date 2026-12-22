@@ -116,6 +116,7 @@ inline Choice ShamanElemental(Input const& in)
     // Searing Totem at the shaman's feet reaches 20 yards.
     if (in.in_combat && !fire_totem && LongFight(in) && in.target_distance <= 20 && Can(in, SearingTotem)) return Cast(SearingTotem, At::Self, "Searing Totem");
     if (in.in_combat && in.mana_pct <= 40 && Can(in, ManaTideTotem)) return Cast(ManaTideTotem, At::Self, "low mana: Mana Tide Totem");
+    if (in.in_combat && in.mana_pct < 50 && !OnSelf(in, WaterShield) && Can(in, WaterShield)) return Cast(WaterShield, At::Self, "half mana: Water Shield");
     if (aoe && in.in_combat && Can(in, LightningMastery)) return Cast(LightningMastery, At::Self, "pack: Lightning Mastery");
     if (aoe && in.mana_pct >= 20 && Can(in, ChainLightning)) return Cast(ChainLightning, At::Target, "pack: Chain Lightning");
     if (aoe && fire_totem && in.enemies_close >= 2 && in.mana_pct >= 20 && Can(in, FireNova)) return Cast(FireNova, At::Self, "pack: Fire Nova");

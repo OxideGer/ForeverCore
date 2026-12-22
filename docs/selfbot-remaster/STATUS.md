@@ -8,7 +8,7 @@ Concept: [CONCEPT.md](CONCEPT.md). Deployed on the beta server on 2026-12-22 (sw
 2. The updater creates the tables `selfbot_profile` and `selfbot_rotation`
    (`sql/custom/characters/2026_12_22_10_characters_selfbot_profile.sql`, `..._11_characters_selfbot_rotation.sql`).
 3. Set `SelfBotRemaster.Enable = 1` in `selfbot_remaster.conf` (and `LazyKey.Enable = 1` for the panel's Lazy Key page).
-4. Copy `src/modules/SelfBotRemaster/Addon/ForeverCoreSelfbotPanel` (3.0.1) into the client's `Interface/AddOns`.
+4. Copy `src/modules/SelfBotRemaster/Addon/ForeverCoreSelfbotPanel` (3.1.0) into the client's `Interface/AddOns`.
    Delete the old folder `TortoiseForeverSelfbotPanel` first: both would answer the same commands. To keep the old settings, rename `TortoiseForeverSelfbotPanel.lua` in `WTF/Account/<account>/SavedVariables` to `ForeverCoreSelfbotPanel.lua`. New pictures load only after a full restart of the client, not /reload.
 
 Commands: `.selfbot <words>`, `.bot self <words>` or `.playerbot self <words>`:
@@ -28,7 +28,9 @@ Commands: `.selfbot <words>`, `.bot self <words>` or `.playerbot self <words>`:
 | Profiles in the database | compiled only |
 | ForeverCore Selfbot Panel 3.0.0, rebuilt from scratch: own window, pages Overview, My Rotation, Abilities, Profiles, Group & Raid, Lazy Key, Settings; 12 languages | `luac` syntax, a mock client that plays the protocol, checks the layout and renders every page as a picture; not seen in the game |
 | Own rotations, text and conditions (`Rules/Rotation.h`) | `tests/game/SelfBotRemasterRules.cpp` |
-| 18 example rotations ([EXAMPLES.md](EXAMPLES.md)) | every spell id looked up in the server's spell data, every text read by the server's parser; not played |
+| 36 ready-made rotations, at least one for every talent tree, always listed on the page My Rotation; a change makes a copy ([EXAMPLES.md](EXAMPLES.md)) | every spell id looked up in the server's spell data, every text read by the server's parser; not played |
+| Mana: Life Tap in every warlock list (below 60 % mana while above 80 % health, below 40 % from half health, between fights below 80 %), Seal of Wisdom for paladins below 20 % until half is back, Mana Tide Totem, Water Shield and Innervate for healers and casters, wand for a healer who saves mana | the LazyKey / LazyLock rule tests; not played |
+| Life Tap and Evocation between fights (`Session::Upkeep`, only while standing) | compiled only |
 | Own rotations, playing and storing them (`Game/OwnRotation`, table `selfbot_rotation`) | compiled only |
 | Own rotations, editor, import and sharing in the panel | the mock client: import, edit, send in pieces, refusal, stop, share; not seen in the game |
 | Who steers (`Rules/Steering.h`): after a movement key no step and no turn for 1.5 s, a gap for the keys after every step, `off` ends a step at once on every map | `tests/game/SelfBotRemasterRules.cpp`; `Mover::Halt` compiled only |

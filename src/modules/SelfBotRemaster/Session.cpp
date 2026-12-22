@@ -308,16 +308,17 @@ namespace
         return true;
     }
 
-    // Buffs and the pet between fights. No stances or forms: those come with the fight.
+    // Buffs, the pet and mana (Life Tap, Evocation) between fights. No stances or forms: those come with the fight. Mana only while
+    // standing: a step would break the channel and waste its long cooldown.
     bool Upkeep(Tick& t)
     {
         t.session.nextUpkeepMs = t.now + 1500;
         LazyKeyModule::PressOptions o = OptionsFor(t);
         o.target = nullptr;
-        o.allow = [features = t.set.features](uint32 spell)
+        o.allow = [features = t.set.features, standing = t.standing](uint32 spell)
         {
             uint32 const needs = NeedsOf(spell, false);
-            return (needs == AutoBuff || needs == PetControl) && Allowed(features, spell, false);
+            return (needs == AutoBuff || needs == PetControl || (needs == ManaManagement && standing)) && Allowed(features, spell, false);
         };
         Press(t.player, o);
         return false;

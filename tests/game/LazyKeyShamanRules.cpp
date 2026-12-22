@@ -101,7 +101,9 @@ TEST_CASE("LazyKey shaman: Elemental interrupts, drops Searing Totem, keeps Flam
     CHECK(Pick(in).spell == Id::FlameShock);
     in.on_target.push_back(Id::FlameShock);
     CHECK(Pick(in).spell == Id::ChainLightning);
-    in.mana_pct = 45;                                   // optional Chain Lightning only with mana to spare
+    in.mana_pct = 45;
+    CHECK(Pick(in).spell == Id::WaterShield);            // below half mana, when it is down
+    in.on_self.push_back(Id::WaterShield);              // optional Chain Lightning only with mana to spare
     CHECK(Pick(in).spell == Id::LightningBolt);
     in.on_self.push_back(Id::ShamanClearcasting);       // a free one
     CHECK(Pick(in).spell == Id::ChainLightning);
