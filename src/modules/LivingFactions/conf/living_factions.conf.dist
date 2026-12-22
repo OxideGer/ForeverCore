@@ -127,6 +127,30 @@ LivingFactions.War.WinnerHonor            = 100
 LivingFactions.War.TowerBuff              = 1
 
 ###################################################################################################
+# THE FOUR TOWERS OF THE EASTERN PLAGUELANDS
+#
+#    LivingFactions.Towers.Rolling
+#        Description: 1 - the armies go from tower to tower until one side holds all four, is beaten
+#                         back MaxRouts times or DurationMin is over (then the most towers win).
+#                     0 - every war is about one tower.
+#
+#    LivingFactions.Towers.GuardPct
+#        Description: Part of the army that stays to guard a taken tower, two to six bots. 0 - nobody.
+#
+#    LivingFactions.Towers.RallySec
+#        Description: A beaten army strikes back at another tower after this long at the latest.
+#
+#    LivingFactions.Towers.Banners
+#        Description: The banners at the towers show who holds them.
+
+LivingFactions.Towers.Rolling     = 1
+LivingFactions.Towers.DurationMin = 35
+LivingFactions.Towers.GuardPct    = 10
+LivingFactions.Towers.MaxRouts    = 3
+LivingFactions.Towers.RallySec    = 150
+LivingFactions.Towers.Banners     = 1
+
+###################################################################################################
 # TAUNTS, ARCH-ENEMIES, BOUNTIES
 #
 #    LivingFactions.Taunts.TeasePct
@@ -177,10 +201,14 @@ LivingFactions.Reports.DiscordWebhook = ""
 #        Default:     -1 - (60% of the machine's memory), 0 - (No limit)
 #    LivingFactions.Guard.MaxTickMs
 #        Description: The average world tick in milliseconds. 0 - no limit.
+#    LivingFactions.Guard.StrictLimit
+#        Description: 1 - bots in groups, instances and battleground queues count toward the bot limit
+#                         too. Companions of players do not. 0 - PlayerbotV2's own way of counting.
 
 LivingFactions.Guard.MaxMemoryMb = -1
 LivingFactions.Guard.MaxTickMs   = 150
 LivingFactions.Guard.HoldSec     = 60
+LivingFactions.Guard.StrictLimit = 1
 
 ###################################################################################################
 # LOGGING

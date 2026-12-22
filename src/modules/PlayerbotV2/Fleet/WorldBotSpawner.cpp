@@ -1997,7 +1997,7 @@ void WorldBotSpawner::DriveDespawn(uint32 now_ms, std::vector<Anchor> const& anc
         {
             if (pickup) pickup->busy = true;
             // A bot of the LivingFactions module roams the open world in a group: it stays part of the world cap (Fleet/WarBoard.h).
-            if (War::Board::Get().Owns(uint64(id))) { ++ambient; ++ambient_by_map[p->GetMapId()]; }
+            if (War::Board::Get().Strict() || War::Board::Get().Owns(uint64(id))) { ++ambient; ++ambient_by_map[p->GetMapId()]; }
             else ++tied_bots;
             return;
         }

@@ -150,6 +150,9 @@ namespace LivingFactions
         std::array<u32, 2> Ready{};     // at the gathering point, later at the battlefield
         bool Contact = false;           // the sides see each other
         bool Abort = false;             // load guard, GM
+        bool Rolling = false;           // a war over all four towers: one lost clash does not end it
+        std::array<u32, 2> Held{};      // towers
+        std::array<bool, 2> Beaten{};   // routed too often
     };
 
     struct WarTimes
@@ -157,6 +160,7 @@ namespace LivingFactions
         u32 RecruitMs = 90000, GatherMs = 60000, MarchMs = 240000, BattleMs = 1200000, AftermathMs = 45000;
         u32 MinPerSide = 5;
         u32 BrokenPct = 30;             // a side with fewer alive has lost
+        u32 TowersMs = 2100000;         // a war over all four towers
     };
 
     class WarClock
@@ -187,6 +191,16 @@ namespace LivingFactions
                         return Go(Phase::Battle, nowMs);
                     break;
                 case Phase::Battle:
+                    if (f.Rolling)
+                    {
+                        if (!f.Beaten[0] && !f.Beaten[1] && f.Held[0] < 4 && f.Held[1] < 4 && run < t.TowersMs)
+                            break;
+                        if (f.Beaten[0] != f.Beaten[1])
+                            Winner = f.Beaten[0] ? Side::Horde : Side::Alliance;
+                        else
+                            Winner = f.Held[0] == f.Held[1] ? Side::None : f.Held[0] > f.Held[1] ? Side::Alliance : Side::Horde;
+                        return Go(Phase::Aftermath, nowMs);
+                    }
                 {
                     bool const brokenA = f.Alive[0] * 100 < Muster[0] * t.BrokenPct;
                     bool const brokenH = f.Alive[1] * 100 < Muster[1] * t.BrokenPct;
@@ -245,6 +259,78 @@ namespace LivingFactions
     private:
         Side _owner = Side::None;
         float _bar = 0.f;
+    };
+
+    constexpr u32 NoTower = 4;
+
+    // The next tower to attack: the nearest one the side does not hold. The avoided ones only when nothing else is left.
+    inline u32 PickTower(std::array<Side, 4> const& owners, std::array<float, 4> const& distance, Side own, u32 avoid, u32 avoidToo = NoTower)
+    {
+        auto nearest = [&](bool picky)
+        {
+            u32 best = NoTower;
+            for (u32 i = 0; i < 4; ++i)
+                if (owners[i] != own && !(picky && (i == avoid || i == avoidToo)) && (best == NoTower || distance[i] < distance[best]))
+                    best = i;
+            return best;
+        };
+        u32 const best = nearest(true);
+        return best == NoTower ? nearest(false) : best;
+    }
+
+    // Bots left behind at a taken tower.
+    inline u32 GuardsFor(u32 alive, u32 pct) { return pct && alive >= 8 ? std::clamp(alive * pct / 100, 2u, 6u) : 0; }
+
+    struct ArmyTimes
+    {
+        u32 RoutPct = 30;               // fewer alive: the army falls back
+        u32 RallyPct = 60;              // so many alive again: it strikes back
+        u32 RallyMs = 150000;           // or after this long
+        u32 MaxRouts = 3;               // then the war is lost
+    };
+
+    enum class ArmyEvent : std::uint8_t { None, Marches, Routed };
+
+    // One side of a war over the towers: takes one after the other, falls back when beaten and strikes back somewhere else.
+    class Army
+    {
+    public:
+        void Begin(u32 target) { *this = Army(); _target = target; }
+
+        ArmyEvent Step(u32 alive, u32 muster, std::array<Side, 4> const& owners, std::array<float, 4> const& distance, Side own,
+            u32 enemyTarget, u32 nowMs, ArmyTimes const& t)
+        {
+            if (_rally)
+            {
+                if (alive * 100 < muster * t.RallyPct && nowMs - _since < t.RallyMs)
+                    return ArmyEvent::None;
+                _rally = false;
+                _target = PickTower(owners, distance, own, enemyTarget, _target);    // neither where the enemy goes nor where it was beaten
+                return ArmyEvent::Marches;
+            }
+            if (alive * 100 < muster * t.RoutPct)
+            {
+                _rally = true;
+                _since = nowMs;
+                ++_routs;
+                return ArmyEvent::Routed;
+            }
+            if (_target < 4 && owners[_target] != own)
+                return ArmyEvent::None;
+            u32 const next = PickTower(owners, distance, own, NoTower);
+            if (next == _target)
+                return ArmyEvent::None;
+            _target = next;
+            return next < 4 ? ArmyEvent::Marches : ArmyEvent::None;
+        }
+
+        u32 Target() const { return _target; }      // NoTower: holds them all
+        bool Rallying() const { return _rally; }
+        u32 Routs() const { return _routs; }
+
+    private:
+        u32 _target = NoTower, _routs = 0, _since = 0;
+        bool _rally = false;
     };
 
     // ---- arch-enemies and bounties -----------------------------------------------------------------------------------------------

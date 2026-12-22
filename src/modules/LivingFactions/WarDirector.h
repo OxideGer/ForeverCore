@@ -60,7 +60,10 @@ namespace LivingFactions
         u32 WarIntervalMs = 120 * 60000, PlaguelandsIntervalMs = 8 * 60000;
         WarTimes Times;
         u32 WinnerHonor = 100;
-        bool TowerBuff = true;
+        bool TowerBuff = true, RollingTowers = true, TowerBanners = true;
+        ArmyTimes Armies;
+        u32 GuardPct = 10;
+        bool StrictLimit = true;
 
         bool Taunts = true;
         u32 TauntBotMs = 30000, TauntTargetMs = 15000, TauntsPerSecond = 6, TeasePct = 15;
@@ -118,6 +121,8 @@ namespace LivingFactions
         void PlanWar();
         std::string BeginWar(u32 theatre, float const* at);
         void StepWar();
+        void StepArmies(std::array<std::vector<Actor*>, 2>& sides, std::array<u32, 2> const& alive);
+        void ShowTowers();
         void DraftRecruits();
         void AskReserve();
         void TakeRecruit(Player* bot, u32 side);

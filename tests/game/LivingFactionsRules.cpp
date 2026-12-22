@@ -220,3 +220,78 @@ TEST_CASE("Taunts keep their pauses", "[LivingFactions]")
     CHECK_FALSE(limit.Allow(4, 6, 101700, 30000, 15000, 2));   // over all
     CHECK(limit.Allow(1, 9, 130000, 30000, 15000, 2));
 }
+
+TEST_CASE("An army goes from tower to tower and strikes back elsewhere", "[LivingFactions]")
+{
+    ArmyTimes const t;
+    std::array<Side, 4> owners = { Side::None, Side::None, Side::Horde, Side::None };
+    std::array<float, 4> const distance = { 10.f, 1200.f, 900.f, 1300.f };
+    Army army;
+    army.Begin(0);
+    CHECK(army.Step(30, 30, owners, distance, Side::Alliance, 0, 1000, t) == ArmyEvent::None);
+    owners[0] = Side::Alliance;
+    CHECK(army.Step(27, 30, owners, distance, Side::Alliance, 0, 2000, t) == ArmyEvent::Marches);
+    CHECK(army.Target() == 2);
+
+    CHECK(army.Step(8, 30, owners, distance, Side::Alliance, 0, 3000, t) == ArmyEvent::Routed);
+    CHECK(army.Rallying());
+    CHECK(army.Step(17, 30, owners, distance, Side::Alliance, 2, 4000, t) == ArmyEvent::None);
+    CHECK(army.Step(18, 30, owners, distance, Side::Alliance, 2, 5000, t) == ArmyEvent::Marches);
+    CHECK(army.Target() == 1);              // not where it was beaten (2)
+    CHECK(army.Step(5, 30, owners, distance, Side::Alliance, 2, 6000, t) == ArmyEvent::Routed);
+    CHECK(army.Step(5, 30, owners, distance, Side::Alliance, 2, 6000 + t.RallyMs, t) == ArmyEvent::Marches);
+    CHECK(army.Routs() == 2);
+
+    owners.fill(Side::Alliance);
+    CHECK(army.Step(20, 30, owners, distance, Side::Alliance, 2, 900000, t) == ArmyEvent::None);
+    CHECK(army.Target() == NoTower);
+}
+
+TEST_CASE("The enemy's goal is attacked only when nothing else is left", "[LivingFactions]")
+{
+    std::array<float, 4> const distance = { 1.f, 2.f, 3.f, 4.f };
+    std::array<Side, 4> const owners = { Side::Alliance, Side::Alliance, Side::Horde, Side::Alliance };
+    CHECK(PickTower(owners, distance, Side::Alliance, 2) == 2);
+    CHECK(PickTower(owners, distance, Side::Horde, 0) == 1);
+    CHECK(PickTower(owners, distance, Side::Horde, NoTower) == 0);
+    CHECK(PickTower(owners, distance, Side::Horde, 0, 1) == 3);
+    CHECK(GuardsFor(30, 10) == 3);
+    CHECK(GuardsFor(7, 10) == 0);
+    CHECK(GuardsFor(40, 0) == 0);
+}
+
+TEST_CASE("A war over the towers ends with all four, too many defeats or the time", "[LivingFactions]")
+{
+    WarTimes const t;
+    auto battle = [&](WarFacts& f)
+    {
+        f.Total = f.Alive = f.Ready = { 30, 30 };
+        f.Rolling = true;
+        WarClock war(0);
+        war.Step(f, t, 90000);
+        war.Step(f, t, 91000);
+        war.Step(f, t, 92000);
+        REQUIRE(war.Now() == Phase::Battle);
+        f.Alive = { 2, 30 };
+        CHECK(war.Step(f, t, 93000) == Phase::Battle);  // one lost clash does not end it
+        return war;
+    };
+    WarFacts all;
+    WarClock four = battle(all);
+    all.Held = { 4, 0 };
+    CHECK(four.Step(all, t, 94000) == Phase::Aftermath);
+    CHECK(four.Winner == Side::Alliance);
+
+    WarFacts lost;
+    WarClock beaten = battle(lost);
+    lost.Held = { 3, 1 };
+    lost.Beaten = { true, false };
+    CHECK(beaten.Step(lost, t, 94000) == Phase::Aftermath);
+    CHECK(beaten.Winner == Side::Horde);
+
+    WarFacts late;
+    WarClock time = battle(late);
+    late.Held = { 1, 2 };
+    CHECK(time.Step(late, t, 92000 + t.TowersMs) == Phase::Aftermath);
+    CHECK(time.Winner == Side::Horde);
+}

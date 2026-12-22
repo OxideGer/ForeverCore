@@ -36,6 +36,7 @@
 #include "Config.h"
 #include "DB2Stores.h"
 #include "DatabaseEnv.h"
+#include "GameObject.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "GroupMgr.h"
@@ -110,6 +111,11 @@ namespace
         { "burningsteppes", 46,          0, -8118.5f, -1633.8f, nullptr, nullptr },
     }};
     constexpr u32 TowerCount = 4;
+
+    // The capture banner of each tower, in the same order, and the small flags beside it. The world data has them all in place.
+    constexpr std::array<u32, TowerCount> CaptureBanners = { 182096, 182097, 181899, 182098 };
+    constexpr u32 TowerFlag = 182106;
+    constexpr u32 ArtHorde = 1, ArtAlliance = 2, ArtNeutral = 21;       // as the capture points of Hellfire Peninsula
 
     // Echoes of Lordaeron, by towers held.
     constexpr std::array<std::array<u32, 4>, 2> TowerBuffs = {{ { 11413, 11414, 11415, 1386 }, { 30880, 30683, 30682, 29520 } }};
@@ -269,6 +275,13 @@ struct Director::Campaign
     bool Drafted = false;                   // the reserve was asked for more bots
     u32 Serial = 0;
     WarClock Clock;
+
+    // A war over all four towers
+    bool Rolling = false;
+    std::array<std::array<float, 3>, TowerCount> Field{};
+    std::array<Army, 2> Armies;
+    std::array<u32, 2> LastTarget{};
+    std::array<std::unordered_map<u64, u32>, 2> Guards;     // bot, its tower
 };
 
 Director::Director() = default;
@@ -332,6 +345,14 @@ void Director::LoadConfig()
     c.Times.BattleMs = number("LivingFactions.War.DurationMin", 20, 2, 120) * 60000;
     c.WinnerHonor = number("LivingFactions.War.WinnerHonor", 100, 0, 10000);
     c.TowerBuff = sConfigMgr->GetBoolDefault("LivingFactions.War.TowerBuff", true);
+    c.RollingTowers = sConfigMgr->GetBoolDefault("LivingFactions.Towers.Rolling", true);
+    c.TowerBanners = sConfigMgr->GetBoolDefault("LivingFactions.Towers.Banners", true);
+    c.Times.TowersMs = number("LivingFactions.Towers.DurationMin", 35, 5, 180) * 60000;
+    c.GuardPct = number("LivingFactions.Towers.GuardPct", 10, 0, 25);
+    c.Armies.MaxRouts = number("LivingFactions.Towers.MaxRouts", 3, 1, 20);
+    c.Armies.RallyMs = number("LivingFactions.Towers.RallySec", 150, 10, 1200) * 1000;
+    c.StrictLimit = sConfigMgr->GetBoolDefault("LivingFactions.Guard.StrictLimit", true);
+    War::Board::Get().SetStrict(c.Enable && c.StrictLimit);
 
     c.Taunts = sConfigMgr->GetBoolDefault("LivingFactions.Taunts.Enable", true);
     c.TauntBotMs = number("LivingFactions.Taunts.BotCooldownSec", 30, 1, 3600) * 1000;
@@ -1203,6 +1224,26 @@ std::string Director::BeginWar(u32 index, float const* at)
         war->Z = at[2];
     else if (!GroundAt(map, war->X, war->Y, war->Z))
         return Trinity::StringFormat("no ground at {}", t.Name);
+    bool freeFirst = false;
+    if (!at && index < TowerCount && _cfg.RollingTowers)
+    {
+        war->Rolling = true;
+        for (u32 i = 0; i < TowerCount; ++i)
+        {
+            war->Field[i] = { Theatres[i].X, Theatres[i].Y, 0.f };
+            map->LoadGrid(Theatres[i].X, Theatres[i].Y);
+            if (!GroundAt(map, Theatres[i].X, Theatres[i].Y, war->Field[i][2]))
+                return Trinity::StringFormat("no ground at {}", Theatres[i].Name);
+        }
+        for (u32 s = 0; s < 2; ++s)
+        {
+            war->Armies[s].Begin(index);
+            war->LastTarget[s] = index;
+        }
+        // One side holds them all since the last war: the first tower is open again, or this one would be over at once.
+        if (_towers[0].Owner() != Side::None && std::ranges::all_of(_towers, [&](Tower const& tower) { return tower.Owner() == _towers[0].Owner(); }))
+            freeFirst = true;
+    }
 
     // The camps: on opposite sides, on dry ground, with a way to the field, out of every player's sight.
     float const base = frand(0.f, 2.f * float(M_PI));
@@ -1251,6 +1292,8 @@ std::string Director::BeginWar(u32 index, float const* at)
                 most = count;
             }
     }
+    if (freeFirst)
+        _towers[index] = Tower();
     _reserve = {};
     _war = std::move(war);
 
@@ -1459,12 +1502,15 @@ void Director::StepWar()
                 return false;
             Release(bot);
             _war->Fallen[s].erase(bot);
+            _war->Guards[s].erase(bot);
             return true;
         });
         facts.Total[s] = u32(_war->Bots[s].size());
         for (u64 bot : _war->Bots[s])
         {
             Actor* a = Find(bot);
+            if (a && a->Alive && _war->Rolling)
+                _war->Fallen[s].erase(bot);         // back from the graveyard: it fights on
             if (!a || _war->Fallen[s].contains(bot))
                 continue;
             if (!a->Alive)
@@ -1472,6 +1518,7 @@ void Director::StepWar()
                 if (phase >= Phase::March)      // out for the rest of the war; it runs back on its own
                 {
                     _war->Fallen[s].insert(bot);
+                    _war->Guards[s].erase(bot);
                     War::Order order;
                     order.map = a->MapId;
                     War::Board::Get().Set(bot, order);
@@ -1489,6 +1536,15 @@ void Director::StepWar()
         for (Actor* h : sides[1])
             facts.Contact = facts.Contact || (a->MapId == h->MapId && Dist(a->X, a->Y, h->X, h->Y) < SightYards);
     facts.Abort = _guard.Level() == Load::Red;
+    if (_war->Rolling)
+    {
+        facts.Rolling = true;
+        for (Tower const& tower : _towers)
+            if (tower.Owner() != Side::None)
+                ++facts.Held[u32(tower.Owner())];
+        for (u32 s = 0; s < 2; ++s)
+            facts.Beaten[s] = _war->Armies[s].Routs() >= _cfg.Armies.MaxRouts;
+    }
 
     // every place taken: no need to wait for the rest of the recruiting time
     WarTimes times = _cfg.Times;
@@ -1542,7 +1598,7 @@ void Director::StepWar()
                     Taunt(a->Who, nullptr, Mood::Victory);
                 if (_cfg.WinnerHonor)
                     for (Actor& a : _actors)
-                        if (a.Real && a.SideIndex == w && a.MapId == _war->MapId && Dist(a.X, a.Y, _war->X, _war->Y) < 200.f
+                        if (a.Real && a.SideIndex == w && a.MapId == _war->MapId && (_war->Rolling ? a.Zone == _war->Zone : Dist(a.X, a.Y, _war->X, _war->Y) < 200.f)
                             && a.Who->GetGroup() && a.Who->GetGroup()->GetGUID() == _war->Raid[w])
                             a.Who->RewardHonor(nullptr, 1, int32(_cfg.WinnerHonor));
             }
@@ -1554,6 +1610,11 @@ void Director::StepWar()
         }
     }
 
+    if (_war->Rolling && next >= Phase::Battle)
+    {
+        StepArmies(sides, facts.Alive);
+        return;
+    }
     for (u32 s = 0; s < 2; ++s)
         for (Actor* a : sides[s])
         {
@@ -1577,6 +1638,118 @@ void Director::StepWar()
                 sides[a.SideIndex].push_back(&a);
         float const rally[3] = { _war->X, _war->Y, _war->Z };
         AssignTargets(sides, rally);
+    }
+}
+
+// The war over the towers: each army goes from tower to tower and leaves guards behind, a beaten one gathers at its camp and strikes
+// back at another tower. Who has an enemy near fights, wherever that is.
+void Director::StepArmies(std::array<std::vector<Actor*>, 2>& sides, std::array<u32, 2> const& alive)
+{
+    bool const battle = _war->Clock.Now() == Phase::Battle;
+    std::array<Side, TowerCount> owners;
+    for (u32 i = 0; i < TowerCount; ++i)
+        owners[i] = _towers[i].Owner();
+
+    for (u32 s = 0; s < 2 && battle; ++s)
+    {
+        auto& guards = _war->Guards[s];
+        Army& army = _war->Armies[s];
+        std::erase_if(guards, [&](auto const& guard) { return owners[guard.second] != Side(s); });      // lost: back to the army
+
+        std::vector<Actor*> marching;
+        float x = 0, y = 0;
+        for (Actor* a : sides[s])
+            if (!guards.contains(a->Id) && a->MapId == _war->MapId)
+            {
+                marching.push_back(a);
+                x += a->X; y += a->Y;
+            }
+        if (marching.empty()) { x = _war->Camp[s][0]; y = _war->Camp[s][1]; }
+        else { x /= float(marching.size()); y /= float(marching.size()); }
+        std::array<float, TowerCount> distance;
+        for (u32 i = 0; i < TowerCount; ++i)
+            distance[i] = Dist(x, y, _war->Field[i][0], _war->Field[i][1]);
+
+        if (_now / 20000 != (_now - 1000) / 20000)
+        {
+            u32 fighting = 0, there = 0;
+            for (Actor* a : marching)
+            {
+                fighting += a->Who->IsInCombat();
+                there += army.Target() < TowerCount && Dist(a->X, a->Y, _war->Field[army.Target()][0], _war->Field[army.Target()][1]) < 60.f;
+            }
+            TC_LOG_DEBUG("scripts.livingfactions", "Army {}: {} marching around {:.0f} {:.0f}, target {} at {:.0f} yd, {} there, {} in combat, {} guards.", SideName(Side(s), false),
+                marching.size(), x, y, army.Target(), army.Target() < TowerCount ? distance[army.Target()] : 0.f, there, fighting, guards.size());
+        }
+        u32 const before = army.Target();
+        ArmyEvent const event = army.Step(alive[s], _war->Clock.Muster[s], owners, distance, Side(s), _war->Armies[1 - s].Target(), _now, _cfg.Armies);
+        if (before < TowerCount && owners[before] == Side(s) && event != ArmyEvent::Routed && !army.Rallying()
+            && std::ranges::none_of(guards, [&](auto const& guard) { return guard.second == before; }))
+        {
+            std::ranges::sort(marching, {}, [&](Actor* a) { return Dist(a->X, a->Y, _war->Field[before][0], _war->Field[before][1]); });
+            u32 const wanted = GuardsFor(u32(marching.size()), _cfg.GuardPct);
+            for (u32 i = 0; i < wanted; ++i)
+                guards[marching[i]->Id] = before;
+        }
+        if (army.Target() < TowerCount)
+            _war->LastTarget[s] = army.Target();
+
+        std::string const en = SideName(Side(s), false), de = SideName(Side(s), true);
+        if (event == ArmyEvent::Marches && army.Target() < TowerCount)
+            Announce(Trinity::StringFormat("[War] The {} marches on {}.", en, Theatres[army.Target()].En),
+                Trinity::StringFormat("[Krieg] Vormarsch der {}: {}.", de, Theatres[army.Target()].De), false);
+        else if (event == ArmyEvent::Routed && army.Routs() < _cfg.Armies.MaxRouts)
+            Announce(Trinity::StringFormat("[War] The {} is beaten back and gathers for a counterattack.", en),
+                Trinity::StringFormat("[Krieg] Zurückgeschlagen: Die {} sammelt sich zum Gegenangriff.", de), true);
+    }
+
+    for (u32 s = 0; s < 2; ++s)
+        for (Actor* a : sides[s])
+        {
+            auto const guard = _war->Guards[s].find(a->Id);
+            bool const camp = battle ? _war->Armies[s].Rallying() && guard == _war->Guards[s].end()
+                : _war->Clock.Winner != Side(s) && _war->Clock.Winner != Side::None;
+            std::array<float, 3> const& to = camp ? _war->Camp[s] : _war->Field[guard != _war->Guards[s].end() ? guard->second : _war->LastTarget[s]];
+            War::Order order;
+            order.act = War::Act::Go;
+            order.map = _war->MapId;
+            order.pvp = true;
+            order.arrive = 14.f;
+            order.x = to[0]; order.y = to[1]; order.z = to[2];
+            War::Board::Get().Set(a->Id, order);
+            SetFlag(a->Who);
+        }
+    if (!battle)
+        return;
+
+    // Everybody in contact, clash by clash: two towers may be fought over at once.
+    std::array<std::vector<Actor*>, 2> all = sides;
+    for (Actor& a : _actors)
+        if (a.Real && a.Alive && a.MapId == _war->MapId && a.Zone == _war->Zone && a.Who->IsPvP())
+            all[a.SideIndex].push_back(&a);
+    std::vector<std::pair<Actor*, u32>> open;
+    for (u32 s = 0; s < 2; ++s)
+        for (Actor* a : all[s])
+            open.emplace_back(a, s);
+    while (!open.empty())
+    {
+        std::vector<std::pair<Actor*, u32>> clash{ open.back() };
+        open.pop_back();
+        for (std::size_t i = 0; i < clash.size(); ++i)
+            std::erase_if(open, [&](std::pair<Actor*, u32> const& other)
+            {
+                // links between enemies only: a marching column does not stop because its tail is in a fight
+                Actor const* a = clash[i].first;
+                if (other.second == clash[i].second || a->MapId != other.first->MapId || Dist(a->X, a->Y, other.first->X, other.first->Y) > 60.f)
+                    return false;
+                clash.push_back(other);
+                return true;
+            });
+        std::array<std::vector<Actor*>, 2> part;
+        for (auto const& [a, s] : clash)
+            part[s].push_back(a);
+        if (!part[0].empty() && !part[1].empty())
+            AssignTargets(part, nullptr);
     }
 }
 
@@ -1690,6 +1863,9 @@ void Director::StepTowers(float seconds)
             ++held[u32(_towers[i].Owner())];
     }
 
+    if (_cfg.TowerBanners)
+        ShowTowers();
+
     for (Actor const& a : _actors)
     {
         if (!a.Real || !a.Alive)
@@ -1706,6 +1882,40 @@ void Director::StepTowers(float seconds)
             else if (!a.Who->HasAura(spell) && sSpellMgr->GetSpellInfo(spell, DIFFICULTY_NONE))
                 a.Who->CastSpell(a.Who, spell, true);
         }
+    }
+}
+
+// The banners carry the owner's colours and the capture bar of the client follows the tower. Only where a player can see it.
+void Director::ShowTowers()
+{
+    for (u32 i = 0; i < TowerCount; ++i)
+    {
+        Player* near = nullptr;
+        for (Actor const& a : _actors)
+            if (a.Anchor && a.Zone == PlaguelandsZone && Dist(a.X, a.Y, Theatres[i].X, Theatres[i].Y) < 300.f)
+                near = a.Who;
+        if (!near)
+            continue;
+        Side const owner = _towers[i].Owner();
+        u32 const art = owner == Side::Alliance ? ArtAlliance : owner == Side::Horde ? ArtHorde : ArtNeutral;
+        std::vector<GameObject*> banners;
+        near->GetGameObjectListWithEntryInGrid(banners, CaptureBanners[i], 400.f);
+        for (GameObject* banner : banners)
+        {
+            u32 const value = u32(std::lround(50.f + _towers[i].Bar() / 2.f));
+            u32 const state = banner->GetGOInfo()->controlZone.worldstate2;
+            banner->HandleCustomTypeCommand(GameObjectType::SetControlZoneValue(value));
+            for (Actor const& a : _actors)
+                if (a.Anchor && a.MapId == banner->GetMapId() && Dist(a.X, a.Y, banner->GetPositionX(), banner->GetPositionY()) < 80.f)
+                    a.Who->SendUpdateWorldState(state, value);
+        }
+        near->GetGameObjectListWithEntryInGrid(banners, TowerFlag, 400.f);
+        for (GameObject* banner : banners)
+            if (Dist(banner->GetPositionX(), banner->GetPositionY(), Theatres[i].X, Theatres[i].Y) < 120.f && banner->GetGoArtKit() != art)
+            {
+                banner->SetGoArtKit(art);
+                TC_LOG_DEBUG("scripts.livingfactions", "Banner at {}: {}.", Theatres[i].En, SideName(owner, false));
+            }
     }
 }
 
@@ -1803,6 +2013,15 @@ std::vector<std::string> Director::Status(bool german) const
         Theatre const& t = Theatres[_war->TheatreIndex];
         out.push_back(Trinity::StringFormat("{}: {} ({}), {} : {}", german ? "Krieg" : "War", PlaceName(t, german), PhaseNames[std::size_t(_war->Clock.Now())],
             _war->Bots[0].size() - _war->Fallen[0].size(), _war->Bots[1].size() - _war->Fallen[1].size()));
+        if (_war->Rolling && _war->Clock.Now() == Phase::Battle)
+            for (u32 s = 0; s < 2; ++s)
+            {
+                Army const& army = _war->Armies[s];
+                std::string const goal = army.Rallying() ? (german ? "sammelt sich" : "gathers") : army.Target() < TowerCount
+                    ? std::string(german ? Theatres[army.Target()].De : Theatres[army.Target()].En) : std::string(german ? "hält alle Türme" : "holds every tower");
+                out.push_back(fmt::format(fmt::runtime(german ? "{}: {}, {} Wachen, {}x zurückgeschlagen" : "{}: {}, {} guards, beaten back {}x"),
+                    SideName(Side(s), german), goal, _war->Guards[s].size(), army.Routs()));
+            }
     }
     else
         out.push_back(german ? "Gerade kein Krieg." : "No war right now.");

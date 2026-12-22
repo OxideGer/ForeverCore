@@ -92,6 +92,10 @@ public:
     std::uint32_t SlotHold() const { return slot_hold_.load(std::memory_order_relaxed); }
     void SetSlotHold(std::uint32_t slots) { slot_hold_.store(slots, std::memory_order_relaxed); }
 
+    // Strict: bots in groups, instances and battleground queues count toward the world cap too, so the limit is the limit.
+    bool Strict() const { return strict_.load(std::memory_order_relaxed); }
+    void SetStrict(bool strict) { strict_.store(strict, std::memory_order_relaxed); }
+
     // In these zones, and among the bots that fill the rest of the world, the player's own faction gets at most `pct` percent:
     // without an enemy there is no war. 100 = the spawner's own mix.
     void SetMix(std::uint32_t pct, std::unordered_set<std::uint32_t> zones)
@@ -118,6 +122,7 @@ private:
     std::unordered_map<std::uint64_t, Order> orders_;
     std::atomic<std::uint32_t>               count_{ 0 };
     std::atomic<std::uint32_t>               slot_hold_{ 0 };
+    std::atomic<bool>                        strict_{ false };
 };
 
 } // namespace Playerbot::V2::War
