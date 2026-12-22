@@ -54,11 +54,11 @@ public:
         // the permission of .server info, which every player has: a permission of its own would need a database change
         static ChatCommandTable warTable =
         {
-            { "join",  HandleJoin,   rbac::RBAC_PERM_COMMAND_SERVER_INFO, Console::No },
-            { "leave", HandleLeave,  rbac::RBAC_PERM_COMMAND_SERVER_INFO, Console::No },
-            { "start", HandleStart,  rbac::RBAC_PERM_COMMAND_SERVER_INFO, Console::Yes },
-            { "stop",  HandleStop,   rbac::RBAC_PERM_COMMAND_SERVER_INFO, Console::Yes },
-            { "",      HandleStatus, rbac::RBAC_PERM_COMMAND_SERVER_INFO, Console::Yes },
+            { "join",  HandleJoin,   rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::No },
+            { "leave", HandleLeave,  rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::No },
+            { "start", HandleStart,  rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::Yes },
+            { "stop",  HandleStop,   rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::Yes },
+            { "",      HandleStatus, rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::Yes },
         };
         static ChatCommandTable commandTable = { { "war", warTable } };
         return commandTable;

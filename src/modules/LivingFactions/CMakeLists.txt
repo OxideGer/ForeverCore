@@ -12,7 +12,8 @@ if(NOT BUILD_LIVING_FACTIONS)
   return()
 endif()
 
-if(NOT TARGET playerbot-v2)
+# PlayerbotV2 comes later in the alphabet: its switch is known here, its target not yet.
+if(NOT BUILD_PLAYERBOT_V2)
   message(FATAL_ERROR "Living Factions needs the bots: configure with -DBUILD_PLAYERBOT_V2=1")
 endif()
 
