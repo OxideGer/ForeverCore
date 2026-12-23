@@ -227,7 +227,16 @@ void WorldSession::HandleLootOpcode(WorldPackets::Loot::LootUnit& packet)
 
     AELootCreatureCheck check(_player, packet.Unit);
     if (!check.IsValidLootTarget(lootTarget))
+    {
+        // The client already bends down for the corpse and waits for an answer (nothing left for this player, or too far away)
+        if (lootTarget->isDead())
+        {
+            bool const inRange = _player->IsWithinDist(lootTarget, AELootCreatureCheck::LootDistance);
+            Loot const* loot = lootTarget->GetLootForPlayer(_player);
+            _player->SendLootError(loot ? loot->GetGUID() : ObjectGuid::Empty, lootTarget->GetGUID(), inRange ? LOOT_ERROR_NO_LOOT : LOOT_ERROR_TOO_FAR);
+        }
         return;
+    }
 
     // interrupt cast
     if (GetPlayer()->IsNonMeleeSpellCast(false))
