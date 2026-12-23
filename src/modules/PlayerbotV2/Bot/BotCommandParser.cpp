@@ -510,6 +510,16 @@ void OrderFallback(Player* sender, Player* bot)
         bot->GetName(), rx, ry, sx, sy, int(my_rank), my_index + 1, rank_n, front * 180.0f / float(M_PI));
 }
 
+// What "focus <player>" pins. The pin is only compared with enemies, so a friendly player means "the enemy he has selected";
+// an enemy player is pinned himself. Empty when there is nothing to attack.
+ObjectGuid FocusPinFor(Player const* bot, Player const* anchor)
+{
+    if (bot->IsValidAttackTarget(anchor))
+        return anchor->GetGUID();
+    Unit const* selected = ObjectAccessor::GetUnit(*anchor, anchor->GetTarget());
+    return selected && bot->IsInMap(selected) && bot->IsValidAttackTarget(selected) ? selected->GetGUID() : ObjectGuid::Empty;
+}
+
 // Raid pull gate for the owner's attack / pull orders: in a raid map, a unit nobody is fighting yet is opened by
 // the main tank only (the raid-frame Main Tank flag; with none set, a tank-role bot), never by every bot at once
 // (2026-10-06 MC: spammed attack orders pulled the Firelord pack). The rest wait for the normal pull gate or assist
@@ -5785,8 +5795,9 @@ bool BotCommandParser::DispatchSingleImpl(Player* sender, Player* bot, std::stri
     }
     if (cmd == "focus")
     {
-        // /focus              — pin sender's GUID as focus
-        // /focus <playername> — pin named player's GUID as focus
+        // /focus              — say what is pinned
+        // /focus me           — pin the enemy the sender has selected (also: /focus target)
+        // /focus <playername> — pin the enemy that player has selected, or the player himself when he is an enemy
         // /focus clear        — drop the focus pin
         BotAI* ai = Services::Registry().ai(bot->GetGUID().GetCounter());
         if (!ai)
@@ -5800,7 +5811,7 @@ bool BotCommandParser::DispatchSingleImpl(Player* sender, Player* bot, std::stri
             Push(bot, WhisperIntent{sender->GetName(), "Focus: cleared."});
             return true;
         }
-        ObjectGuid g;
+        Player* anchor = sender;
         if (parsed.tail.empty())
         {
             // /focus by itself reports current focus rather than implicitly
@@ -5813,18 +5824,22 @@ bool BotCommandParser::DispatchSingleImpl(Player* sender, Player* bot, std::stri
                     : fmt::format("Focus: pinned on {}", current.ToString())});
             return true;
         }
-        if (parsed.tail == "me" || parsed.tail == "self")
-            g = sender->GetGUID();
-        else
+        if (parsed.tail != "me" && parsed.tail != "self" && parsed.tail != "target")
         {
-            Player* lookup = ObjectAccessor::FindPlayerByName(parsed.tail);
-            if (!lookup)
+            anchor = ObjectAccessor::FindPlayerByName(parsed.tail);
+            if (!anchor)
             {
                 Push(bot, WhisperIntent{sender->GetName(),
                     fmt::format("Focus: player '{}' not found.", parsed.tail)});
                 return true;
             }
-            g = lookup->GetGUID();
+        }
+        ObjectGuid const g = FocusPinFor(bot, anchor);
+        if (g.IsEmpty())
+        {
+            Push(bot, WhisperIntent{sender->GetName(),
+                fmt::format("Focus: {} has no enemy selected; nothing changed.", anchor->GetName())});
+            return true;
         }
         ai->set_focus_target(g);
         Push(bot, WhisperIntent{sender->GetName(), "Focus: pinned."});
@@ -6535,23 +6550,23 @@ bool BotCommandParser::DispatchSingleImpl(Player* sender, Player* bot, std::stri
     }
     if (cmd == "focus_all" || cmd == "focusall")
     {
-        // Mass focus pin across the group. /focus_all me | <name> | clear
+        // Mass focus pin across the group. /focus_all me | <name> | clear (me and <name>: the enemy that player has selected)
         // Uses sender's selection if no tail — handy for "everyone focus
         // this mob".
         ObjectGuid focus_guid = ObjectGuid::Empty;
+        Player* anchor = nullptr;
         if (parsed.tail == "clear" || parsed.tail == "off")
         {
             focus_guid = ObjectGuid::Empty;
         }
         else if (parsed.tail == "me" || parsed.tail == "self")
         {
-            focus_guid = sender->GetGUID();
+            anchor = sender;
         }
         else if (!parsed.tail.empty())
         {
-            if (Player* p = ObjectAccessor::FindPlayerByName(parsed.tail))
-                focus_guid = p->GetGUID();
-            else
+            anchor = ObjectAccessor::FindPlayerByName(parsed.tail);
+            if (!anchor)
             {
                 Push(bot, WhisperIntent{sender->GetName(),
                     fmt::format("Focus_all: player '{}' not found.", parsed.tail)});
@@ -6561,6 +6576,16 @@ bool BotCommandParser::DispatchSingleImpl(Player* sender, Player* bot, std::stri
         else if (Unit const* sel = sender->GetSelectedUnit())
         {
             focus_guid = sel->GetGUID();
+        }
+        if (anchor)
+        {
+            focus_guid = FocusPinFor(bot, anchor);
+            if (focus_guid.IsEmpty())
+            {
+                Push(bot, WhisperIntent{sender->GetName(),
+                    fmt::format("Focus_all: {} has no enemy selected; nothing changed.", anchor->GetName())});
+                return true;
+            }
         }
         const uint32 changed = ForEachGroupBot(bot, [&](Player const* p)
         {
