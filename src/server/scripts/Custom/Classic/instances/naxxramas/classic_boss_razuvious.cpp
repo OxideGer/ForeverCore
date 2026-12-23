@@ -235,8 +235,8 @@ struct classic_boss_razuvious : public ScriptedAI
         if (movementType != WAYPOINT_MOTION_TYPE)
             return;
 
-        // TODO(classic): VMaNGOS waypoint point 6; verify the node id numbering of the imported waypoint path.
-        if (id == 6)
+        // Node 7, the one with the 10 second stop. VMaNGOS checks for 6 because it counts the nodes of a path from 0; ours start at 1.
+        if (id == 7)
         {
             rpEvents.Reset();
             rpEvents.ScheduleEvent(EVENT_RAZ_TURN_TO_TRAINEE, 0s);
