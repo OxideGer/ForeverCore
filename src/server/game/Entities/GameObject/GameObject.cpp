@@ -2434,9 +2434,13 @@ void GameObject::Respawn()
 // like the Tauren Cultivation twin's key spell 1312650). Anyone who can gather it may click it; a quest item in its loot is an extra
 // drop, not a gate. Live (1.60 sniffs): Peacebloom 3724 and Silverleaf 3725, whose loot holds the quest item Root Sample 5056, show
 // dynamic flags 0x8000 like the plain herbs (no conditional interaction) to players without that quest.
-static bool IsGatheringChest(GameObjectTemplate const* goInfo)
+// A node with GO_FLAG_INTERACT_COND is the exception: Gloom Weed 175566, Doom Weed 176753, Incendia Agave 175928, Serpentbloom 13891
+// and others have a gathering lock as well, but are plain quest objects. The client keeps them locked until GO_DYNFLAG_LO_ACTIVATE
+// comes, so treated as herbs nobody could click them.
+static bool IsGatheringChest(GameObject const* go)
 {
-    if (goInfo->type != GAMEOBJECT_TYPE_CHEST)
+    GameObjectTemplate const* goInfo = go->GetGOInfo();
+    if (goInfo->type != GAMEOBJECT_TYPE_CHEST || go->HasFlag(GO_FLAG_INTERACT_COND))
         return false;
 
     LockEntry const* lock = sLockStore.LookupEntry(goInfo->GetLockId());
@@ -2466,7 +2470,7 @@ bool GameObject::HasConditionalInteraction() const
     if (GetGoType() != GAMEOBJECT_TYPE_AURA_GENERATOR && GetGOInfo()->GetConditionID1())
         return true;
 
-    if (sObjectMgr->IsGameObjectForQuests(GetEntry()) && !IsGatheringChest(GetGOInfo()))
+    if (sObjectMgr->IsGameObjectForQuests(GetEntry()) && !IsGatheringChest(this))
         return true;
 
     return false;
@@ -2512,7 +2516,7 @@ bool GameObject::ActivateToQuest(Player const* target) const
                 return false;
 
             // a herb or ore node is not a quest object because of a quest item in its loot (see IsGatheringChest)
-            if (IsGatheringChest(GetGOInfo()))
+            if (IsGatheringChest(this))
                 return true;
 
             // Excavation Tools also drops the item that offers quest 86613.
