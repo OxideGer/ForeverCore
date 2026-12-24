@@ -37,6 +37,7 @@
 #include "StringFormat.h"
 #include "VMapFactory.h"
 #include "VMapManager.h"
+#include "ScriptMgr.h"
 #include "World.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -47,7 +48,8 @@ bool BattlegroundTemplate::IsArena() const
     return BattlemasterEntry->GetType() == BattlemasterType::Arena;
 }
 
-uint16 BattlegroundTemplate::GetMinPlayersPerTeam() const
+// The battleground's own minimum
+static uint16 GetOwnMinPlayersPerTeam(BattlemasterListEntry const* BattlemasterEntry)
 {
     // Alterac Valley may start with fewer than the client table's minimum (AV 2026-10-11: 36 queued per side never popped); the bots keep
     // topping the match up to 40 a side while it runs. Playerbot.Bg.Av.MinPlayersPerTeam (bot module config), 0 or unset = the table's value.
@@ -61,9 +63,24 @@ uint16 BattlegroundTemplate::GetMinPlayersPerTeam() const
     return BattlemasterEntry->MinPlayers;
 }
 
+// Minimum and maximum of a team, after the modules (WorldScript::OnGetBattlegroundTeamSize)
+static std::pair<uint16, uint16> GetTeamSize(BattlemasterListEntry const* entry)
+{
+    uint16 const ownMax = uint16(entry->MaxPlayers);
+    uint16 minPerTeam = GetOwnMinPlayersPerTeam(entry);
+    uint16 maxPerTeam = ownMax;
+    sScriptMgr->OnGetBattlegroundTeamSize(entry->ID, minPerTeam, maxPerTeam);
+    return { minPerTeam, std::max(ownMax, maxPerTeam) };
+}
+
+uint16 BattlegroundTemplate::GetMinPlayersPerTeam() const
+{
+    return GetTeamSize(BattlemasterEntry).first;
+}
+
 uint16 BattlegroundTemplate::GetMaxPlayersPerTeam() const
 {
-    return BattlemasterEntry->MaxPlayers;
+    return GetTeamSize(BattlemasterEntry).second;
 }
 
 uint8 BattlegroundTemplate::GetMinLevel() const
