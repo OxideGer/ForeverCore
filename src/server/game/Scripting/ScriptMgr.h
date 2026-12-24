@@ -87,6 +87,13 @@ struct WorldStateTemplate;
 
 namespace Trinity::ChatCommands { struct ChatCommandBuilder; }
 
+namespace WorldPackets::BlackMarket
+{
+    class BlackMarketBidOnItem;
+    class BlackMarketOpen;
+    class BlackMarketRequestItems;
+}
+
 enum BattlegroundTypeId : uint32;
 enum Difficulty : int16;
 enum DuelCompleteType : uint8;
@@ -810,6 +817,28 @@ class TC_GAME_API AuctionHouseScript : public ScriptObject
 
         // What one unit of the item is worth on the market, in copper. 0 = not known. Any thread.
         virtual uint64 GetAuctionMarketPrice(ItemTemplate const* item);
+};
+
+// The Black Market belongs to an optional module: the core only reads the client's packets and hands them over. The first script that
+// returns true has answered; with no script (or false from all) the core answers that the Black Market is closed. World thread.
+class TC_GAME_API BlackMarketScript : public ScriptObject
+{
+    protected:
+
+        explicit BlackMarketScript(char const* name) noexcept;
+
+    public:
+
+        ~BlackMarketScript();
+
+        // Called when a player opens the Black Market window of a creature.
+        virtual bool OnBlackMarketOpen(WorldSession* session, WorldPackets::BlackMarket::BlackMarketOpen const& packet);
+
+        // Called when the window asks for the current auctions.
+        virtual bool OnBlackMarketRequestItems(WorldSession* session, WorldPackets::BlackMarket::BlackMarketRequestItems const& packet);
+
+        // Called when a player bids.
+        virtual bool OnBlackMarketBid(WorldSession* session, WorldPackets::BlackMarket::BlackMarketBidOnItem const& packet);
 };
 
 class TC_GAME_API ConditionScript : public ScriptObject
@@ -1637,6 +1666,12 @@ class TC_GAME_API ScriptMgr
 
         void OnWeatherChange(Weather* weather, WeatherState state, float grade);
         void OnWeatherUpdate(Weather* weather, uint32 diff);
+
+    public: /* BlackMarketScript */
+
+        bool OnBlackMarketOpen(WorldSession* session, WorldPackets::BlackMarket::BlackMarketOpen const& packet);
+        bool OnBlackMarketRequestItems(WorldSession* session, WorldPackets::BlackMarket::BlackMarketRequestItems const& packet);
+        bool OnBlackMarketBid(WorldSession* session, WorldPackets::BlackMarket::BlackMarketBidOnItem const& packet);
 
     public: /* AuctionHouseScript */
 

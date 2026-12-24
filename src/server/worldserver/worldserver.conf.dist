@@ -31,7 +31,6 @@
 #    CONSOLE AND REMOTE ACCESS
 #    CHARACTER DELETE OPTIONS
 #    CUSTOM SERVER OPTIONS
-#    BLACK MARKET SETTINGS
 #    LOGGING SYSTEM SETTINGS
 #    CURRENCIES SETTINGS
 #    PACKET SPOOF PROTECTION SETTINGS
@@ -4024,37 +4023,6 @@ Loot.JunkToGold.Message = 1
 
 Loot.SharedEncounterLoot = 1
 
-#
-###################################################################################################
-
-###################################################################################################
-# BLACK MARKET SETTINGS
-#
-#    BlackMarket.Enabled
-#       Description: General Enable or Disable of the Black Market.
-#       Default:     1 - (Enabled)
-#                    0 - (Disabled)
-#
-
-BlackMarket.Enabled = 1
-
-#
-#    BlackMarket.MaxAuctions
-#       Description: Maximum amount of auctions present at the same time.
-#       Default:     12
-#
-
-BlackMarket.MaxAuctions = 12
-
-#
-#    BlackMarket.UpdatePeriod
-#       Description: How often are the auctions on the black market restored
-#       Default:     24 (hours)
-#
-
-BlackMarket.UpdatePeriod = 24
-
-#
 #
 ###################################################################################################
 

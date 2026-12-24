@@ -1,0 +1,220 @@
+[black_market]
+###################################################################################################
+# BOOTY BAY BACKROOM - THE BLACK MARKET
+#
+# An auction house run by the server: rare items, open bids, the highest one wins. The gold leaves the game.
+# Copy this file to black_market.conf. Changes work after ".reload config" (players keep their bids).
+#
+#    BlackMarket.Enable
+#        Description: Switch the Black Market on or off. Switched off while auctions run, they still end normally and
+#                     the winners get their items; no new ones start.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+BlackMarket.Enable = 0
+
+#
+#    BlackMarket.MaxAuctions
+#        Description: Most auctions at the same time (1 to 100).
+#        Default:     12
+
+BlackMarket.MaxAuctions = 12
+
+#
+#    BlackMarket.UpdatePeriod
+#        Description: Hours between two deliveries. A delivery fills the market up to BlackMarket.MaxAuctions.
+#        Default:     24
+
+BlackMarket.UpdatePeriod = 24
+
+#
+###################################################################################################
+# BIDDING
+#
+#    BlackMarket.MinLevel
+#        Description: Lowest character level that may trade.
+#        Default:     1
+
+BlackMarket.MinLevel = 1
+
+#
+#    BlackMarket.BidIncrement
+#        Description: A new bid must be this many percent higher than the last one (whole gold, at least 1 gold).
+#        Default:     5
+
+BlackMarket.BidIncrement = 5
+
+#
+#    BlackMarket.BidExtension
+#        Description: After a bid an auction runs at least this many more minutes, so nobody wins with a bid in the last
+#                     second. 0 = no extension.
+#        Default:     30
+
+BlackMarket.BidExtension = 30
+
+#
+#    BlackMarket.MaxBid
+#        Description: Highest bid in gold.
+#        Default:     999999
+
+BlackMarket.MaxBid = 999999
+
+#
+#    BlackMarket.ChatList
+#        Description: Also write the auctions into the chat when a player talks to an auctioneer. For clients that do
+#                     not show the Black Market window.
+#        Default:     0
+
+BlackMarket.ChatList = 0
+
+#
+#    BlackMarket.ChatCommands
+#        Description: Players may use ".blackmarket list" and ".blackmarket bid <number> <gold>" next to an auctioneer
+#                     they target.
+#        Default:     1
+
+BlackMarket.ChatCommands = 1
+
+#
+###################################################################################################
+# ANNOUNCEMENTS (to every player)
+#
+#    BlackMarket.Announce.Delivery
+#        Description: New goods have arrived.
+#        Default:     1
+#    BlackMarket.Announce.Sale
+#        Description: An item was sold, with the price.
+#        Default:     1
+#    BlackMarket.Announce.Winner
+#        Description: Name the buyer in the sale announcement.
+#        Default:     0
+
+BlackMarket.Announce.Delivery = 1
+BlackMarket.Announce.Sale = 1
+BlackMarket.Announce.Winner = 0
+
+#
+###################################################################################################
+# STOCK
+#
+# Your own offers are rows of the world table blackmarket_template (chance = percent for each delivery) and always come
+# first. The stock below fills what is left with items that drop on this server.
+#
+#    BlackMarket.Stock.Enable
+#        Description: Fill the market by itself. 0 = only your own offers.
+#        Default:     1
+
+BlackMarket.Stock.Enable = 1
+
+#
+#    BlackMarket.Stock.Quality
+#        Description: Item qualities: 2 green, 3 blue, 4 purple, 5 orange. Several with commas.
+#        Default:     "4"
+
+BlackMarket.Stock.Quality = "4"
+
+#
+#    BlackMarket.Stock.Weapons / Armor / Recipes / Mounts / Pets / Bags
+#        Description: What kind of items.
+#        Default:     1
+
+BlackMarket.Stock.Weapons = 1
+BlackMarket.Stock.Armor = 1
+BlackMarket.Stock.Recipes = 1
+BlackMarket.Stock.Mounts = 1
+BlackMarket.Stock.Pets = 1
+BlackMarket.Stock.Bags = 1
+
+#
+#    BlackMarket.Stock.BindOnPickup
+#        Description: Also items that bind when picked up (dungeon and raid loot).
+#        Default:     1
+
+BlackMarket.Stock.BindOnPickup = 1
+
+#
+#    BlackMarket.Stock.MinItemLevel / MaxItemLevel
+#        Description: Item level of weapons and armor. 66 stops at Molten Core; raise it as your server goes on
+#                     (Blackwing Lair 77, Ahn'Qiraj 88, Naxxramas 92).
+#        Default:     40 and 66
+
+BlackMarket.Stock.MinItemLevel = 40
+BlackMarket.Stock.MaxItemLevel = 66
+
+#
+#    BlackMarket.Stock.MaxRequiredLevel
+#        Description: Highest level an item may require.
+#        Default:     60
+
+BlackMarket.Stock.MaxRequiredLevel = 60
+
+#
+#    BlackMarket.Stock.MinDuration / MaxDuration
+#        Description: Hours an auction runs, drawn between the two.
+#        Default:     12 and 48
+
+BlackMarket.Stock.MinDuration = 12
+BlackMarket.Stock.MaxDuration = 48
+
+#
+#    BlackMarket.Stock.PriceMultiplier
+#        Description: Starting bids of everything but mounts and pets, which follow item level and quality (a purple item
+#                     of level 63 starts at 350 gold). 2 = twice as expensive.
+#        Default:     1
+
+BlackMarket.Stock.PriceMultiplier = 1
+
+#
+#    BlackMarket.Stock.MarketPrices
+#        Description: Start at the market price where the Auction House Bot module knows one
+#                     (AuctionHouseBot.Vanilla.MarketPrices).
+#        Default:     1
+
+BlackMarket.Stock.MarketPrices = 1
+
+#
+#    BlackMarket.Stock.MountPrice / PetPrice
+#        Description: Starting bids of mounts and pets in gold.
+#        Default:     1000 and 100
+
+BlackMarket.Stock.MountPrice = 1000
+BlackMarket.Stock.PetPrice = 100
+
+#
+#    BlackMarket.Stock.Include / Exclude
+#        Description: Item ids with commas. Include adds items whatever the settings above say, Exclude keeps items out.
+#        Default:     ""
+
+BlackMarket.Stock.Include = ""
+BlackMarket.Stock.Exclude = ""
+
+#
+###################################################################################################
+# AUCTIONEERS
+#
+#    BlackMarket.Auctioneer.Spawn
+#        Description: Place the auctioneers listed below. 0 = only creatures your database has with the Black Market flag.
+#        Default:     1
+
+BlackMarket.Auctioneer.Spawn = 1
+
+#
+#    BlackMarket.Auctioneer.Entry
+#        Description: The creature that is placed.
+#        Default:     142062 - (Madam Gosu, Black Market Liaison)
+#    BlackMarket.Auctioneer.DisplayId
+#        Description: Another look for it. 0 = its own, or a goblin when the client data lacks it.
+#        Default:     0
+
+BlackMarket.Auctioneer.Entry = 142062
+BlackMarket.Auctioneer.DisplayId = 0
+
+#
+#    BlackMarket.Auctioneer.Locations
+#        Description: "map x y z orientation", several with semicolons (".gps" shows where you stand).
+#        Default:     Booty Bay, Gadgetzan and Everlook
+
+BlackMarket.Auctioneer.Locations = "0 -14412.8 527.1 7.7 4.14; 1 -7236.1 -3808.9 -1.1 0.02; 1 6768.9 -4676.9 723.9 0.91"
+
+#
+###################################################################################################
