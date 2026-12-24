@@ -18,7 +18,6 @@
 #include "AuctionHouseMgr.h"
 #include <limits>
 #include "AccountMgr.h"
-#include "AuctionHouseBot.h"
 #include "AuctionHousePackets.h"
 #include "Bag.h"
 #include "BattlePetMgr.h"
@@ -903,7 +902,7 @@ void AuctionHouseObject::AddAuction(CharacterDatabaseTransaction trans, AuctionP
                 TC_LOG_ERROR("auctionHouse", "AuctionHouseObject::AddAuction: item {} (entry {}, count {}) is already in an auction house; "
                     "new auction {} (house {}, owner {}{}), item owner {}, same item object: {}",
                     item->GetGUID().ToString(), item->GetEntry(), item->GetCount(), auction.Id, _auctionHouse->ID, auction.Owner.ToString(),
-                    sAuctionBotConfig->IsBotChar(auction.Owner) ? ", auction house bot seller" : "", item->GetOwnerGUID().ToString(),
+                    sScriptMgr->IsAuctionBotCharacter(auction.Owner) ? ", auction house bot seller" : "", item->GetOwnerGUID().ToString(),
                     listed == item ? "yes" : "no");
 
     AuctionsBucketKey key = AuctionsBucketKey::ForItem(auction.Items[0]);
@@ -1844,7 +1843,7 @@ void AuctionHouseObject::SendAuctionOutbid(AuctionPosting const* auction, Object
     Player* oldBidder = ObjectAccessor::FindConnectedPlayer(auction->Bidder);
 
     // old bidder exist
-    if ((oldBidder || sCharacterCache->HasCharacterCacheEntry(auction->Bidder)) && !sAuctionBotConfig->IsBotChar(auction->Bidder))
+    if ((oldBidder || sCharacterCache->HasCharacterCacheEntry(auction->Bidder)) && !sScriptMgr->IsAuctionBotCharacter(auction->Bidder))
     {
         if (oldBidder)
         {
@@ -1900,7 +1899,7 @@ void AuctionHouseObject::SendAuctionWon(AuctionPosting const* auction, Player* b
     }
 
     // receiver exist
-    if ((bidder || bidderAccId) && !sAuctionBotConfig->IsBotChar(auction->Bidder))
+    if ((bidder || bidderAccId) && !sScriptMgr->IsAuctionBotCharacter(auction->Bidder))
     {
         // set owner to bidder (to prevent delete item with sender char deleting)
         // owner in `data` will set at mail receive and item extracting
@@ -1955,7 +1954,7 @@ void AuctionHouseObject::SendAuctionSold(AuctionPosting const* auction, Player* 
         owner = ObjectAccessor::FindConnectedPlayer(auction->Owner);
 
     // owner exist
-    if ((owner || sCharacterCache->HasCharacterCacheEntry(auction->Owner)) && !sAuctionBotConfig->IsBotChar(auction->Owner))
+    if ((owner || sCharacterCache->HasCharacterCacheEntry(auction->Owner)) && !sScriptMgr->IsAuctionBotCharacter(auction->Owner))
     {
         uint64 auctionHouseCut = CalculateAuctionHouseCut(auction->BidAmount);
         uint64 profit = auction->BidAmount + auction->Deposit - auctionHouseCut;
@@ -1980,7 +1979,7 @@ void AuctionHouseObject::SendAuctionExpired(AuctionPosting const* auction, Chara
 {
     Player* owner = ObjectAccessor::FindConnectedPlayer(auction->Owner);
     // owner exist
-    if ((owner || sCharacterCache->HasCharacterCacheEntry(auction->Owner)) && !sAuctionBotConfig->IsBotChar(auction->Owner))
+    if ((owner || sCharacterCache->HasCharacterCacheEntry(auction->Owner)) && !sScriptMgr->IsAuctionBotCharacter(auction->Owner))
     {
         if (owner)
             owner->GetSession()->SendAuctionClosedNotification(auction, 0.0f, false);
@@ -2027,7 +2026,7 @@ void AuctionHouseObject::SendAuctionCancelledToBidder(AuctionPosting const* auct
     Player* bidder = ObjectAccessor::FindConnectedPlayer(auction->Bidder);
 
     // bidder exist
-    if ((bidder || sCharacterCache->HasCharacterCacheEntry(auction->Bidder)) && !sAuctionBotConfig->IsBotChar(auction->Bidder))
+    if ((bidder || sCharacterCache->HasCharacterCacheEntry(auction->Bidder)) && !sScriptMgr->IsAuctionBotCharacter(auction->Bidder))
         MailDraft(AuctionHouseMgr::BuildItemAuctionMailSubject(AuctionMailType::Removed, auction), "")
         .AddMoney(auction->BidAmount)
         .SendMailTo(trans, MailReceiver(bidder, auction->Bidder), this, MAIL_CHECK_MASK_COPIED | MAIL_CHECK_MASK_AUCTION);
@@ -2039,7 +2038,7 @@ void AuctionHouseObject::SendAuctionInvoice(AuctionPosting const* auction, Playe
         owner = ObjectAccessor::FindConnectedPlayer(auction->Owner);
 
     // owner exist (online or offline)
-    if ((owner || sCharacterCache->HasCharacterCacheEntry(auction->Owner)) && !sAuctionBotConfig->IsBotChar(auction->Owner))
+    if ((owner || sCharacterCache->HasCharacterCacheEntry(auction->Owner)) && !sScriptMgr->IsAuctionBotCharacter(auction->Owner))
     {
         WowTime eta = *GameTime::GetUtcWowTime();
         eta += Seconds(sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY));

@@ -92,7 +92,6 @@ enum WorldDatabaseStatements : uint32
     WORLD_SEL_REPAIR_VENDOR_SPAWNS,             // SELECT c.guid, c.id, c.position_x, c.position_y, c.position_z, c.map, ct.faction, COALESCE(c.zoneId, 0) as zoneId FROM creature c INNER JOIN creature_template ct ON c.id = ct.entry WHERE ct.npcflag & 4096 != 0
     WORLD_SEL_BOT_REALM_ITEMS,                  // item ids >= ? that the world data hands out: loot tables, vendors, quest rewards
 
-    WORLD_SEL_AUCTIONHOUSEBOT_MARKET_PRICES,    // SELECT ItemID, UnitPrice FROM auctionhousebot_market_price WHERE UnitPrice > 0
 
     WORLD_SEL_MMAP_CLOSED_AREAS,                // SELECT map, min_x, max_x, min_y, max_y, min_z, max_z FROM mmap_closed_area
 

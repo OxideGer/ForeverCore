@@ -213,7 +213,7 @@ enum AuctionBotConfigFloatValues
 };
 
 // All basic config data used by other AHBot classes for self-configure.
-class TC_GAME_API AuctionBotConfig
+class AuctionBotConfig
 {
 private:
     AuctionBotConfig();
@@ -298,7 +298,7 @@ struct AuctionHouseBotStatusInfoPerType
 
 // This class handle both Selling and Buying method
 // (holder of AuctionBotBuyer and AuctionBotSeller objects)
-class TC_GAME_API AuctionHouseBot
+class AuctionHouseBot
 {
 private:
     AuctionHouseBot();

@@ -152,7 +152,7 @@ namespace
     void ParseExcludedItemIds()
     {
         _excludedItemIds.clear();
-        std::string const list = sConfigMgr->GetStringDefault("AuctionHouseBot.Buyer.ExcludeItemIDs", "");
+        std::string const list = sConfigMgr->GetStringDefault("AuctionHouseBot.Buyer.ExcludeItemIDs", "", true);
         for (std::string_view token : Trinity::Tokenize(list, ',', false))
         {
             while (!token.empty() && token.front() == ' ')
@@ -173,15 +173,15 @@ void LoadConfig()
     // AuctionHouseBot.Buyer.Stacks is the older name and only counts when Commodities is not set.
     _stacks = sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.Commodities",
         sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.Stacks", false, true), true);
-    _maxPriceMultiplier = sConfigMgr->GetFloatDefault("AuctionHouseBot.Buyer.MaxPriceMultiplier", 0.0f);
-    _minDelay = sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.MinDelay", 0);
-    _maxDelay = std::max(_minDelay, uint32(sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.MaxDelay", 0)));
-    _dailyBudget = uint64(sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.DailyBudgetGold", 0)) * GOLD;
-    _maxBuysPerHour = sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.MaxBuysPerHour", 0);
-    _fair = sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.FairPricing", false);
-    _fairMinChance = std::clamp(sConfigMgr->GetFloatDefault("AuctionHouseBot.Buyer.FairMinChance", 35.0f), 0.0f, 100.0f);
-    _dropFloorPerLevel = sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.DropFloorPerLevel", 100);
-    _excludeVendorItems = sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.ExcludeUnlimitedVendorItems", true);
+    _maxPriceMultiplier = sConfigMgr->GetFloatDefault("AuctionHouseBot.Buyer.MaxPriceMultiplier", 0.0f, true);
+    _minDelay = sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.MinDelay", 0, true);
+    _maxDelay = std::max(_minDelay, uint32(sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.MaxDelay", 0, true)));
+    _dailyBudget = uint64(sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.DailyBudgetGold", 0, true)) * GOLD;
+    _maxBuysPerHour = sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.MaxBuysPerHour", 0, true);
+    _fair = sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.FairPricing", false, true);
+    _fairMinChance = std::clamp(sConfigMgr->GetFloatDefault("AuctionHouseBot.Buyer.FairMinChance", 35.0f, true), 0.0f, 100.0f);
+    _dropFloorPerLevel = sConfigMgr->GetIntDefault("AuctionHouseBot.Buyer.DropFloorPerLevel", 100, true);
+    _excludeVendorItems = sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.ExcludeUnlimitedVendorItems", true, true);
     if (_excludeVendorItems)
         BuildVendorItems();
     else

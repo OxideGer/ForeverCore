@@ -74,7 +74,7 @@ namespace
 
 uint32 EnsureCharacters(uint32 accountId)
 {
-    uint32 const wanted = sConfigMgr->GetIntDefault("AuctionHouseBot.Sellers.Count", 0);
+    uint32 const wanted = sConfigMgr->GetIntDefault("AuctionHouseBot.Sellers.Count", 0, true);
     if (!wanted || !accountId)
         return 0;
 

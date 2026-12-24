@@ -26,38 +26,38 @@ struct AuctionPosting;
 // Optional buying rules for the AuctionHouseBot buyer (AuctionHouseBot.Buyer.*). All off by default.
 namespace AuctionBotBuyerPolicy
 {
-    TC_GAME_API void LoadConfig();
+    void LoadConfig();
 
     // Never bought: items a spawned vendor sells for gold with unlimited stock (Buyer.ExcludeUnlimitedVendorItems, on by default),
     // and the item ids listed in Buyer.ExcludeItemIDs. Only the buyer; the seller is not affected.
-    TC_GAME_API bool Excluded(uint32 itemId);
+    bool Excluded(uint32 itemId);
 
     // Buyer.Commodities (older name Buyer.Stacks): stackable listings (herbs, ore, cloth...) can be bought, always the whole listing.
-    TC_GAME_API bool StacksEnabled();
+    bool StacksEnabled();
 
     // False while the listing is still too fresh (a stable per-listing delay between
     // Buyer.MinDelay and Buyer.MaxDelay seconds) or an hourly/daily limit is spent.
-    TC_GAME_API bool Eligible(AuctionPosting const* auction);
+    bool Eligible(AuctionPosting const* auction);
 
     // Buyer.FairPricing: roll by fair value instead of the stock chance (see RollFair).
-    TC_GAME_API bool FairPricingEnabled();
+    bool FairPricingEnabled();
 
     // Fair-price roll for a buyout or bid at unitPrice: certain up to the fair price, then falling
     // linearly to Buyer.FairMinChance percent at the price cap, never above the cap.
     // qualityChance is the Buyer.ChanceMultiplier.<quality> value (100 = unchanged).
-    TC_GAME_API bool RollFair(AuctionPosting const* auction, uint64 unitPrice, uint32 qualityChance);
+    bool RollFair(AuctionPosting const* auction, uint64 unitPrice, uint32 qualityChance);
 
     // Highest price per item the bot pays; 0 = no cap.
-    TC_GAME_API uint64 MaxUnitPrice(AuctionPosting const* auction);
+    uint64 MaxUnitPrice(AuctionPosting const* auction);
 
     // A listing's price (buyout or bid) per item: a stackable listing's price already is per item.
-    TC_GAME_API uint64 PerItemPrice(AuctionPosting const* auction, uint64 price);
+    uint64 PerItemPrice(AuctionPosting const* auction, uint64 price);
 
     // Total price of buying the whole listing at the given listing price.
-    TC_GAME_API uint64 TotalPrice(AuctionPosting const* auction, uint64 unitPrice);
+    uint64 TotalPrice(AuctionPosting const* auction, uint64 unitPrice);
 
     // Updates the hourly/daily counters after a buyout.
-    TC_GAME_API void RecordBuy(AuctionPosting const* auction, uint64 totalPrice, char const* house);
+    void RecordBuy(AuctionPosting const* auction, uint64 totalPrice, char const* house);
 
     // What became of one auction the buyer looked at, for the periodic counter line.
     enum class Outcome : uint8
@@ -70,16 +70,16 @@ namespace AuctionBotBuyerPolicy
         LostRoll,           // rolled for a buyout and a bid, neither came up
         OverCap             // a roll came up but the price is above Buyer.MaxPriceMultiplier
     };
-    TC_GAME_API void Note(Outcome outcome);
+    void Note(Outcome outcome);
 
     // One buyer cycle ran for a house, with `eligible` listings the buyer may buy or bid on (0 = nothing to look at).
-    TC_GAME_API void NoteCycle(uint32 eligible);
+    void NoteCycle(uint32 eligible);
 
     // Every ten minutes: one info line with the counters since the last one, then they start again.
-    TC_GAME_API void LogCounters();
+    void LogCounters();
 
     // Buyer spend today and limits, for .ahbot stats
-    TC_GAME_API std::string Describe();
+    std::string Describe();
 }
 
 #endif

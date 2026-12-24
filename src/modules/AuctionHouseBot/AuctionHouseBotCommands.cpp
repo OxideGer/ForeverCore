@@ -18,6 +18,7 @@
 #include "ScriptMgr.h"
 #include "AuctionHouseBot.h"
 #include "AuctionHouseBotBuyerPolicy.h"
+#include "AuctionHouseBotPlatform.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Language.h"
@@ -169,6 +170,8 @@ public:
 
     static bool HandleAHBotStatusCommand(ChatHandler* handler, Optional<EXACT_SEQUENCE("all")> all)
     {
+        handler->SendSysMessage("AuctionHouseBot: " + AuctionBotPlatform::Describe());
+
         std::array<AuctionHouseBotStatusInfoPerType, MAX_AUCTION_HOUSE_TYPE> statusInfo;
         sAuctionBot->PrepareStatusInfos(statusInfo);
 

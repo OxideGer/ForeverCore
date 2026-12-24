@@ -16,6 +16,7 @@
  */
 
 #include "AuctionHouseBotSeller.h"
+#include "AuctionHouseBotPlatform.h"
 #include "AuctionHouseBotVanilla.h"
 #include "AuctionHouseMgr.h"
 #include "DatabaseEnv.h"
@@ -593,7 +594,9 @@ uint32 AuctionBotSeller::SetStat(SellerConfiguration& config)
     for (auto itr = auctionHouse->GetAuctionsBegin(); itr != auctionHouse->GetAuctionsEnd(); ++itr)
     {
         AuctionPosting const* auctionEntry = &itr->second;
-        if (auctionEntry->Owner.IsEmpty() || sAuctionBotConfig->IsBotChar(auctionEntry->Owner)) // Add only ahbot items
+        // only ahbot items, and what bots sell with AuctionHouseBot.Seller.CountBotListings
+        if (auctionEntry->Owner.IsEmpty() || sAuctionBotConfig->IsBotChar(auctionEntry->Owner)
+            || (AuctionBotPlatform::CountBotListings() && AuctionBotPlatform::IsPlatformBot(auctionEntry->Owner)))
         {
             // count by the template, the same key _itemPool and the listing were chosen by: a bonus list
             // can change the item's quality, and such a listing was then never counted in its own slot

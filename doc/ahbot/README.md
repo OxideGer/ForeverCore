@@ -1,6 +1,9 @@
 # Auction house bot
 
-The core already ships TrinityCore's AuctionHouseBot (seller lists items in the neutral/Alliance/Horde
+Since it became a module the auction house bot lives in `src/modules/AuctionHouseBot` (option `BUILD_AUCTION_HOUSE_BOT`, on by default) with
+its settings in `auction_house_bot.conf.dist`; the names of the settings are unchanged. This page is about the vanilla rules in it.
+
+The module ships TrinityCore's AuctionHouseBot (seller lists items in the neutral/Alliance/Horde
 houses, buyer buys player listings, `.ahbot` commands). This branch adds a vanilla-era item filter in
 its own files (`AuctionHouseBotVanilla.{h,cpp}`) and a conf preset (`ahbot-vanilla.conf.snippet`).
 Seller.cpp has a 3-line hook. Everything stays off unless `AuctionHouseBot.Seller.Enabled = 1`.
@@ -28,7 +31,7 @@ Alliance/Horde races, never logged in) so listings show a real seller name. make
 
 ## Buyer rules and commands
 The core buyer (bids/buyouts on player listings, random chance by price) now also follows
-`AuctionHouseBotBuyerPolicy.cpp`. Keys (worldserver.conf; all optional):
+`AuctionHouseBotBuyerPolicy.cpp`. Keys (auction_house_bot.conf or worldserver.conf; all optional):
 - `AuctionHouseBot.Buyer.<Alliance|Horde|Neutral>.Enabled` per-house on/off (stock, default 0).
 - `AuctionHouseBot.Buyer.Commodities` (0): also buy stackable listings (herbs, ore, cloth), always the whole listing.
 - `AuctionHouseBot.Buyer.MaxPriceMultiplier` (1.5): never pay more than this times the fair price per unit

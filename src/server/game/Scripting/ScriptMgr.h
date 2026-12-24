@@ -804,6 +804,12 @@ class TC_GAME_API AuctionHouseScript : public ScriptObject
 
         // Called when an auction expires.
         virtual void OnAuctionExpire(AuctionHouseObject* ah, AuctionPosting* auction);
+
+        // True for a character that only an auction bot trades with: it gets no auction mails or notices. World thread.
+        virtual bool IsAuctionBotCharacter(ObjectGuid character);
+
+        // What one unit of the item is worth on the market, in copper. 0 = not known. Any thread.
+        virtual uint64 GetAuctionMarketPrice(ItemTemplate const* item);
 };
 
 class TC_GAME_API ConditionScript : public ScriptObject
@@ -1638,6 +1644,8 @@ class TC_GAME_API ScriptMgr
         void OnAuctionRemove(AuctionHouseObject* ah, AuctionPosting* auction);
         void OnAuctionSuccessful(AuctionHouseObject* ah, AuctionPosting* auction);
         void OnAuctionExpire(AuctionHouseObject* ah, AuctionPosting* auction);
+        bool IsAuctionBotCharacter(ObjectGuid character);
+        uint64 GetAuctionMarketPrice(ItemTemplate const* item);     // the first script that knows a price, else 0
 
     public: /* ConditionScript */
 

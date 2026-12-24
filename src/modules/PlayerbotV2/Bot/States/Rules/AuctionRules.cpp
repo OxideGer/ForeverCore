@@ -7,7 +7,6 @@
 #include "Bot/IdleRule.h"
 #include "Bot/States/Rules/AhUpgradeCount.h"
 #include "Bot/AhLive.h"
-#include "AuctionHouseBotVanilla.h"
 #include "Group/GroupSnapshot.h"
 #include "Bot/BotAI.h"
 #include "Bot/BotSnapshotView.h"
@@ -19,6 +18,7 @@
 #include "ItemTemplate.h"
 #include "Log.h"
 #include "ObjectMgr.h"
+#include "ScriptMgr.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 
@@ -118,13 +118,13 @@ bool IsStackable(uint32 entry)
     return tmpl && tmpl->GetMaxStackSize() > 1;
 }
 
-// Playerbot.World.AhLikeLive: the live market price of one unit of `entry` (auctionhousebot_market_price, read by the core
-// auction house bot; 0 = none or the key is off), what a vendor pays for one, and the post's duration.
+// Playerbot.World.AhLikeLive: the live market price of one unit of `entry` (auctionhousebot_market_price, read by the auction
+// house bot module; 0 = none, the key is off or the module is not built), what a vendor pays for one, and the post's duration.
 uint64 LiveMarket(uint32 entry)
 {
     if (!V2::AhLive::Cfg().enabled) return 0;
     ItemTemplate const* tmpl = sObjectMgr->GetItemTemplate(entry);
-    return tmpl ? AuctionBotVanilla::MarketUnitPrice(tmpl) : 0;
+    return tmpl ? sScriptMgr->GetAuctionMarketPrice(tmpl) : 0;
 }
 
 uint64 VendorUnit(uint32 entry)

@@ -108,6 +108,15 @@ else()
   set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/game/RegisterPanelRules.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
 endif()
 
+# The Auction House Bot module's price rules (src/modules/AuctionHouseBot), the same way.
+if(BUILD_AUCTION_HOUSE_BOT)
+  target_link_libraries(tests PRIVATE auction-house-bot)
+else()
+  set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/game/AuctionBotMarketPrice.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/game/AuctionBotPlatform.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
+endif()
+
 # game.lib uses extractor_common (Road corridors) when the tools are built; it reaches the test link line through game.
 # Tests that use it directly (tests/tools) have their own executable below.
 

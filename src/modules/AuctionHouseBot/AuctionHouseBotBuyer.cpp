@@ -17,6 +17,7 @@
 
 #include "AuctionHouseBotBuyer.h"
 #include "AuctionHouseBotBuyerPolicy.h"
+#include "AuctionHouseBotPlatform.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Item.h"
@@ -116,6 +117,9 @@ uint32 AuctionBotBuyer::GetItemInformation(BuyerConfiguration& config)
 
         if (entry->Owner.IsEmpty() || sAuctionBotConfig->IsBotChar(entry->Owner))
             continue; // Skip auctions owned by AHBot
+
+        if (!AuctionBotPlatform::BuyFromBots() && AuctionBotPlatform::IsPlatformBot(entry->Owner))
+            continue; // AuctionHouseBot.Buyer.BotListings = 0: the budget is for real players
 
         if (AuctionBotBuyerPolicy::Excluded(entry->Bucket->Key.ItemId))
             continue; // unlimited vendor goods and AuctionHouseBot.Buyer.ExcludeItemIDs
