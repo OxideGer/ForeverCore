@@ -1,0 +1,191 @@
+[ingame_shop]
+###################################################################################################
+# TRADE PRINCE'S TREASURES - THE IN-GAME SHOP
+#
+# Copy this file to ingame_shop.conf. Changes work after ".reload config". Products are rows of the world tables shop_group,
+# shop_product and shop_product_action (".shop reload" reads them again), as for the core's shop. Players pay with points
+# they earn in the game or get from you. There is no payment with real money, on purpose.
+# Classic.Shop.GoldMarketFee and Classic.Shop.BoostGold in worldserver.conf count for this shop too.
+#
+#    IngameShop.Enable
+#        Description: Open this shop. The core's shop steps back by itself while it is on, whatever Classic.Shop.Enabled
+#                     says, and is back when it is switched off.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+IngameShop.Enable = 0
+
+#
+#    IngameShop.PointsName
+#        Description: What the currency is called in the Store and in messages.
+#        Default:     "Shop points"
+
+IngameShop.PointsName = "Shop points"
+
+#
+#    IngameShop.PlayerCommands
+#        Description: Players may use ".shop mine", ".shop history", ".shop redeem" and ".shop gift".
+#        Default:     1
+
+IngameShop.PlayerCommands = 1
+
+#
+#    IngameShop.HistoryDays
+#        Description: How many days the history of the points is kept.
+#        Default:     90
+
+IngameShop.HistoryDays = 90
+
+#
+###################################################################################################
+# WHAT IS SOLD
+#
+# A product with something that is switched off here is not offered.
+#
+#    IngameShop.Allow.Items
+#    IngameShop.Allow.Gold
+#    IngameShop.Allow.Spells
+#    IngameShop.Allow.Services
+#    IngameShop.Allow.Professions
+#    IngameShop.Allow.Levels
+#    IngameShop.Allow.Titles
+#    IngameShop.Allow.Reputation
+#    IngameShop.Allow.RealmTransfers
+#    IngameShop.Allow.Boosts
+#    IngameShop.Allow.GoldMarket
+#        Description: Services are name, appearance, race and faction changes. The Gold Market is gold that players sell for
+#                     points.
+#        Default:     1
+
+IngameShop.Allow.Items = 1
+IngameShop.Allow.Gold = 1
+IngameShop.Allow.Spells = 1
+IngameShop.Allow.Services = 1
+IngameShop.Allow.Professions = 1
+IngameShop.Allow.Levels = 1
+IngameShop.Allow.Titles = 1
+IngameShop.Allow.Reputation = 1
+IngameShop.Allow.RealmTransfers = 1
+IngameShop.Allow.Boosts = 1
+IngameShop.Allow.GoldMarket = 1
+
+#
+###################################################################################################
+# SALES
+#
+# Times, discounts and limits of single products are rows of the world table shop_product_rule, which the module makes:
+# StartTime, EndTime, Discount (percent), LimitPerAccount, LimitPerDay, MinLevel. The higher discount counts.
+#
+#    IngameShop.Sale.Percent
+#        Description: Discount on all products, not on the Gold Market.
+#        Default:     0
+
+IngameShop.Sale.Percent = 0
+
+#
+#    IngameShop.Sale.Days
+#        Description: Only on these weekdays, 0 = Sunday to 6 = Saturday, several with commas: "0,6" is a weekend sale.
+#        Default:     "" - (Every day)
+
+IngameShop.Sale.Days = ""
+
+#
+###################################################################################################
+# EARNING POINTS
+#
+# Points go to the account. Bots never earn any.
+#
+#    IngameShop.Earn.Enabled
+#        Description: Players earn points by playing.
+#        Default:     0
+
+IngameShop.Earn.Enabled = 0
+
+#
+#    IngameShop.Earn.DailyCap
+#        Description: Most points an account earns in a day. 0 = no limit.
+#        Default:     10
+
+IngameShop.Earn.DailyCap = 10
+
+#
+#    IngameShop.Earn.MinLevel
+#        Description: Lowest character level that earns points.
+#        Default:     10
+
+IngameShop.Earn.MinLevel = 10
+
+#
+#    IngameShop.Earn.Message
+#        Description: Tell the player in the chat.
+#        Default:     1
+
+IngameShop.Earn.Message = 1
+
+#
+#    IngameShop.Earn.DailyLogin
+#        Description: Points for playing, once a day.
+#        Default:     1
+
+IngameShop.Earn.DailyLogin = 1
+
+#
+#    IngameShop.Earn.Playtime
+#    IngameShop.Earn.PlaytimeMinutes
+#        Description: So many points for every so many minutes in the game. Minutes away from the keyboard do not count.
+#        Default:     1 every 60 minutes
+
+IngameShop.Earn.Playtime = 1
+IngameShop.Earn.PlaytimeMinutes = 60
+
+#
+#    IngameShop.Earn.LevelUp
+#    IngameShop.Earn.MaxLevel
+#        Description: Points for a level, and for the maximum level.
+#        Default:     0 and 10
+
+IngameShop.Earn.LevelUp = 0
+IngameShop.Earn.MaxLevel = 10
+
+#
+#    IngameShop.Earn.DungeonBoss
+#    IngameShop.Earn.RaidBoss
+#    IngameShop.Earn.WorldBoss
+#        Description: Points for a boss, for everyone in the group who is there. Bosses more than ten levels below the
+#                     character do not count.
+#        Default:     0, 1 and 2
+
+IngameShop.Earn.DungeonBoss = 0
+IngameShop.Earn.RaidBoss = 1
+IngameShop.Earn.WorldBoss = 2
+
+#
+#    IngameShop.Earn.Achievement
+#        Description: Points for an achievement.
+#        Default:     0
+
+IngameShop.Earn.Achievement = 0
+
+#
+###################################################################################################
+# VOUCHERS AND GIFTS
+#
+#    IngameShop.Vouchers
+#        Description: Players redeem codes with ".shop redeem <code>". You make them with
+#                     ".shop voucher <points> [uses] [days] [code]".
+#        Default:     1
+
+IngameShop.Vouchers = 1
+
+#
+#    IngameShop.Gifts
+#    IngameShop.Gifts.DailyMax
+#        Description: Players may give points to others with ".shop gift <character> <points>", up to DailyMax a day
+#                     (0 = no limit).
+#        Default:     0 and 50
+
+IngameShop.Gifts = 0
+IngameShop.Gifts.DailyMax = 50
+
+#
+###################################################################################################

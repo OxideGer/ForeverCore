@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "ShopCore.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Config.h"
@@ -33,6 +34,7 @@
 #include "PlayerDump.h"
 #include "Random.h"
 #include "RealmList.h"
+#include "ScriptMgr.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
 #include "StringFormat.h"
@@ -75,13 +77,18 @@ void WorldSession::HandleGetLastCatalogFetch(WorldPackets::Null& /*null*/)
 // Market tab built from the characters table shop_gold_listing (gold sold by players for points).
 // Classic.Shop.Enabled = 0 answers like the official server (result 2, nothing for sale).
 // Prices are shop points; the client shows fixed point / 10000 in its currency format.
+//
+// A shop module (ShopScript, src/modules/IngameShop) that is switched on replaces the offer, the prices and the purchase. Everything
+// else here (delivery, boosts, realm transfers) serves both shops.
+static bool IsShopOpen()
+{
+    return sScriptMgr->IsShopReplaced() || sConfigMgr->GetBoolDefault("Classic.Shop.Enabled", false);
+}
+
 static constexpr uint64 ShopPriceFixedPoint(uint32 points) { return uint64(points) * 10000; }
 
 namespace
 {
-std::string_view CheckCharacterTransfer(uint32 accountId, ObjectGuid character, uint32 destinationRealmAddress);
-bool BeginCharacterTransfer(uint32 accountId, ObjectGuid character, uint32 destinationRealmAddress);
-
 constexpr uint32 GoldMarketGroupID = 0x40000000;
 constexpr uint32 GoldMarketProductBase = 0x40000000;    // product id = base + listing id
 constexpr uint32 GoldMarketMaxListings = 500;
@@ -146,7 +153,7 @@ void WorldSession::SendShopDistributionList()
     WorldPackets::BattlePay::DistributionListResponse distributions;
     // Hardcore Character Transfer token on the character screen: on realms whose characters may leave once dead (transfer rules), while
     // the account has a dead character there (died before or after, like official); anywhere with Classic.Shop.VasTest
-    if (sConfigMgr->GetBoolDefault("Classic.Shop.Enabled", false) && (sConfigMgr->GetBoolDefault("Classic.Shop.VasTest", false) ||
+    if (IsShopOpen() && (sConfigMgr->GetBoolDefault("Classic.Shop.VasTest", false) ||
         (LoginDatabase.PQuery("SELECT 1 FROM character_transfer_rule WHERE SourceRealm = {} AND DeadOnly = 1", sRealmList->GetCurrentRealmId().Realm) &&
          CharacterDatabase.PQuery("SELECT 1 FROM characters WHERE account = {} AND deleteDate IS NULL AND (playerFlags & {} OR health = 0) LIMIT 1",
             GetAccountId(), uint32(PLAYER_FLAGS_GHOST)))))
@@ -163,7 +170,7 @@ void WorldSession::SendShopDistributionList()
     }
 
     // character boost tokens of the account (auth.account_boost_token): a boost button for each boost type on the character screen
-    if (sConfigMgr->GetBoolDefault("Classic.Shop.Enabled", false))
+    if (IsShopOpen())
         if (QueryResult boosts = LoginDatabase.PQuery("SELECT ID, BoostType FROM account_boost_token WHERE AccountID = {} AND UsedGuid = 0", GetAccountId()))
         {
             do
@@ -441,14 +448,14 @@ void WorldSession::HandleBattlePayDistributionAssignVas(WorldPackets::BattlePay:
     uint32 targetAddress = Battlenet::RealmHandle(current.Region, current.Site, targetRealm).GetAddress();
 
     std::string_view error;
-    if (!sConfigMgr->GetBoolDefault("Classic.Shop.Enabled", false))
+    if (!IsShopOpen())
         error = "the shop is closed";
     else if (!targetRealm)
         error = "unknown destination";
     else if (!IsLegitCharacterForAccount(assign.Character))
         error = "not your character";
     else
-        error = CheckCharacterTransfer(GetAccountId(), assign.Character, targetAddress);
+        error = ShopCore::CheckCharacterTransfer(GetAccountId(), assign.Character, targetAddress);
 
     if (!error.empty())
     {
@@ -468,7 +475,7 @@ void WorldSession::HandleBattlePayDistributionAssignVas(WorldPackets::BattlePay:
     }
 
     _hardcoreTransferValidated.reset();
-    if (!BeginCharacterTransfer(GetAccountId(), assign.Character, targetAddress))
+    if (!ShopCore::BeginCharacterTransfer(GetAccountId(), assign.Character, targetAddress))
         response.StoreError = 1;
     SendPacket(response.Write());
 }
@@ -476,7 +483,10 @@ void WorldSession::HandleBattlePayDistributionAssignVas(WorldPackets::BattlePay:
 // also sent after a purchase, so a sold Gold Market listing leaves the open Store at once
 void WorldSession::SendShopProductList()
 {
-    bool const enabled = sConfigMgr->GetBoolDefault("Classic.Shop.Enabled", false);
+    if (sScriptMgr->OnShopProductList(this))
+        return;
+
+    bool const enabled = IsShopOpen();
 
     WorldPackets::BattlePay::ProductListResponse response;
     response.Result = enabled ? 0 : 2;
@@ -579,7 +589,7 @@ void WorldSession::SendShopProductList()
 void WorldSession::HandleBattlePayGetPurchaseList(WorldPackets::Null& /*null*/)
 {
     WorldPackets::BattlePay::PurchaseListResponse response;
-    response.Result = sConfigMgr->GetBoolDefault("Classic.Shop.Enabled", false) ? 0 : 2;
+    response.Result = IsShopOpen() ? 0 : 2;
     SendPacket(response.Write());
 }
 
@@ -610,8 +620,10 @@ WorldPackets::BattlePay::Purchase MakeShopPurchase(uint64 purchaseId, ShopProduc
     return purchase;
 }
 
+}
+
 // realm transfer rules (auth.character_transfer_rule, support site Shop admin -> Transfers): a transfer needs its row
-std::string_view CheckCharacterTransfer(uint32 accountId, ObjectGuid character, uint32 destinationRealmAddress)
+std::string_view ShopCore::CheckCharacterTransfer(uint32 accountId, ObjectGuid character, uint32 destinationRealmAddress)
 {
     uint32 sourceRealm = sRealmList->GetCurrentRealmId().Realm;
     uint32 targetRealm = Battlenet::RealmHandle(destinationRealmAddress).Realm;
@@ -642,7 +654,7 @@ std::string_view CheckCharacterTransfer(uint32 accountId, ObjectGuid character, 
 
 // source side of a realm transfer: the character's dump goes to auth.character_transfer for the target realm, then the character
 // is removed here. Returns false (and nothing changed) when the dump can not be written.
-bool BeginCharacterTransfer(uint32 accountId, ObjectGuid character, uint32 destinationRealmAddress)
+bool ShopCore::BeginCharacterTransfer(uint32 accountId, ObjectGuid character, uint32 destinationRealmAddress)
 {
     std::string dump;
     PlayerDumpWriter writer;
@@ -664,7 +676,7 @@ bool BeginCharacterTransfer(uint32 accountId, ObjectGuid character, uint32 desti
     return true;
 }
 
-AtLoginFlags GetShopServiceFlag(int32 service)
+static AtLoginFlags GetShopServiceFlag(int32 service)
 {
     switch (ShopService(service))
     {
@@ -677,7 +689,7 @@ AtLoginFlags GetShopServiceFlag(int32 service)
 }
 
 // checked before the confirmation, so nothing is charged for a product that cannot be applied; player is null at character select
-std::string_view CheckShopProduct(ShopProduct const& product, Player const* player)
+std::string_view ShopCore::CheckProduct(ShopProduct const& product, Player const* player)
 {
     if (product.InGameOnly && !player)
         return "log in with the character to buy this";
@@ -689,6 +701,10 @@ std::string_view CheckShopProduct(ShopProduct const& product, Player const* play
     {
         switch (action.Action)
         {
+            case ShopAction::Gold:
+                if (player->GetMoney() + uint64(action.Param1) > MAX_MONEY_AMOUNT)
+                    return "this character can not carry that much gold";
+                break;
             case ShopAction::Spell:
                 if (player->HasSpell(action.Param1))
                     return "this character already knows it";
@@ -717,8 +733,8 @@ std::string_view CheckShopProduct(ShopProduct const& product, Player const* play
     return {};
 }
 
-// items are mailed to target, boost tokens go to the account; everything else is applied to player (in game only, see CheckShopProduct)
-void ApplyShopProduct(ShopProduct const& product, Player* player, ObjectGuid target, uint32 accountId)
+// items are mailed to target, boost tokens go to the account; everything else is applied to player (in game only, see CheckProduct)
+void ShopCore::Deliver(ShopProduct const& product, Player* player, ObjectGuid target, uint32 accountId)
 {
     for (ShopProductAction const& action : product.Actions)
         if (action.Action == ShopAction::BoostToken)
@@ -819,12 +835,14 @@ void ApplyShopProduct(ShopProduct const& product, Player* player, ObjectGuid tar
         }
     }
 }
-}
 
 // Buy Now: answer with a purchase id, the purchase itself (the confirmation reads product, price and wallet name from it) and
 // the confirmation request. Points are checked here and taken in the confirmation response.
 void WorldSession::HandleBattlePayStartPurchase(WorldPackets::BattlePay::StartPurchase& startPurchase)
 {
+    if (sScriptMgr->OnShopStartPurchase(this, startPurchase))
+        return;
+
     // the client sends no target (also at character select): in game the player, at character select the last played character
     ObjectGuid target = _player ? _player->GetGUID() : startPurchase.TargetCharacter;
     if (target.IsEmpty())
@@ -837,6 +855,9 @@ void WorldSession::HandleBattlePayStartPurchase(WorldPackets::BattlePay::StartPu
 // the character service window (product Type 15, realm transfer): the same purchase steps, for the picked character and realm
 void WorldSession::HandleBattlePayStartVasPurchase(WorldPackets::BattlePay::StartVasPurchase& startVasPurchase)
 {
+    if (sScriptMgr->OnShopStartServicePurchase(this, startVasPurchase))
+        return;
+
     TC_LOG_INFO("network", "Shop: account {} asks for product {} for {} to realm address {:X}", GetAccountId(), startVasPurchase.ProductID,
         startVasPurchase.Character.ToString(), startVasPurchase.DestinationRealmAddress);
     StartShopPurchase(startVasPurchase.ClientToken, startVasPurchase.ProductID, startVasPurchase.Character, startVasPurchase.DestinationRealmAddress);
@@ -857,7 +878,7 @@ void WorldSession::StartShopPurchase(uint32 clientToken, uint32 productId, Objec
     bool const isTransfer = product && std::ranges::any_of(product->Actions, [](ShopProductAction const& action) { return action.Action == ShopAction::RealmTransfer; });
 
     std::string_view error;
-    if (!sConfigMgr->GetBoolDefault("Classic.Shop.Enabled", false) || !product)
+    if (!IsShopOpen() || !product)
         error = "the product is not available";
     else if (target.IsEmpty() || !IsLegitCharacterForAccount(target))
         error = "no character selected";
@@ -868,9 +889,9 @@ void WorldSession::StartShopPurchase(uint32 clientToken, uint32 productId, Objec
     else if (isTransfer != (transferRealmAddress != 0))
         error = "pick the character and the realm in the transfer window";
     else if (isTransfer)
-        error = CheckCharacterTransfer(GetAccountId(), target, transferRealmAddress);
+        error = ShopCore::CheckCharacterTransfer(GetAccountId(), target, transferRealmAddress);
     else
-        error = CheckShopProduct(*product, _player);
+        error = ShopCore::CheckProduct(*product, _player);
 
     if (!error.empty())
     {
@@ -906,6 +927,9 @@ void WorldSession::StartShopPurchase(uint32 clientToken, uint32 productId, Objec
 
 void WorldSession::HandleBattlePayConfirmPurchaseResponse(WorldPackets::BattlePay::ConfirmPurchaseResponse& confirmPurchaseResponse)
 {
+    if (sScriptMgr->OnShopConfirmPurchase(this, confirmPurchaseResponse))
+        return;
+
     if (!_shopPendingPurchase || _shopPendingPurchase->ServerToken != confirmPurchaseResponse.ServerToken)
         return;
 
@@ -937,10 +961,10 @@ void WorldSession::HandleBattlePayConfirmPurchaseResponse(WorldPackets::BattlePa
     {
         // the player can not have changed character (in game -> character select logs out), but recheck what can change meanwhile
         if (points < product->Price || !IsLegitCharacterForAccount(pending.Target)
-            || !(pending.TransferRealmAddress ? CheckCharacterTransfer(GetAccountId(), pending.Target, pending.TransferRealmAddress) : CheckShopProduct(*product, _player)).empty())
+            || !(pending.TransferRealmAddress ? ShopCore::CheckCharacterTransfer(GetAccountId(), pending.Target, pending.TransferRealmAddress) : ShopCore::CheckProduct(*product, _player)).empty())
             result = ShopPurchaseResultError;
         // the transfer goes first: if the character can not be written out, nothing is charged
-        else if (pending.TransferRealmAddress && !BeginCharacterTransfer(GetAccountId(), pending.Target, pending.TransferRealmAddress))
+        else if (pending.TransferRealmAddress && !ShopCore::BeginCharacterTransfer(GetAccountId(), pending.Target, pending.TransferRealmAddress))
             result = ShopPurchaseResultError;
         else
         {
@@ -969,7 +993,7 @@ void WorldSession::HandleBattlePayConfirmPurchaseResponse(WorldPackets::BattlePa
                 GetAccountId(), product->ID, product->Price, pending.Target.GetCounter());
             points -= product->Price;
 
-            ApplyShopProduct(*product, _player, pending.Target, GetAccountId());
+            ShopCore::Deliver(*product, _player, pending.Target, GetAccountId());
             if (std::ranges::any_of(product->Actions, [](ShopProductAction const& action) { return action.Action == ShopAction::BoostToken; }))
                 SendShopDistributionList();     // the new boost button on the character screen
 
