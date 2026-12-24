@@ -1,7 +1,8 @@
 # Dungeon Ascension
 
-Six difficulty tiers for dungeons: Casual, Challenging, Hard, Heroic, Very Hard, Mythic. The number of members inside (players and
+Six difficulty tiers for dungeons, made for groups of 5 to 40: Casual, Challenging, Hard, Heroic, Very Hard, Mythic. The number of members inside (players and
 bots, not GMs) sets the lowest tier. The group leader may raise it, never lower it below that.
+Fewer than five may enter too, but the enemies are never made for fewer than five.
 
 ## Build and enable
 

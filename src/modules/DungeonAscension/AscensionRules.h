@@ -27,6 +27,10 @@
 
 namespace Ascension
 {
+    // Made for groups of 5 to 40. Fewer may still enter, but the enemies are never made for fewer than five.
+    inline constexpr uint32_t MinGroupSize = 5;
+    inline constexpr uint32_t MaxGroupSize = 40;    // the most a raid group holds
+
     enum class Tier : uint8_t { Casual, Challenging, Hard, Heroic, VeryHard, Mythic };
     inline constexpr std::size_t TierCount = 6;
 
@@ -95,25 +99,22 @@ namespace Ascension
 
         Factors For(Tier tier, uint32_t members) const
         {
-            float const group = std::max(members, 5u) / 5.0f;
+            float const group = float(std::max(members, MinGroupSize)) / float(MinGroupSize);
             TierValues const& values = Tiers[std::size_t(tier)];
             return { std::min(values.Health * std::pow(group, HealthExponent), MaxHealth),
                      std::min(values.Damage * std::pow(group, DamageExponent), MaxDamage) };
         }
     };
 
-    // The most a raid group holds
-    inline constexpr uint32_t MaxCapacity = 40;
-
     // How many players an instance lets in. `own`: the map's own count (5 in most dungeons, 40 in most raids). `configured`:
     // DungeonAscension.MaxPlayers.Dungeon or .Raid, 0 = leave it alone. `enabled`: DungeonAscension.Enable.
-    // Must never return less than `own`, nor raise it above MaxCapacity.
+    // Must never return less than `own`, nor raise it above MaxGroupSize.
     inline uint32_t PlayerCapacity(bool enabled, uint32_t own, uint32_t configured)
     {
         // a module that is switched off changes nothing
         if (!enabled)
             return own;
-        return std::max(own, std::min(configured, MaxCapacity));
+        return std::max(own, std::min(configured, MaxGroupSize));
     }
 
     enum class Event : uint8_t { None, TierRaised, Locked, Finished };

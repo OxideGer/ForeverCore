@@ -4,7 +4,8 @@
 # DUNGEON ASCENSION
 #
 #    DungeonAscension.Enable
-#        Description: Six difficulty tiers for dungeons (not raids). The number of members inside
+#        Description: Six difficulty tiers for dungeons (not raids), made for groups of 5 to 40
+#                     players. Fewer may enter, but the enemies count them as five. The number of members inside
 #                     (players and bots) sets the lowest tier, the group leader may raise it with
 #                     ".ascension <tier>" until the first boss dies.
 #                     Set DungeonAscension.MaxPlayers.Dungeon above 5 to let bigger groups in.

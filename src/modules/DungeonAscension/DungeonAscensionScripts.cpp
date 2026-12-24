@@ -408,8 +408,8 @@ namespace
                 TC_LOG_ERROR("scripts.dungeonascension", "DungeonAscension.ExtraFinalBosses: '{}' is not a creature entry.", word);
         }
 
-        s_maxPlayersDungeon = uint32(std::clamp(sConfigMgr->GetIntDefault("DungeonAscension.MaxPlayers.Dungeon", 0), 0, int32(MaxCapacity)));
-        s_maxPlayersRaid = uint32(std::clamp(sConfigMgr->GetIntDefault("DungeonAscension.MaxPlayers.Raid", 0), 0, int32(MaxCapacity)));
+        s_maxPlayersDungeon = uint32(std::clamp(sConfigMgr->GetIntDefault("DungeonAscension.MaxPlayers.Dungeon", 0), 0, int32(MaxGroupSize)));
+        s_maxPlayersRaid = uint32(std::clamp(sConfigMgr->GetIntDefault("DungeonAscension.MaxPlayers.Raid", 0), 0, int32(MaxGroupSize)));
 
         std::unique_lock<std::shared_mutex> guard(s_lock);
         s_balance = balance;

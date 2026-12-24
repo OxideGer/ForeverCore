@@ -228,6 +228,10 @@ TEST_CASE("DungeonAscension: the configured size only raises what an instance le
     CHECK(PlayerCapacity(true, 5, 10) == 10);
     CHECK(PlayerCapacity(true, 5, 0) == 5);         // 0: the map's own count
     CHECK(PlayerCapacity(true, 40, 20) == 40);      // never lowered
-    CHECK(PlayerCapacity(true, 5, 100) == MaxCapacity);
+    CHECK(PlayerCapacity(true, 5, 100) == MaxGroupSize);
+    CHECK(MinGroupSize == 5);
+    CHECK(MaxGroupSize == 40);
+    for (uint32_t members = 0; members < MinGroupSize; ++members)
+        CHECK(Balance().For(Tier::Casual, members) == Balance().For(Tier::Casual, MinGroupSize));
     CHECK(PlayerCapacity(false, 5, 40) == 5);       // switched off: nothing changes
 }
