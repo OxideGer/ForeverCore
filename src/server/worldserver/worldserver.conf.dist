@@ -3230,35 +3230,6 @@ Battleground.GiveXPForKills = 0
 Battleground.AlteracValley.ReinforcementDefeat = 1
 
 #
-#    Massive Battlegrounds: bigger teams, set for each battleground
-#
-#    Battleground.WarsongGulch.MaxPlayersPerTeam
-#    Battleground.ArathiBasin.MaxPlayersPerTeam
-#        Description: How many players each team may have. The value only raises the battleground's own
-#                     size, it never lowers it. Playerbots count as players. Alterac Valley already
-#                     takes 40 a side. Takes effect on ".reload config", also for running matches.
-#        Range:       0-40
-#        Default:     0  - (The battleground's own size)
-#                     40 - (A full raid group, the most a group holds)
-
-Battleground.WarsongGulch.MaxPlayersPerTeam = 0
-Battleground.ArathiBasin.MaxPlayersPerTeam = 0
-
-#
-#    Battleground.WarsongGulch.MinPlayersPerTeam
-#    Battleground.ArathiBasin.MinPlayersPerTeam
-#    Battleground.AlteracValley.MinPlayersPerTeam
-#        Description: How many players each team needs before a match starts. A running match with fewer
-#                     players on a team ends early (Battleground.PrematureFinishTimer).
-#                     Alterac Valley: while this is 0, Playerbot.Bg.Av.MinPlayersPerTeam still applies.
-#        Range:       0-40
-#        Default:     0 - (The battleground's own minimum)
-
-Battleground.WarsongGulch.MinPlayersPerTeam = 0
-Battleground.ArathiBasin.MinPlayersPerTeam = 0
-Battleground.AlteracValley.MinPlayersPerTeam = 0
-
-#
 #    Battleground.Random.ResetHour
 #        Description: Hour of the day when the global instance resets occur.
 #        Range:       0-23

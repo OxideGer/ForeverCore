@@ -1,0 +1,38 @@
+[massive_battlegrounds]
+
+###################################################################################################
+# MASSIVE BATTLEGROUNDS
+#
+#    MassiveBattlegrounds.Enable
+#        Description: Bigger teams in battlegrounds, set for each one below. All settings of this
+#                     file take effect on ".reload config", also for running matches.
+#        Default:     0 - (Disabled: every battleground has its original size)
+#                     1 - (Enabled)
+
+MassiveBattlegrounds.Enable = 0
+
+#    MassiveBattlegrounds.WarsongGulch.MaxPlayersPerTeam
+#    MassiveBattlegrounds.ArathiBasin.MaxPlayersPerTeam
+#        Description: How many players each team may have. The value only raises the battleground's own
+#                     size, it never lowers it. Playerbots count as players. Alterac Valley already
+#                     takes 40 a side.
+#        Range:       0-40
+#        Default:     40 - (A full raid group, the most a group holds)
+#                     0  - (The battleground's own size)
+
+MassiveBattlegrounds.WarsongGulch.MaxPlayersPerTeam = 40
+MassiveBattlegrounds.ArathiBasin.MaxPlayersPerTeam = 40
+
+#    MassiveBattlegrounds.WarsongGulch.MinPlayersPerTeam
+#    MassiveBattlegrounds.ArathiBasin.MinPlayersPerTeam
+#    MassiveBattlegrounds.AlteracValley.MinPlayersPerTeam
+#        Description: How many players each team needs before a match starts. A running match with fewer
+#                     players on a team ends early (Battleground.PrematureFinishTimer). A value above
+#                     the team size counts as the team size.
+#                     Alterac Valley: while this is 0, Playerbot.Bg.Av.MinPlayersPerTeam still applies.
+#        Range:       0-40
+#        Default:     0 - (The battleground's own minimum)
+
+MassiveBattlegrounds.WarsongGulch.MinPlayersPerTeam = 0
+MassiveBattlegrounds.ArathiBasin.MinPlayersPerTeam = 0
+MassiveBattlegrounds.AlteracValley.MinPlayersPerTeam = 0

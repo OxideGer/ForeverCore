@@ -901,12 +901,6 @@ void World::LoadConfigSettings(bool reload)
         { .Name = "Corpse.Decay.MinusMob"sv, .DefaultValue = 150, .Index = CONFIG_CORPSE_DECAY_MINUSMOB },
         { .Name = "Death.SicknessLevel"sv, .DefaultValue = 11, .Index = CONFIG_DEATH_SICKNESS_LEVEL },
         { .Name = "Battleground.ReportAFK"sv, .DefaultValue = 3, .Index = CONFIG_BATTLEGROUND_REPORT_AFK, .Min = 1, .Max = 9 },
-        // 0 = the battleground's own size (BattlemasterList). 40 is the most a raid group holds. See BattlegroundTeamSize.h.
-        { .Name = "Battleground.WarsongGulch.MaxPlayersPerTeam"sv, .DefaultValue = 0, .Index = CONFIG_BATTLEGROUND_WS_MAX_PLAYERS_PER_TEAM, .Min = 0, .Max = 40 },
-        { .Name = "Battleground.WarsongGulch.MinPlayersPerTeam"sv, .DefaultValue = 0, .Index = CONFIG_BATTLEGROUND_WS_MIN_PLAYERS_PER_TEAM, .Min = 0, .Max = 40 },
-        { .Name = "Battleground.ArathiBasin.MaxPlayersPerTeam"sv, .DefaultValue = 0, .Index = CONFIG_BATTLEGROUND_AB_MAX_PLAYERS_PER_TEAM, .Min = 0, .Max = 40 },
-        { .Name = "Battleground.ArathiBasin.MinPlayersPerTeam"sv, .DefaultValue = 0, .Index = CONFIG_BATTLEGROUND_AB_MIN_PLAYERS_PER_TEAM, .Min = 0, .Max = 40 },
-        { .Name = "Battleground.AlteracValley.MinPlayersPerTeam"sv, .DefaultValue = 0, .Index = CONFIG_BATTLEGROUND_AV_MIN_PLAYERS_PER_TEAM, .Min = 0, .Max = 40 },
         { .Name = "Battleground.InvitationType"sv, .DefaultValue = 0, .Index = CONFIG_BATTLEGROUND_INVITATION_TYPE },
         { .Name = "Battleground.PrematureFinishTimer"sv, .DefaultValue = 5 * MINUTE * IN_MILLISECONDS, .Index = CONFIG_BATTLEGROUND_PREMATURE_FINISH_TIMER },
         { .Name = "Battleground.PremadeGroupWaitForMatch"sv, .DefaultValue = 30 * MINUTE * IN_MILLISECONDS, .Index = CONFIG_BATTLEGROUND_PREMADE_GROUP_WAIT_FOR_MATCH },

@@ -321,6 +321,12 @@ class TC_GAME_API WorldScript : public ScriptObject
         // Called before a battleground queue opens a new (non arena) instance; return false to hold it for now.
         virtual bool CanCreateBattleground(uint32 battlemasterListId, uint8 bracketId);
 
+        // Called whenever the core or a module asks how many players a team of a battleground needs to start and may have at most. Both
+        // start with the battleground's own values. A module may change the minimum and raise the maximum (40 is the most a raid group
+        // holds); a maximum below the battleground's own is ignored. Keep the minimum at or below the maximum, or no match starts.
+        // Called from any thread and often: keep it cheap, read-only and thread-safe.
+        virtual void OnGetBattlegroundTeamSize(uint32 battlemasterListId, uint16& minPerTeam, uint16& maxPerTeam);
+
         // Called after a .reload command (in game, console or remote) finished without error, with the
         // full command path, e.g. "reload config", "reload creature_template", "reload all quest".
         // Lets modules refresh what they cached from the reloaded config or tables.
@@ -1498,6 +1504,7 @@ class TC_GAME_API ScriptMgr
         void OnStartup();
         void OnShutdown();
         bool CanCreateBattleground(uint32 battlemasterListId, uint8 bracketId);
+        void OnGetBattlegroundTeamSize(uint32 battlemasterListId, uint16& minPerTeam, uint16& maxPerTeam);
         void OnAfterReload(std::string_view command);
         void OnInstanceMapLoad(InstanceMap* map, char const* saveData);
         bool OnInstanceEncounterCheck(InstanceMap* map);

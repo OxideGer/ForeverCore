@@ -15,26 +15,29 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef BattlegroundTeamSize_h__
-#define BattlegroundTeamSize_h__
+// Massive Battlegrounds: the rules, without anything of the core, so the unit tests can run them (tests/game/MassiveBattlegroundsRules.cpp).
 
-#include "Define.h"
+#ifndef MASSIVE_BATTLEGROUNDS_RULES_H
+#define MASSIVE_BATTLEGROUNDS_RULES_H
+
 #include <algorithm>
+#include <cstdint>
 
-// The team sizes a battleground is played with: its own size (BattlemasterList) and the Battleground.*.PlayersPerTeam settings.
-namespace BattlegroundTeamSize
+namespace MassiveBattlegrounds
 {
+    inline constexpr uint32_t MaxTeamSize = 40;     // the most a raid group holds
+
     // The setting only raises the battleground's own size; 0 = not set.
-    constexpr uint16 ResolveMax(uint16 ownMax, uint32 configuredMax)
+    constexpr uint16_t ResolveMax(uint16_t ownMax, uint32_t configuredMax)
     {
-        return uint16(std::max<uint32>(ownMax, configuredMax));
+        return uint16_t(std::max<uint32_t>(ownMax, std::min(configuredMax, MaxTeamSize)));
     }
 
     // 0 = not set: the battleground's own minimum. A setting above the team size is cut to it, otherwise the match could never start.
-    constexpr uint16 ResolveMin(uint16 ownMin, uint32 configuredMin, uint16 maxPerTeam)
+    constexpr uint16_t ResolveMin(uint16_t ownMin, uint32_t configuredMin, uint16_t maxPerTeam)
     {
-        return configuredMin ? uint16(std::min<uint32>(configuredMin, maxPerTeam)) : ownMin;
+        return configuredMin ? uint16_t(std::min<uint32_t>(configuredMin, maxPerTeam)) : ownMin;
     }
 }
 
-#endif // BattlegroundTeamSize_h__
+#endif
