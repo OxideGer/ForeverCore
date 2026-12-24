@@ -38,7 +38,6 @@
 #include <memory>
 #include <unordered_map>
 
-class BlackMarketEntry;
 class CollectionMgr;
 class Creature;
 class InstanceLock;
@@ -58,7 +57,6 @@ namespace Playerbot {
 }
 class WorldSocket;
 struct AuctionPosting;
-struct BlackMarketTemplate;
 struct ChrCustomizationReqEntry;
 struct DeclinedName;
 struct ItemTemplate;
@@ -227,7 +225,6 @@ namespace WorldPackets
         class BlackMarketOpen;
         class BlackMarketRequestItems;
         class BlackMarketBidOnItem;
-        class BlackMarketOutbid;
     }
 
     namespace Calendar
@@ -1217,10 +1214,6 @@ class TC_GAME_API WorldSession
         void SendAuctionOwnerBidNotification(AuctionPosting const* auction);
 
         // Black Market
-        void SendBlackMarketOpenResult(ObjectGuid guid, Creature* auctioneer);
-        void SendBlackMarketBidOnItemResult(int32 result, int32 marketId, WorldPackets::Item::ItemInstance& item);
-        void SendBlackMarketWonNotification(BlackMarketEntry const* entry, Item const* item);
-        void SendBlackMarketOutbidNotification(BlackMarketTemplate const* templ);
 
         //Item Enchantment
         void SendEnchantmentLog(ObjectGuid owner, ObjectGuid caster, ObjectGuid itemGuid, uint32 itemId, uint32 enchantId, uint32 enchantSlot);

@@ -26,7 +26,6 @@
 
 struct CalendarEvent;
 class AuctionHouseObject;
-class BlackMarketEntry;
 class Item;
 class Object;
 class Player;
@@ -101,7 +100,6 @@ class TC_GAME_API MailSender
         MailSender(Object* sender, MailStationery stationery = MAIL_STATIONERY_DEFAULT);
         MailSender(CalendarEvent* sender);
         MailSender(AuctionHouseObject const* sender);
-        MailSender(BlackMarketEntry* sender);
         MailSender(Player* sender);
         MailSender(uint32 senderEntry);
     public:                                                 // Accessors
