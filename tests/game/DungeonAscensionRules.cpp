@@ -221,3 +221,13 @@ TEST_CASE("DungeonAscension: nobody joins a boss fight or a locked tier made for
     mythic.Update(B, 40, 40);
     CHECK(mythic.GetFactors(B) == B.For(Tier::Mythic, 40));
 }
+
+TEST_CASE("DungeonAscension: the configured size only raises what an instance lets in", "[dungeonascension]")
+{
+    CHECK(PlayerCapacity(true, 5, 40) == 40);
+    CHECK(PlayerCapacity(true, 5, 10) == 10);
+    CHECK(PlayerCapacity(true, 5, 0) == 5);         // 0: the map's own count
+    CHECK(PlayerCapacity(true, 40, 20) == 40);      // never lowered
+    CHECK(PlayerCapacity(true, 5, 100) == MaxCapacity);
+    CHECK(PlayerCapacity(false, 5, 40) == 5);       // switched off: nothing changes
+}

@@ -7,7 +7,11 @@ bots, not GMs) sets the lowest tier. The group leader may raise it, never lower 
 
 1. `cmake -DBUILD_DUNGEON_ASCENSION=1 ...` (default 0)
 2. Rename `worldserver.conf.d/dungeon_ascension.conf.dist` to `.conf` and set `DungeonAscension.Enable = 1`
-3. Set `Instance.MaxPlayers.Dungeon` above 5 (up to 40), or bigger groups cannot enter
+3. Set `DungeonAscension.MaxPlayers.Dungeon` above 5 (up to 40), or bigger groups cannot enter. `DungeonAscension.MaxPlayers.Raid`
+   does the same for raids, which have no tiers
+
+Both replace the server options `Instance.MaxPlayers.Dungeon` and `Instance.MaxPlayers.Raid`: move your values over when you update.
+Quest credit in a group of more than 5 needs `Quests.IgnoreRaid = 1` in `worldserver.conf`.
 
 No database changes.
 
@@ -50,6 +54,7 @@ Each has its own folder, build switch and configuration, and talks to this modul
 - `AllCreatureScript::OverrideCreatureRates`: own rates for a creature. It also reaches the hits from `creature_classic_melee`, which
   the server's damage rate does not.
 - `WorldScript::CanEnterInstance`: refuse a player at the entrance.
+- `WorldScript::OnGetInstancePlayerCapacity`: raise how many players an instance lets in. The bots read the same number.
 
 ## Limits
 

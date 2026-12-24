@@ -951,10 +951,10 @@ class TC_GAME_API InstanceMap : public Map
         bool IsDungeonProgressRestored() const { return i_dungeonProgressRestored; }
 
         // The map's own player count from the client data (MapDifficulty, then Map). It names the instance's size, so achievements,
-        // encounter packets and scripts (ICC 10/25) read it; it is not changed by config. How many players may enter: GetPlayerCapacity.
+        // encounter packets and scripts (ICC 10/25) read it; it never changes. How many players may enter: GetPlayerCapacity.
         uint32 GetMaxPlayers() const;
-        // How many players (GMs not counted) this instance lets in: GetMaxPlayers, raised to Instance.MaxPlayers.Dungeon (party
-        // dungeons and scenarios) or Instance.MaxPlayers.Raid (raids) when that is larger. 0 in the config keeps the map's own count.
+        // How many players (GMs not counted) this instance lets in: GetMaxPlayers, unless a module raises it
+        // (WorldScript::OnGetInstancePlayerCapacity). Never less than GetMaxPlayers.
         uint32 GetPlayerCapacity() const;
         TeamId GetTeamIdInInstance() const;
         Team GetTeamInInstance() const { return GetTeamIdInInstance() == TEAM_ALLIANCE ? ALLIANCE : HORDE; }

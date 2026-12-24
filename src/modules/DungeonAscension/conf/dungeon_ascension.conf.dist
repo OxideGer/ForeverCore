@@ -7,11 +7,26 @@
 #        Description: Six difficulty tiers for dungeons (not raids). The number of members inside
 #                     (players and bots) sets the lowest tier, the group leader may raise it with
 #                     ".ascension <tier>" until the first boss dies.
-#                     Instance.MaxPlayers.Dungeon must be above 5 to let bigger groups in.
+#                     Set DungeonAscension.MaxPlayers.Dungeon above 5 to let bigger groups in.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 
 DungeonAscension.Enable = 0
+
+#    DungeonAscension.MaxPlayers.Dungeon
+#    DungeonAscension.MaxPlayers.Raid
+#        Description: How many players (GMs not counted, bots counted) a dungeon or a raid lets in. The
+#                     value only raises the map's own size, it never lowers it. Raids get no tiers.
+#                     Needs DungeonAscension.Enable = 1.
+#                     A group of more than 5 is a raid group; quest credit in a raid group needs
+#                     Quests.IgnoreRaid = 1 in worldserver.conf.
+#                     These replace Instance.MaxPlayers.Dungeon and Instance.MaxPlayers.Raid, which
+#                     the server no longer reads. ".reload config" is enough, for who enters from then on.
+#        Default:     0  - (The map's own player count)
+#                     40 - (Up to a full raid group, the most a group holds)
+
+DungeonAscension.MaxPlayers.Dungeon = 0
+DungeonAscension.MaxPlayers.Raid = 0
 
 #    DungeonAscension.<Tier>.MinMembers
 #        Description: A group of this size or more plays at least this tier. The values must rise.

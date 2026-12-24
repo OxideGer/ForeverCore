@@ -98,6 +98,8 @@ namespace
     constexpr std::string_view HubModule = "ascension";
 
     std::atomic<bool> s_enabled = false;
+    std::atomic<uint32> s_maxPlayersDungeon = 0;   // DungeonAscension.MaxPlayers.*, 0 = the map's own count
+    std::atomic<uint32> s_maxPlayersRaid = 0;
     std::shared_mutex s_lock;
     Balance s_balance;                          // behind s_lock
     std::unordered_set<uint32> s_finalBosses;   // behind s_lock
@@ -406,6 +408,9 @@ namespace
                 TC_LOG_ERROR("scripts.dungeonascension", "DungeonAscension.ExtraFinalBosses: '{}' is not a creature entry.", word);
         }
 
+        s_maxPlayersDungeon = uint32(std::clamp(sConfigMgr->GetIntDefault("DungeonAscension.MaxPlayers.Dungeon", 0), 0, int32(MaxCapacity)));
+        s_maxPlayersRaid = uint32(std::clamp(sConfigMgr->GetIntDefault("DungeonAscension.MaxPlayers.Raid", 0), 0, int32(MaxCapacity)));
+
         std::unique_lock<std::shared_mutex> guard(s_lock);
         s_balance = balance;
         s_finalBosses = std::move(finalBosses);
@@ -507,6 +512,12 @@ public:
         std::shared_lock<std::shared_mutex> guard(s_lock);
         auto const itr = s_runs.find(map->GetInstanceId());
         return itr == s_runs.end() || itr->second.State.CanEnter(s_balance, inside, bossFight, NowMs());
+    }
+
+    // Raids too, although they have no tiers. Asked from any thread, also by the bots.
+    void OnGetInstancePlayerCapacity(InstanceMap const* map, uint32& capacity) override
+    {
+        capacity = PlayerCapacity(s_enabled, capacity, map->IsRaid() ? s_maxPlayersRaid : s_maxPlayersDungeon);
     }
 
 private:

@@ -295,7 +295,7 @@ namespace
     }
 
     // How many players the leader's instance lets in (InstanceMap::CannotEnter: the difficulty row's MaxPlayers, else the
-    // Map entry's, raised by Instance.MaxPlayers.Dungeon/Raid), a raid at least the size its Map entry names; 0 outside an
+    // Map entry's, unless a module raises it), a raid at least the size its Map entry names; 0 outside an
     // instance or in a battleground.
     uint32 InstanceSeats(Map const* map)
     {

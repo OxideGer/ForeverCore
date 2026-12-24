@@ -102,6 +102,20 @@ namespace Ascension
         }
     };
 
+    // The most a raid group holds
+    inline constexpr uint32_t MaxCapacity = 40;
+
+    // How many players an instance lets in. `own`: the map's own count (5 in most dungeons, 40 in most raids). `configured`:
+    // DungeonAscension.MaxPlayers.Dungeon or .Raid, 0 = leave it alone. `enabled`: DungeonAscension.Enable.
+    // Must never return less than `own`, nor raise it above MaxCapacity.
+    inline uint32_t PlayerCapacity(bool enabled, uint32_t own, uint32_t configured)
+    {
+        // a module that is switched off changes nothing
+        if (!enabled)
+            return own;
+        return std::max(own, std::min(configured, MaxCapacity));
+    }
+
     enum class Event : uint8_t { None, TierRaised, Locked, Finished };
     enum class ChoiceResult : uint8_t { Ok, Locked, Fighting, BelowMinimum };
 
