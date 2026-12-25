@@ -102,6 +102,8 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         bool LoadCreaturesAddon();
         void LoadCreaturesSparringHealth(bool force = false);
         void SelectLevel();
+        // The creature's own level while a module gives it another one (AllCreatureScript::OverrideCreatureLevel), otherwise 0
+        uint8 GetLevelBeforeOverride() const { return m_levelBeforeOverride; }
         void UpdateLevelDependantStats();
         void SelectWildBattlePetLevel();
         void LoadEquipment(int8 id = 1, bool force = false);
@@ -570,6 +572,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         CreatureTemplate const* m_creatureInfo;
         CreatureData const* m_creatureData;
         CreatureDifficulty const* m_creatureDifficulty;
+        uint8 m_levelBeforeOverride = 0;
         std::array<std::string const*, 3> m_stringIds;
         Optional<std::string> m_scriptStringId;
 

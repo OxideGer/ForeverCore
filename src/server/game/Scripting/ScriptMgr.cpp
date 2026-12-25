@@ -1829,6 +1829,28 @@ void ScriptMgr::OnCreatureAppear(Creature* creature)
     FOREACH_SCRIPT(AllCreatureScript)->OnCreatureAppear(creature);
 }
 
+bool ScriptMgr::OverrideCreatureRates(Creature const* creature, CreatureRates& rates)
+{
+    ASSERT(creature);
+
+    FOR_SCRIPTS(AllCreatureScript, itr, end)
+        if (itr->second->OverrideCreatureRates(creature, rates))
+            return true;
+
+    return false;
+}
+
+bool ScriptMgr::OverrideCreatureLevel(Creature const* creature, uint8& level)
+{
+    ASSERT(creature);
+
+    FOR_SCRIPTS(AllCreatureScript, itr, end)
+        if (itr->second->OverrideCreatureLevel(creature, level))
+            return true;
+
+    return false;
+}
+
 bool ScriptMgr::CanCreateCreatureAI(uint32 scriptId) const
 {
     return !!ScriptRegistry<CreatureScript>::Instance()->GetScriptById(scriptId);
@@ -3227,6 +3249,16 @@ void AllCreatureScript::OnCreatureJustDied(Creature* /*creature*/, Unit* /*kille
 
 void AllCreatureScript::OnCreatureAppear(Creature* /*creature*/)
 {
+}
+
+bool AllCreatureScript::OverrideCreatureRates(Creature const* /*creature*/, CreatureRates& /*rates*/)
+{
+    return false;
+}
+
+bool AllCreatureScript::OverrideCreatureLevel(Creature const* /*creature*/, uint8& /*level*/)
+{
+    return false;
 }
 
 CreatureScript::CreatureScript(char const* name) noexcept
