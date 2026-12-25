@@ -2241,6 +2241,11 @@ bool ScriptMgr::CanCreateBattleground(uint32 battlemasterListId, uint8 bracketId
     return allowed;
 }
 
+void ScriptMgr::OnGetBattlegroundTeamSize(uint32 battlemasterListId, uint16& minPerTeam, uint16& maxPerTeam)
+{
+    FOREACH_SCRIPT(WorldScript)->OnGetBattlegroundTeamSize(battlemasterListId, minPerTeam, maxPerTeam);
+}
+
 void ScriptMgr::OnAfterReload(std::string_view command)
 {
     FOREACH_SCRIPT(WorldScript)->OnAfterReload(command);
@@ -3110,6 +3115,10 @@ void WorldScript::OnShutdown()
 bool WorldScript::CanCreateBattleground(uint32 /*battlemasterListId*/, uint8 /*bracketId*/)
 {
     return true;
+}
+
+void WorldScript::OnGetBattlegroundTeamSize(uint32 /*battlemasterListId*/, uint16& /*minPerTeam*/, uint16& /*maxPerTeam*/)
+{
 }
 
 void WorldScript::OnAfterReload(std::string_view /*command*/)
