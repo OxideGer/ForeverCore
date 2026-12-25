@@ -91,6 +91,7 @@ ns.AddPage({
         tryB.tipTitle, tryB.tipText = "Try in the World (30 s)",
             "Puts a temporary copy where you stand. It vanishes after 30 seconds and is not saved. You confirm it first."
         tryB.tipCmd = function() return sel and (".gobject add temp " .. sel.id .. " 30") end
+        ns.MarkAsk(tryB, "spawn")
         tryB.onClick = function()
             if not sel then return end
             ns.Run(".gobject add temp " .. sel.id .. " 30", { spawn = true, icon = ICON,
@@ -102,6 +103,7 @@ ns.AddPage({
         placeB.tipTitle, placeB.tipText = "Place Here (saved)",
             "Places the object for good where you stand, facing your direction. You confirm it first; afterwards it is selected under Placed Object."
         placeB.tipCmd = function() return sel and (".gobject add " .. sel.id) end
+        ns.MarkAsk(placeB, "spawn")
         placeB.onClick = function()
             if not sel then return end
             ns.Run(".gobject add " .. sel.id, { spawn = true, icon = ICON,
@@ -154,6 +156,7 @@ ns.AddPage({
             b:SetPoint("TOPLEFT", col * (hw + 6), -34 - row * 31)
             b.tipTitle, b.tipText = d[1], d[3]
             b.tipCmd = function() local g = G(true); return g and d[2](g) end
+            if d[4] then ns.MarkAsk(b) end
             b.onClick = function() local g = G(); if g then ns.Run(d[2](g), { danger = d[4] }) end end
         end
 

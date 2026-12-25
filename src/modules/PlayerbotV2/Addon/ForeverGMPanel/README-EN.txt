@@ -1,4 +1,4 @@
-ForeverGM Panel 1.3.0 — Game Master window for WoW Forever servers (ForeverCore)
+ForeverGM Panel 1.3.1 — Game Master window for WoW Forever servers (ForeverCore)
 ===============================================================================
 Credits: Tempritscher        Discord: https://discord.gg/QJBM6tR3E4
 
@@ -43,7 +43,7 @@ SECTIONS
              place, move, turn, activate, delete.
   Teleport   Server locations (a click on a result asks first), your own bookmarks, capitals,
              Forever zones, teleport a player.
-  Server     Info, tickets, announcements, restart / shutdown with delay, reloads, world events.
+  Server     Info, tickets, announcements, restart / shutdown with delay, reloads.
   Events     World events: search, festival quick pick, list the running ones; start, stop or show
              the details of the selected event — every start and stop asks first.
   Bots       PlayerbotV2 fleet: reports, world population, log in / out all, summon all,
@@ -61,4 +61,4 @@ NOTES
 
 SUPPORT
   My add-ons are free and always will be. If the panel saves you time, you can buy me a coffee:
-  https://www.paypal.com/paypalme/tempritscher  (also the "Buy Me a Coffee" button in the panel).
+  https://www.paypal.com/paypalme/tempritscher  (also the "Buy Me a Coffee" button on the settings page).

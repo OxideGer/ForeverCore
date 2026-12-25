@@ -10,7 +10,7 @@
 
 local ADDON, ns = ...
 
-ns.VERSION     = "1.3.0"
+ns.VERSION     = "1.3.1"
 ns.CREDITS     = "Tempritscher"
 ns.DISCORD_URL = "https://discord.gg/QJBM6tR3E4"
 ns.DONATE_URL  = "https://www.paypal.com/paypalme/tempritscher"
@@ -147,6 +147,7 @@ local function OpenChat(text)
 end
 
 local goHideUntil = 0   -- the panel's own background .gobject info: its reply lines are kept out of the chat until then
+local popHideUntil = 0  -- the same for the background .bot population question
 
 -- sends at once (no questions). Returns true when sent or placed into the chat box.
 function ns.Send(cmd)
@@ -154,7 +155,7 @@ function ns.Send(cmd)
     cmd = ns.Normalize(cmd)
     if cmd == "" or cmd == "." then return false end
     if #cmd > 255 then ns.PrintT("The command is longer than 255 characters."); return false end
-    goHideUntil = 0    -- a command of the user's: show its answer in full
+    goHideUntil, popHideUntil = 0, 0    -- a command of the user's: show its answer in full
     ns.PushList("history", cmd, 40)
     ns.lastCmd = cmd
     if InCombatLockdown and InCombatLockdown() then
@@ -181,7 +182,7 @@ function ns.SendMany(cmds, summary)
     if InCombatLockdown and InCombatLockdown() then ns.PrintT("Not possible in combat."); return 0 end
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
     if not send then return 0 end
-    goHideUntil = 0
+    goHideUntil, popHideUntil = 0, 0
     local sent = 0
     for _, cmd in ipairs(cmds) do
         cmd = ns.Normalize(cmd)
@@ -224,6 +225,13 @@ function ns.Run(cmd, opts)
     local ok = ns.Send(cmd)
     if ok and opts.after then opts.after() end
     return ok
+end
+
+-- does a command of this kind open the confirmation window? kind: "danger" | "spawn" (settings decide) | "always"
+function ns.Asks(kind)
+    if kind == "always" then return true end
+    if kind == "spawn" then return ns.DB.confirmSpawn and true or false end
+    return ns.DB.confirmDanger and true or false
 end
 
 -- state queries that need a real click: SAY chat is protected outside user input, so they wait for
@@ -290,6 +298,38 @@ local function ParseToggle(clean)
     if clean:find("has access to all taxi nodes now", 1, true) then ns.SetToggle("taxi", "on")
     elseif clean:find("has no more access to all taxi nodes", 1, true) then ns.SetToggle("taxi", "off") end
 end
+
+---------------------------------------------------------------------------------------------------- world bot population
+-- ".bot population" without a word reports what applies now; the answers after a change start the same way:
+--   World bots: Off. / Low - at most ... / from the config files (...). / back to the config files (applies now).
+-- ns.population: "off" | "low" | "medium" | "high" | "file" (the config files decide) | nil (not known yet)
+local POPULATION = { off = "off", low = "low", medium = "medium", high = "high", from = "file", back = "file" }
+local popAsked = 0
+
+local function ParsePopulation(clean)
+    local word = clean:match("^World bots: (%a+)")
+    local level = word and POPULATION[word:lower()]
+    if not level then return end
+    ns.population = level
+    ns.Fire("POPULATION", level)
+end
+
+-- asks in the background (no history, no chat line). Only from a real click: SAY chat is protected outside user input.
+function ns.AskPopulation()
+    if InCombatLockdown and InCombatLockdown() then return end
+    if GetTime() - popAsked < 2 then return end
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if not send then return end
+    popAsked = GetTime()
+    popHideUntil = popAsked + 3
+    if not pcall(send, ".bot population", "SAY") then popHideUntil = 0 end
+end
+
+local function HidePopulation(_, _, msg)
+    if GetTime() > popHideUntil or type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
+    return ns.StripCodes(msg):find("^World bots: ") ~= nil
+end
+if ChatFrame_AddMessageEventFilter then ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", HidePopulation) end
 
 ---------------------------------------------------------------------------------------------------- lookups (.lookup item / creature / object / tele / event ...)
 ns.LOOKUP_CMD = {
@@ -621,7 +661,9 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, _, _, _, a6)
     elseif event == "CHAT_MSG_SYSTEM" then
         -- in a boss fight the client hands chat text over as secret values: reading one is an error, so they are left alone
         if type(a1) ~= "string" or (issecretvalue and issecretvalue(a1)) then return end
-        ParseToggle(StripCodes(a1))
+        local clean = StripCodes(a1)
+        ParseToggle(clean)
+        ParsePopulation(clean)
         CaptureLookup(a1)
         if not (CaptureGoInfo(a1) or CaptureGps(a1) or CaptureNear(a1)) then CaptureObject(a1) end
     elseif event:sub(1, 9) == "CHAT_MSG_" then

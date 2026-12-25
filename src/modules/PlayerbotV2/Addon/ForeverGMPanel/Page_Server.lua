@@ -1,4 +1,5 @@
--- ForeverGM Panel — page "Server": information, tickets, announcements, restart / shutdown, reloads, world events.
+-- ForeverGM Panel — page "Server": information, tickets, announcements, restart / shutdown, reloads.
+-- World events have their own page (Page_Events.lua).
 
 local ADDON, ns = ...
 local C = ns.C
@@ -14,7 +15,7 @@ local DELAYS = {
 
 ns.AddPage({
     key = "server", icon = I .. "INV_Misc_Gear_01", label = "Server",
-    tip = "Server information, tickets, announcements, restart and world events.",
+    tip = "Server information, tickets, announcements and restart.",
     build = function(f)
         local LW = 344
         local tw, th = math.floor((LW - 8) / 2), 30
@@ -47,21 +48,12 @@ ns.AddPage({
                 return cmd .. " " .. m
             end
         end
-        local _, ah = ns.TileGrid(f, 0, y, 2, tw, th, 6, {
+        ns.TileGrid(f, 0, y, 2, tw, th, 6, {
             { icon = I .. "Ability_Warrior_BattleShout", key = "Announce",  cmd = Need(".announce"),   tip = "Every player sees the message in the chat." },
             { icon = I .. "Spell_Holy_PrayerOfHealing",  key = "On Screen", cmd = Need(".notify"),     tip = "The message appears in the middle of every player's screen." },
             { icon = I .. "INV_Crown_01",                key = "To GMs",    cmd = Need(".gmannounce"), tip = "Only the GMs who are online see it in the chat." },
             { icon = I .. "INV_Crown_02",                key = "GMs on Screen", cmd = Need(".gmnotify"), tip = "Only the GMs who are online see it on screen." },
         }, C.amber)
-        y = y - ah - 14
-
-        local h3 = ns.Heading(f, "RELOAD", C.violet, LW)
-        h3:SetPoint("TOPLEFT", 0, y)
-        y = y - 22
-        ns.TileGrid(f, 0, y, 2, tw, th, 6, {
-            { icon = I .. "INV_Misc_Gear_01",  key = "Reload Config",   cmd = ".reload config", tip = "Reads worldserver.conf again without a restart.", opts = { danger = true } },
-            { icon = I .. "Spell_Arcane_TeleportStormWind", key = "Reload Locations", cmd = ".reload game_tele", tip = "Reads the teleport locations (game_tele) again." },
-        }, C.violet)
 
         -- right column ---------------------------------------------------------------------------------
         local X, W = LW + 12, ns.PAGE_W - LW - 12
@@ -78,11 +70,13 @@ ns.AddPage({
         local rs = ns.Button(f, hw, 30, "Restart", "danger", I .. "Spell_Nature_TimeStop")
         rs:SetPoint("TOPLEFT", X, y)
         rs.tipTitle, rs.tipText = "Restart", "Restarts the server after the delay. You confirm it first."
+        ns.MarkAsk(rs)
         rs.tipCmd = function() return ".server restart " .. Sec() end
         rs.onClick = function() ns.Run(".server restart " .. Sec(), { danger = true, text = T("Every player is disconnected when the countdown ends.") }) end
         local sd = ns.Button(f, hw, 30, "Shut Down", "danger", I .. "Spell_Shadow_DeathScream")
         sd:SetPoint("LEFT", rs, "RIGHT", 6, 0)
         sd.tipTitle, sd.tipText = "Shut Down", "Shuts the server down after the delay. You confirm it first."
+        ns.MarkAsk(sd)
         sd.tipCmd = function() return ".server shutdown " .. Sec() end
         sd.onClick = function() ns.Run(".server shutdown " .. Sec(), { danger = true, text = T("The server stays off until someone starts it again.") }) end
         y = y - 36
@@ -92,49 +86,12 @@ ns.AddPage({
         cancel.onClick = function() ns.Run(".server shutdown cancel") end
         y = y - 40
 
-        -- world events: search, start / stop
-        local h5 = ns.Heading(f, "WORLD EVENTS", C.green, W)
-        h5:SetPoint("TOPLEFT", X, y)
+        local h3 = ns.Heading(f, "RELOAD", C.violet, W)
+        h3:SetPoint("TOPLEFT", X, y)
         y = y - 22
-        local ev = ns.Input(f, W - 76, 26, "Event, e.g. Darkmoon")
-        ev:SetPoint("TOPLEFT", X, y)
-        local evGo = ns.Button(f, 70, 26, "Search", "primary")
-        evGo:SetPoint("LEFT", ev, "RIGHT", 6, 0)
-        y = y - 32
-        local active = ns.Button(f, W, 24, "Show Active Events", "normal")
-        active:SetPoint("TOPLEFT", X, y)
-        active.tipTitle, active.tipText, active.tipCmd = "Show Active Events", "Lists the events running right now (answer in chat).", ".event activelist"
-        active.onClick = function() ns.Run(".event activelist") end
-        y = y - 30
-        local evList = ns.List(f, W, ns.PAGE_H + y - 2, {
-            rowH = 26, icon = false,
-            empty = function()
-                local st = ns.LookupState("event").state
-                if st == "searching" then return T("Searching ...") end
-                if st == "empty" then return T("Nothing found.") end
-                return T("Search an event. Left click starts it, right click stops it.")
-            end,
-            onSelect = function(it, right)
-                local r = it.rec
-                ns.Run((right and ".event stop " or ".event start ") .. r.id, { danger = true,
-                    title = T(right and "Stop this event?" or "Start this event?"), text = r.name,
-                    icon = I .. "INV_Misc_Ticket_Tarot_Madness" })
-            end,
-            onEnter = function(row, it)
-                ns.Tip(row, it.rec.name, T("Left click: start. Right click: stop."), nil, ".event start / stop " .. it.rec.id)
-            end,
-        })
-        evList:SetPoint("TOPLEFT", X, y)
-        local function RefreshEv()
-            local items = {}
-            for _, r in ipairs(ns.LookupState("event").results) do
-                items[#items + 1] = { key = r.id, title = r.name, right = "#" .. r.id, rec = r }
-            end
-            evList:SetItems(items, true)
-        end
-        local function SearchEv() ev:ClearFocus(); ns.Lookup("event", ev:Value()); RefreshEv() end
-        ev.onEnter = SearchEv
-        evGo.onClick = SearchEv
-        ns.On("LOOKUP", function(kind) if kind == "event" then RefreshEv() end end)
+        ns.TileGrid(f, X, y, 2, tw, th, 6, {
+            { icon = I .. "INV_Misc_Gear_01",  key = "Reload Config",   cmd = ".reload config", tip = "Reads worldserver.conf again without a restart.", opts = { danger = true } },
+            { icon = I .. "Spell_Arcane_TeleportStormWind", key = "Reload Locations", cmd = ".reload game_tele", tip = "Reads the teleport locations (game_tele) again." },
+        }, C.violet)
     end,
 })

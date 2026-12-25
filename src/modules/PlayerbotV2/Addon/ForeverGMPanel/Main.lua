@@ -4,8 +4,8 @@ local ADDON, ns = ...
 local C = ns.C
 local T = function(s) return ns.T(s) end
 
-local WIN_W, WIN_H = 900, 600
-local HEAD_H, SIDE_W, FOOT_H = 46, 172, 26
+local WIN_W, WIN_H = 916, 600
+local HEAD_H, SIDE_W, FOOT_H = 46, 188, 26
 ns.PAGE_W = WIN_W - SIDE_W - 28          -- 700: usable width of a page
 ns.PAGE_H = WIN_H - HEAD_H - FOOT_H - 26 -- 502: usable height of a page
 
@@ -13,7 +13,8 @@ ns.pages = {}
 local byKey = {}
 local win, content, navButtons = nil, nil, {}
 
--- pages call this when their file loads: { key, icon, label (English), build(frame), onShow(frame) }
+-- pages call this when their file loads: { key, icon, label (English), build(frame), onShow(frame), onUser(frame) }
+-- onUser runs only when the page was opened by a real click or typed command: there a page may ask the server something
 function ns.AddPage(def)
     ns.pages[#ns.pages + 1] = def
     byKey[def.key] = def
@@ -43,7 +44,7 @@ function ns.ResetPos()
     ns.PrintT("Position reset to the middle of the screen.")
 end
 
-function ns.ShowPage(key)
+function ns.ShowPage(key, user)
     local def = byKey[key] or ns.pages[1]
     if not def then return end
     if not def.frame then
@@ -59,15 +60,17 @@ function ns.ShowPage(key)
     for _, b in ipairs(navButtons) do b:SetSelected(b.def == def) end
     ns.DB.page = def.key
     if def.onShow then def.onShow(def.frame) end
+    if user and def.onUser then def.onUser(def.frame) end
 end
 
-function ns.Toggle(show)
+-- restore: the window comes back by itself after a login or reload, no click behind it
+function ns.Toggle(show, restore)
     if not win then return end
     if show == nil then show = not win:IsShown() end
     if show then
         win:Show()
-        ns.ShowPage(ns.DB.page)
         ns.FlushStateQuery()
+        ns.ShowPage(ns.DB.page, not restore)
     else
         win:Hide()
     end
@@ -111,7 +114,7 @@ local function NavButton(parent, def, i)
         if def.tip then ns.Tip(self, T(def.label), T(def.tip)) end
     end)
     b:SetScript("OnLeave", function(self) self.hover = false; self:SetSelected(self.selected); ns.HideTip() end)
-    b:SetScript("OnClick", function() ns.ShowPage(def.key) end)
+    b:SetScript("OnClick", function() ns.ShowPage(def.key, true) end)
     b:SetSelected(false)
     return b
 end
@@ -234,16 +237,9 @@ local function Build()
     for i, def in ipairs(ns.pages) do
         navButtons[#navButtons + 1] = NavButton(side, def, i)
     end
-    local coffee = ns.Button(side, SIDE_W - 16, 24, "Buy Me a Coffee", "accent", "Interface\\Icons\\INV_Drink_04", C.gold)
-    coffee:SetPoint("BOTTOMLEFT", 8, 10)
-    coffee.tipTitle, coffee.tipText = "Buy Me a Coffee", "My add-ons stay free. If you like the panel, you can support it via PayPal. A window opens with the link to copy."
-    coffee.onClick = function() ns.ShowDonate() end
-    local disc = ns.Button(side, SIDE_W - 16, 24, "Discord", "accent", nil, C.discord)
-    disc:SetPoint("BOTTOMLEFT", coffee, "TOPLEFT", 0, 6)
-    disc.tipTitle, disc.tipText = "Discord", "Join the project Discord. A window opens with the invite link to copy."
-    disc.onClick = function() ns.ShowDiscord() end
+    -- Discord and "Buy Me a Coffee" are on the settings page (gear in the header)
     local credit = ns.Text(side, 9, C.muted)
-    credit:SetPoint("BOTTOM", disc, "TOP", 0, 6)
+    credit:SetPoint("BOTTOM", side, "BOTTOM", 0, 10)
     ns.SetLabel(credit, "by %s", ns.CREDITS)
 
     -- content ------------------------------------------------------------------------------------
@@ -291,7 +287,7 @@ end
 
 ns.On("READY", function()
     Build()
-    if ns.DB.shown then ns.Toggle(true) end
+    if ns.DB.shown then ns.Toggle(true, true) end
 end)
 
 -- for a key binding or macro: /run ForeverGMPanel_Toggle()

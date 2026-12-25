@@ -92,11 +92,13 @@ ns.AddPage({
         spawnP:SetPoint("TOPLEFT", 0, 0)
         spawnP.tipTitle, spawnP.tipText = "Spawn Here (saved)", "Creates a permanent spawn of this creature where you stand. You confirm it first."
         spawnP.tipCmd = function() return sel and (".npc add " .. sel.id) end
+        ns.MarkAsk(spawnP, "spawn")
         spawnP.onClick = function() if sel then ns.Run(".npc add " .. sel.id, SpawnOpts(true)) end end
         local spawnT = ns.Button(P, hw, 26, "Spawn for Now", "normal", I .. "Spell_Shadow_SummonVoidWalker")
         spawnT:SetPoint("TOPLEFT", 0, -36)
         spawnT.tipTitle, spawnT.tipText = "Spawn for Now", "A temporary copy at your position, not saved. You confirm it first."
         spawnT.tipCmd = function() return sel and (".npc add temp " .. sel.id) end
+        ns.MarkAsk(spawnT, "spawn")
         spawnT.onClick = function() if sel then ns.Run(".npc add temp " .. sel.id, SpawnOpts(false)) end end
         local goTo = ns.Button(P, hw, 26, "Go There", "normal", I .. "Spell_Arcane_Blink")
         goTo:SetPoint("LEFT", spawnT, "RIGHT", 6, 0)
@@ -142,6 +144,7 @@ ns.AddPage({
             b:SetPoint("TOPLEFT", col * (tw3 + 5), -row * 29)
             b.tipTitle, b.tipText = d[1], d[3]
             b.tipCmd = d[2]
+            if d[4] then ns.MarkAsk(b) end
             b.onClick = function() if NeedNPC() then ns.Run(d[2], { danger = d[4] }) end end
         end
         local ty = -3 * 29 - 6

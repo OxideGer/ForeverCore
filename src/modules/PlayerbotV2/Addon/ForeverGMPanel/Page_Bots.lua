@@ -36,11 +36,21 @@ ns.AddPage({
             { key = "low",    label = "Low",    tip = "A few bots roam the world.",         cmd = ".bot population low" },
             { key = "medium", label = "Medium", tip = "A fair number of bots roam the world.", cmd = ".bot population medium" },
             { key = "high",   label = "High",   tip = "Lots of bots roam the world.",       cmd = ".bot population high" },
-        }, function(key, d) return ns.Run(d.cmd) == true end)
+            { key = "file",   label = "Config", tip = "The numbers from the server's config files apply.", cmd = ".bot population file" },
+        }, function(_, d) ns.Run(d.cmd); return false end)     -- lit by the server's answer, not by the click
         y = y - 34
-        local note = ns.Text(f, 10, C.muted, "The button you pressed last stays lit; the server does not report the current setting.")
+        local note = ns.Text(f, 10, C.muted)
         note:SetPoint("TOPLEFT", X, y)
         note:SetWidth(W)
+        local function PaintPop()
+            local p = ns.population
+            pop:Set(p)
+            ns.SetLabel(note, (p == "file" and "The server's config files decide at the moment.")
+                or (p and "Reported by the server. Applies until its next restart.")
+                or "Not known yet. Click \"Bots\" on the left to ask the server.")
+        end
+        ns.On("POPULATION", PaintPop)
+        PaintPop()
         y = y - 34
 
         local h3 = ns.Heading(f, "FLEET CONTROL", C.bad, W)
@@ -62,10 +72,12 @@ ns.AddPage({
         setB:SetPoint("LEFT", lvl, "RIGHT", 6, 0)
         setB.tipTitle, setB.tipText = "Set Level", "Every bot of the fleet gets this level and fitting talents. You confirm it first."
         setB.tipCmd = function() return ".playerbot levelall " .. lvl:Get() end
+        ns.MarkAsk(setB)
         setB.onClick = function() ns.Run(".playerbot levelall " .. lvl:Get(), { danger = true }) end
         y = y - 40
         local hint = ns.Text(f, 10, C.muted, "Bot orders for your own group are in the ForeverBots Panel.")
         hint:SetPoint("TOPLEFT", X, y)
         hint:SetWidth(W)
     end,
+    onUser = function() ns.AskPopulation() end,
 })

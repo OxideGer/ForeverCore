@@ -114,10 +114,12 @@ ns.AddPage({
         local startBtn = ns.Button(card, rightW - 28, 34, "Start Event", "primary", I .. "Spell_Holy_SurgeOfLight")
         startBtn:SetPoint("TOPLEFT", 14, -210)
         startBtn.tipTitle, startBtn.tipText = "Start Event", "Starts the event for the whole server. You confirm it first."
+        ns.MarkAsk(startBtn)
         startBtn.tipCmd = function() return selected and (".event start " .. selected.id) or ".event start <id>" end
         local stopBtn = ns.Button(card, rightW - 28, 34, "Stop Event", "danger", I .. "Spell_Shadow_SacrificialShield")
         stopBtn:SetPoint("TOPLEFT", startBtn, "BOTTOMLEFT", 0, -10)
         stopBtn.tipTitle, stopBtn.tipText = "Stop Event", "Stops the event for the whole server. You confirm it first."
+        ns.MarkAsk(stopBtn)
         stopBtn.tipCmd = function() return selected and (".event stop " .. selected.id) or ".event stop <id>" end
         local infoBtn = ns.Button(card, rightW - 28, 30, "Show Details in Chat", "normal", I .. "INV_Misc_Note_06")
         infoBtn:SetPoint("TOPLEFT", stopBtn, "BOTTOMLEFT", 0, -10)

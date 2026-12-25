@@ -137,6 +137,7 @@ ns.AddPage({
         local learn = ns.Button(card, rightW - 28, 34, "Learn Spell", "primary", I .. "Spell_Holy_SurgeOfLight")
         learn:SetPoint("TOPLEFT", 14, -278)
         learn.tipTitle, learn.tipText = "Learn Spell", "The server teaches the selected spell to you or the player you currently target."
+        ns.MarkAsk(learn, "always")
         learn.onClick = function()
             if not selected then return end
             local who
@@ -215,6 +216,7 @@ ns.AddPage({
             return false
         end
 
+        ns.MarkAsk(learnAll, "always")
         learnAll.onClick = function()
             local who, unit = Recipient()
             if not who then return end
@@ -327,6 +329,7 @@ ns.AddPage({
         removeBtn:SetPoint("TOPLEFT", recipesBtn, "BOTTOMLEFT", 0, -10)
         removeBtn.tipTitle = "Remove Profession"
         removeBtn.tipText = "Removes this profession together with its skill and all of its recipes."
+        for _, b in ipairs({ learnBtn, setBtn, maxBtn, recipesBtn, removeBtn }) do ns.MarkAsk(b, "always") end
         local pHint = ns.Text(profCard, 10, C.muted, "Gathering professions and Fishing have no recipes to learn.")
         pHint:SetPoint("TOPLEFT", removeBtn, "BOTTOMLEFT", 2, -8)
         pHint:SetWidth(rightW - 32)

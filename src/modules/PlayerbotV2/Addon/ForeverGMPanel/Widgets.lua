@@ -26,7 +26,7 @@ local C = {
     discord  = { 0.345, 0.396, 0.949 },
 }
 ns.C = C
-ns.HEX = { gold = "f1be4f", muted = "8f99ab", ok = "5ccc85", bad = "e65454", info = "9fd4ff", text = "ecedf3" }
+ns.HEX = { gold = "f1be4f", muted = "8f99ab", ok = "5ccc85", bad = "e65454", info = "9fd4ff", text = "ecedf3", amber = "f59e3b" }
 
 ns.QUALITY = {
     [0] = { 0.62, 0.62, 0.62 }, [1] = { 1, 1, 1 }, [2] = { 0.12, 1, 0 }, [3] = { 0, 0.44, 0.87 },
@@ -164,10 +164,30 @@ local function WidgetTip(self)
     if not self.tipTitle and not self.tipText then return end
     local cmd = self.tipCmd
     if type(cmd) == "function" then cmd = cmd(true) end
-    ns.Tip(self, T(self.tipTitle or ""), self.tipText and T(self.tipText) or nil, self.accent,
+    local text = self.tipText and T(self.tipText) or nil
+    -- many texts already say so ("You confirm it first."): then no second line
+    if self.askKind and ns.Asks(self.askKind) and not (self.tipText or ""):find("onfirm it first", 1, true) then
+        text = (text and (text .. "\n") or "") .. "|cff" .. ns.HEX.amber .. T("Asks before it runs.") .. "|r"
+    end
+    ns.Tip(self, T(self.tipTitle or ""), text, self.accent,
         cmd and (T("Command: ") .. cmd) or nil)
 end
 ns.WidgetTip = WidgetTip
+
+---------------------------------------------------------------------------------------------------- "asks first" mark
+-- a small "!" in the corner of every button that opens the confirmation window. kind: see ns.Asks. The mark goes when
+-- the confirmation is switched off in the settings.
+function ns.MarkAsk(b, kind)
+    b.askKind = kind or "danger"
+    b.ask = ns.Text(b, 11, C.amber)
+    b.ask:SetPoint("TOPRIGHT", b, "TOPRIGHT", -5, -2)
+    b.ask:SetText("!")
+    if b.textLeft then ns.FitText(b.label, b.fitW - 12, 11) end   -- a button's centred label keeps clear of it
+    local function Paint() b.ask:SetShown(ns.Asks(b.askKind)) end
+    ns.On("SETTINGS", Paint)
+    Paint()
+    return b
+end
 
 ---------------------------------------------------------------------------------------------------- buttons
 -- style: "normal" | "primary" (gold) | "danger" (red) | "accent" (coloured strip, color = accent)
@@ -215,7 +235,8 @@ function ns.Button(parent, w, h, key, style, icon, accent)
     b.label:SetJustifyH("CENTER")
     if b.label.SetWordWrap then b.label:SetWordWrap(false) end
     b.label:SetPoint("CENTER", textLeft / 2, 0)
-    FitText(b.label, w - 10 - textLeft, 11)
+    b.textLeft, b.fitW = textLeft, w - 10 - textLeft
+    FitText(b.label, b.fitW, 11)
     if key then ns.SetLabel(b.label, key) end
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnEnter", function(self) self.hovered = true; PaintButton(self); WidgetTip(self) end)
@@ -314,7 +335,8 @@ function ns.Tile(parent, w, h, icon, key, accent)
     return b
 end
 
--- places tiles in a grid; defs = { { icon, key, tip, cmd | onClick, opts } ... }; returns the tiles and the height
+-- places tiles in a grid; defs = { { icon, key, tip, cmd | onClick, opts, ask } ... }; returns the tiles and the height.
+-- ask = true marks a tile whose command is a function and asks first (a plain command is recognized)
 function ns.TileGrid(parent, x, y, cols, w, h, gap, defs, accent)
     local tiles = {}
     for i, d in ipairs(defs) do
@@ -347,6 +369,7 @@ function ns.TileGrid(parent, x, y, cols, w, h, gap, defs, accent)
                 if cmd then ns.Run(cmd, d.opts) end
             end
         end
+        if d.ask or (d.opts and d.opts.danger) or (type(d.cmd) == "string" and ns.IsDangerous(d.cmd)) then ns.MarkAsk(t) end
         if d.disabled then t:SetDisabled(true) end   -- greyed out and not clickable; the tooltip says why
         tiles[#tiles + 1] = t
     end

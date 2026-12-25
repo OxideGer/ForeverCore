@@ -1,4 +1,4 @@
-ForeverGM Panel 1.3.0 — Gamemaster-Fenster für WoW-Forever-Server (ForeverCore)
+ForeverGM Panel 1.3.1 — Gamemaster-Fenster für WoW-Forever-Server (ForeverCore)
 ================================================================================
 Credits: Tempritscher        Discord: https://discord.gg/QJBM6tR3E4
 
@@ -58,7 +58,7 @@ DIE BEREICHE
                 nach), eigene Lesezeichen mit exakter Position,
                 Hauptstädte, Forever-Zonen, Spieler teleportieren.
   Server        Infos, Tickets, Ansagen (Chat / Bildschirm / nur GMs), Neustart und
-                Herunterfahren mit Verzögerung, Config neu laden, Weltereignisse starten/beenden.
+                Herunterfahren mit Verzögerung, Config neu laden.
   Events        Weltevents: Suche, Schnellauswahl der Feste, laufende Events anzeigen; das gewählte
                 Event starten, stoppen oder Details zeigen — Starten und Stoppen fragen immer nach.
   Bots          PlayerbotV2-Flotte: Berichte, Weltbevölkerung, alle ein-/ausloggen,

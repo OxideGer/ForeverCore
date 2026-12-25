@@ -110,7 +110,7 @@ ns.AddPage({
         local h4 = ns.Heading(f, "QUICK ACTIONS", C.teal, W)
         h4:SetPoint("TOPLEFT", 0, y)
         y = y - 22
-        ns.TileGrid(f, 0, y, 4, tw, 32, 8, {
+        local _, qh = ns.TileGrid(f, 0, y, 4, tw, 32, 8, {
             -- .bank and .mailbox do nothing on the Forever client yet (no window, no error): greyed out until the server
             -- side is fixed; then remove "disabled"
             { icon = I .. "INV_Misc_Bag_08",            key = "Bank",          cmd = ".bank",        disabled = true,
@@ -124,15 +124,6 @@ ns.AddPage({
             { icon = I .. "INV_Misc_Map_01",            key = "Reveal Map",    cmd = ".cheat explore 1", tip = "Uncovers the whole world map (your target or you)." },
             { icon = I .. "Ability_Warrior_Challange",  key = "End Combat",    cmd = ".combatstop",  tip = "Ends combat (your target or you)." },
             -- checked against ForeverCore 0.1.40 (cs_misc, cs_list)
-            { icon = I .. "Spell_Shadow_DeathScream",   key = "Kill",          cmd = ".die",         accent = C.bad,
-              tip = "Kills your target (a creature or a player). You confirm it first." },
-            { icon = I .. "Spell_Holy_Restoration",     key = "Respawn",       cmd = ".respawn",
-              tip = "Respawns your dead target, or without a target every dead creature around you." },
-            { icon = I .. "Spell_Nature_TimeStop",      key = "Reset Cooldowns", cmd = ".cooldown",
-              tip = "Resets every spell cooldown (your target or you)." },
-            { icon = I .. "Spell_Holy_DispelMagic",     key = "Remove Auras",
-              cmd = function() return UnitExists("target") and ".unaura all" or ".unaura self all" end,
-              tip = "Removes every buff and debuff (your target or you)." },
             { icon = I .. "Spell_Holy_MindVision",      key = "List Auras",    cmd = ".list auras",
               tip = "Lists the buffs and debuffs of your target or you (answer in chat)." },
             { icon = I .. "Ability_Mount_RidingHorse",  key = "Dismount",      cmd = ".dismount",
@@ -143,5 +134,22 @@ ns.AddPage({
             { icon = I .. "INV_Misc_Book_09",           key = "Save Character", cmd = ".save",
               tip = "Saves your character (or your target, a player) right now." },
         }, C.teal)
+        y = y - qh - 14
+
+        -- a misclick hurts here: kept apart from the everyday buttons above
+        local h5 = ns.Heading(f, "USE WITH CARE", C.bad, W)
+        h5:SetPoint("TOPLEFT", 0, y)
+        y = y - 22
+        ns.TileGrid(f, 0, y, 4, tw, 32, 8, {
+            { icon = I .. "Spell_Shadow_DeathScream",   key = "Kill",          cmd = ".die",         accent = C.bad,
+              tip = "Kills your target (a creature or a player). You confirm it first." },
+            { icon = I .. "Spell_Holy_DispelMagic",     key = "Remove Auras",
+              cmd = function() return UnitExists("target") and ".unaura all" or ".unaura self all" end,
+              tip = "Removes every buff and debuff (your target or you)." },
+            { icon = I .. "Spell_Nature_TimeStop",      key = "Reset Cooldowns", cmd = ".cooldown",
+              tip = "Resets every spell cooldown (your target or you)." },
+            { icon = I .. "Spell_Holy_Restoration",     key = "Respawn",       cmd = ".respawn",
+              tip = "Respawns your dead target, or without a target every dead creature around you." },
+        }, C.bad)
     end,
 })

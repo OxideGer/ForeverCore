@@ -1,6 +1,20 @@
 ForeverGM Panel — Changelog
 ===========================
 
+v1.3.1
+------
+ENGLISH
+
+  * Bots: "World Population" shows what the server reports, not the button you pressed last. The panel asks when
+    you open the page. New button "Config": the server's config files decide again.
+  * GM Tools: Kill, Remove Auras, Reset Cooldowns and Respawn have their own block "Use with care", away from the
+    everyday buttons.
+  * A small "!" marks every button that asks before it runs. It disappears when you switch the confirmation off in
+    the settings.
+  * Server: the second "World Events" block is gone; everything about events is on the Events page.
+  * The side bar is wider, and Discord and Buy Me a Coffee are on the settings page only.
+  * Added the new interface text in all supported panel languages.
+
 v1.3.0
 ------
 ENGLISH

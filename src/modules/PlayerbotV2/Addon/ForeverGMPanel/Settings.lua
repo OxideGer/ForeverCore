@@ -123,9 +123,9 @@ local function Build()
     Section(c, y, "SAFETY")
     y = y - 24
     Check(c, 16, y, "Confirm dangerous commands", "Kick, ban, kill, delete, restart, shutdown and the like open a confirmation window first.",
-        function() return ns.DB.confirmDanger end, function(v) ns.DB.confirmDanger = v end)
+        function() return ns.DB.confirmDanger end, function(v) ns.DB.confirmDanger = v; ns.Fire("SETTINGS") end)
     Check(c, 320, y, "Confirm spawns", "Spawning creatures and placing objects open a confirmation window first.",
-        function() return ns.DB.confirmSpawn end, function(v) ns.DB.confirmSpawn = v end)
+        function() return ns.DB.confirmSpawn end, function(v) ns.DB.confirmSpawn = v; ns.Fire("SETTINGS") end)
     y = y - 44
 
     -- window
@@ -293,7 +293,7 @@ SlashCmdList.FOREVERGM = function(msg)
         ns.PrintT("The server decides what your account may use; the panel only sends the commands.")
     elseif verb ~= "" and ns.pages then
         for _, p in ipairs(ns.pages) do
-            if p.key == verb then ns.Toggle(true); ns.ShowPage(p.key); return end
+            if p.key == verb then ns.Toggle(true); ns.ShowPage(p.key, true); return end
         end
         ns.Toggle()
     else

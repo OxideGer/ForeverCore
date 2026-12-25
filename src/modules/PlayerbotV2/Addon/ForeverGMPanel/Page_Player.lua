@@ -158,15 +158,15 @@ ns.AddPage({
         end
         local _, chh = ns.TileGrid(f, X, y, 3, tw, th, gap, {
             { icon = I .. "INV_Misc_Note_06", key = "Rename", tip = "The player must choose a new name at the next login.",
-              cmd = function(q) return Flag(".character rename", q) end },
+              cmd = function(q) return Flag(".character rename", q) end, ask = true },
             { icon = I .. "INV_Misc_Head_Human_01", key = "Change Looks", tip = "The player may change face, hair and so on at the next login.",
-              cmd = function(q) return Flag(".character customize", q) end },
+              cmd = function(q) return Flag(".character customize", q) end, ask = true },
             { icon = I .. "Spell_Shadow_Charm", key = "Change Race", tip = "The player may choose another race at the next login.",
-              cmd = function(q) return Flag(".character changerace", q) end },
+              cmd = function(q) return Flag(".character changerace", q) end, ask = true },
             { icon = I .. "INV_BannerPVP_01", key = "Change Faction", tip = "The player may switch faction at the next login.",
-              cmd = function(q) return Flag(".character changefaction", q) end },
+              cmd = function(q) return Flag(".character changefaction", q) end, ask = true },
             { icon = I .. "Spell_Holy_MindVision", key = "Reset Talents", tip = "The player gets all talent points back.",
-              cmd = function() return ".reset talents" .. NameArg() end },
+              cmd = function() return ".reset talents" .. NameArg() end, ask = true },
             { icon = I .. "INV_Misc_Book_08", key = "All Professions", tip = "The player learns every profession and secondary skill.",
               cmd = function() return ".learn all crafts" .. NameArg() end },
         }, C.violet)
@@ -204,6 +204,7 @@ ns.AddPage({
             return ".mute " .. w .. " " .. muteV .. (r ~= "" and (" " .. r) or "")
         end
         muteB.tipCmd = function() return MuteCmd(true) end
+        ns.MarkAsk(muteB)
         muteB.onClick = function() local c = MuteCmd(); if c then ns.Run(c, { danger = true }) end end
         local unmute = ns.Button(f, bw2, 24, "Unmute", "normal")
         unmute:SetPoint("LEFT", muteB, "RIGHT", 6, 0)
@@ -228,11 +229,13 @@ ns.AddPage({
             return ".ban character " .. w .. " " .. banV .. " " .. r
         end
         banB.tipCmd = function() return BanCmd(true) end
+        ns.MarkAsk(banB)
         banB.onClick = function() local c = BanCmd(); if c then ns.Run(c, { danger = true }) end end
         local unban = ns.Button(f, bw2, 24, "Unban", "normal")
         unban:SetPoint("LEFT", banB, "RIGHT", 6, 0)
         unban.tipTitle, unban.tipText = "Unban", "Lifts the character ban."
         unban.tipCmd = function() local w = Who(); return w and (".unban character " .. w) end
+        ns.MarkAsk(unban)
         unban.onClick = function() local w = NeedOther(); if w then ns.Run(".unban character " .. w) end end
     end,
     onShow = function(f) if f.PaintWho then f.PaintWho() end end,
