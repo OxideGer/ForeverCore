@@ -1956,6 +1956,51 @@ void ScriptMgr::OnWeatherUpdate(Weather* weather, uint32 diff)
     tmpscript->OnUpdate(weather, diff);
 }
 
+bool ScriptMgr::IsShopReplaced()
+{
+    FOR_SCRIPTS(ShopScript, itr, end)
+        if (itr->second->IsShopReplaced())
+            return true;
+    return false;
+}
+
+bool ScriptMgr::OnShopProductList(WorldSession* session)
+{
+    FOR_SCRIPTS(ShopScript, itr, end)
+        if (itr->second->OnShopProductList(session))
+            return true;
+    return false;
+}
+
+bool ScriptMgr::OnShopStartPurchase(WorldSession* session, WorldPackets::BattlePay::StartPurchase const& packet)
+{
+    FOR_SCRIPTS(ShopScript, itr, end)
+        if (itr->second->OnShopStartPurchase(session, packet))
+            return true;
+    return false;
+}
+
+bool ScriptMgr::OnShopStartServicePurchase(WorldSession* session, WorldPackets::BattlePay::StartVasPurchase const& packet)
+{
+    FOR_SCRIPTS(ShopScript, itr, end)
+        if (itr->second->OnShopStartServicePurchase(session, packet))
+            return true;
+    return false;
+}
+
+bool ScriptMgr::OnShopConfirmPurchase(WorldSession* session, WorldPackets::BattlePay::ConfirmPurchaseResponse const& packet)
+{
+    FOR_SCRIPTS(ShopScript, itr, end)
+        if (itr->second->OnShopConfirmPurchase(session, packet))
+            return true;
+    return false;
+}
+
+void ScriptMgr::OnShopReload()
+{
+    FOREACH_SCRIPT(ShopScript)->OnShopReload();
+}
+
 void ScriptMgr::OnAuctionAdd(AuctionHouseObject* ah, AuctionPosting* auction)
 {
     ASSERT(ah);
@@ -2159,6 +2204,8 @@ void ScriptMgr::OnAchievementCompleted(Player* player, AchievementEntry const* a
 {
     ASSERT(player);
     ASSERT(achievement);
+
+    FOREACH_SCRIPT(PlayerScript)->OnAchievementCompleted(player, achievement);
 
     GET_SCRIPT(AchievementScript, sAchievementMgr->GetAchievementScriptId(achievement->ID), tmpscript);
     tmpscript->OnCompleted(player, achievement);
@@ -3364,6 +3411,43 @@ void AuctionHouseScript::OnAuctionExpire(AuctionHouseObject* /*ah*/, AuctionPost
 {
 }
 
+ShopScript::ShopScript(char const* name) noexcept
+    : ScriptObject(name)
+{
+    ScriptRegistry<ShopScript>::Instance()->AddScript(this);
+}
+
+ShopScript::~ShopScript() = default;
+
+bool ShopScript::IsShopReplaced()
+{
+    return false;
+}
+
+bool ShopScript::OnShopProductList(WorldSession* /*session*/)
+{
+    return false;
+}
+
+bool ShopScript::OnShopStartPurchase(WorldSession* /*session*/, WorldPackets::BattlePay::StartPurchase const& /*packet*/)
+{
+    return false;
+}
+
+bool ShopScript::OnShopStartServicePurchase(WorldSession* /*session*/, WorldPackets::BattlePay::StartVasPurchase const& /*packet*/)
+{
+    return false;
+}
+
+bool ShopScript::OnShopConfirmPurchase(WorldSession* /*session*/, WorldPackets::BattlePay::ConfirmPurchaseResponse const& /*packet*/)
+{
+    return false;
+}
+
+void ShopScript::OnShopReload()
+{
+}
+
 ConditionScript::ConditionScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -3583,6 +3667,10 @@ void PlayerScript::OnPingUnit(Player* /*player*/, Group* /*group*/, Unit* /*targ
 }
 
 void PlayerScript::OnPingWorldPoint(Player* /*player*/, Group* /*group*/, Position const& /*point*/, uint8 /*type*/)
+{
+}
+
+void PlayerScript::OnAchievementCompleted(Player* /*player*/, AchievementEntry const* /*achievement*/)
 {
 }
 
@@ -4047,6 +4135,7 @@ template class TC_GAME_API ScriptRegistry<OutdoorPvPScript>;
 template class TC_GAME_API ScriptRegistry<CommandScript>;
 template class TC_GAME_API ScriptRegistry<WeatherScript>;
 template class TC_GAME_API ScriptRegistry<AuctionHouseScript>;
+template class TC_GAME_API ScriptRegistry<ShopScript>;
 template class TC_GAME_API ScriptRegistry<ConditionScript>;
 template class TC_GAME_API ScriptRegistry<VehicleScript>;
 template class TC_GAME_API ScriptRegistry<DynamicObjectScript>;

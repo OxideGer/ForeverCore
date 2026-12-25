@@ -86,6 +86,13 @@ struct WorldStateTemplate;
 
 namespace Trinity::ChatCommands { struct ChatCommandBuilder; }
 
+namespace WorldPackets::BattlePay
+{
+    class ConfirmPurchaseResponse;
+    class StartPurchase;
+    class StartVasPurchase;
+}
+
 enum BattlegroundTypeId : uint32;
 enum Difficulty : int16;
 enum DuelCompleteType : uint8;
@@ -764,6 +771,30 @@ class TC_GAME_API AuctionHouseScript : public ScriptObject
         virtual void OnAuctionExpire(AuctionHouseObject* ah, AuctionPosting* auction);
 };
 
+// A module's in-game Store in place of the core's (TokenHandler.cpp). World thread; at the character screen the session has no player.
+class TC_GAME_API ShopScript : public ScriptObject
+{
+    protected:
+
+        explicit ShopScript(char const* name) noexcept;
+
+    public:
+
+        ~ShopScript();
+
+        // True while the module's shop is switched on: it is open then, whatever Classic.Shop.Enabled says.
+        virtual bool IsShopReplaced();
+
+        // Offer and purchase: true when the client has its answer, false leaves it to the core's shop.
+        virtual bool OnShopProductList(WorldSession* session);
+        virtual bool OnShopStartPurchase(WorldSession* session, WorldPackets::BattlePay::StartPurchase const& packet);
+        virtual bool OnShopStartServicePurchase(WorldSession* session, WorldPackets::BattlePay::StartVasPurchase const& packet);
+        virtual bool OnShopConfirmPurchase(WorldSession* session, WorldPackets::BattlePay::ConfirmPurchaseResponse const& packet);
+
+        // The products were read again (.shop reload).
+        virtual void OnShopReload();
+};
+
 class TC_GAME_API ConditionScript : public ScriptObject
 {
     protected:
@@ -978,6 +1009,9 @@ class TC_GAME_API PlayerScript : public ScriptObject
 
         // Both of the below are called on emote opcodes.
         virtual void OnClearEmote(Player* player);
+
+        // Called when a player completes an achievement
+        virtual void OnAchievementCompleted(Player* player, AchievementEntry const* achievement);
 
         virtual void OnTextEmote(Player* player, uint32 textEmote, uint32 emoteNum, ObjectGuid guid);
 
@@ -1583,6 +1617,15 @@ class TC_GAME_API ScriptMgr
 
         void OnWeatherChange(Weather* weather, WeatherState state, float grade);
         void OnWeatherUpdate(Weather* weather, uint32 diff);
+
+    public: /* ShopScript */
+
+        bool IsShopReplaced();
+        bool OnShopProductList(WorldSession* session);
+        bool OnShopStartPurchase(WorldSession* session, WorldPackets::BattlePay::StartPurchase const& packet);
+        bool OnShopStartServicePurchase(WorldSession* session, WorldPackets::BattlePay::StartVasPurchase const& packet);
+        bool OnShopConfirmPurchase(WorldSession* session, WorldPackets::BattlePay::ConfirmPurchaseResponse const& packet);
+        void OnShopReload();
 
     public: /* AuctionHouseScript */
 

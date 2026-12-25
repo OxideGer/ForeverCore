@@ -1292,6 +1292,8 @@ class TC_GAME_API WorldSession
         void HandleBattlePayGetPurchaseList(WorldPackets::Null& null);
         void SendShopProductList();
         void SendShopDistributionList();
+        // one of the account's characters that may log in (from the last character list)
+        bool IsLegitCharacterForAccount(ObjectGuid guid) const { return _legitCharacters.contains(guid); }
         static constexpr uint64 BoostDistributionIdBase = UI64LIT(0x100000000);    // boost token distribution id = base + auth.account_boost_token.ID
         static WorldPackets::BattlePay::DistributionObject MakeBoostDistribution(uint32 tokenId, uint32 boostType, int32 status);
         void HandleBattlePayDistributionAssignToTarget(WorldPackets::BattlePay::DistributionAssignToTarget& assign);
@@ -2097,11 +2099,6 @@ class TC_GAME_API WorldSession
         void LogUnexpectedOpcode(WorldPacket* packet, char const* status, const char *reason);
 
         // EnumData helpers
-        bool IsLegitCharacterForAccount(ObjectGuid lowGUID)
-        {
-            return _legitCharacters.find(lowGUID) != _legitCharacters.end();
-        }
-
         // Movement helpers
         Unit* ValidateAndGetUnitBeingMoved(ObjectGuid guid, OpcodeClient opcode, bool forStatusAck) const;
 
