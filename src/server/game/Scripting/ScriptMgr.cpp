@@ -1815,6 +1815,13 @@ void ScriptMgr::OnCreatureLeaveCombat(Creature* creature)
     FOREACH_SCRIPT(AllCreatureScript)->OnCreatureLeaveCombat(creature);
 }
 
+void ScriptMgr::OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode)
+{
+    ASSERT(creature);
+
+    FOREACH_SCRIPT(AllCreatureScript)->OnCreatureLootRolled(creature, loot, lootId, lootMode);
+}
+
 void ScriptMgr::OnCreatureJustDied(Creature* creature, Unit* killer)
 {
     ASSERT(creature);
@@ -3218,6 +3225,10 @@ void AllCreatureScript::OnCreatureEngage(Creature* /*creature*/, Unit* /*target*
 }
 
 void AllCreatureScript::OnCreatureLeaveCombat(Creature* /*creature*/)
+{
+}
+
+void AllCreatureScript::OnCreatureLootRolled(Creature* /*creature*/, Loot& /*loot*/, uint32 /*lootId*/, uint16 /*lootMode*/)
 {
 }
 

@@ -76,6 +76,7 @@ struct Condition;
 struct CreatureTemplate;
 struct CreatureData;
 struct ItemTemplate;
+struct Loot;
 struct MapEntry;
 struct PlayerChoice;
 struct PlayerChoiceResponse;
@@ -582,6 +583,12 @@ class TC_GAME_API AllCreatureScript : public ScriptObject
         // OnCreatureEngage, when the creature despawned in JustDied before the core ended its engagement. Vehicle AIs
         // (VehicleAI) may never fire it: they do not end their engagements.
         virtual void OnCreatureLeaveCombat(Creature* creature);
+
+        // Called when the loot of a dead creature was rolled from its loot table (creature_loot_template `lootId`), before the core
+        // decides who may take which item and before group rolls start. A script may add to loot.items (at most MAX_NR_LOOT_ITEMS,
+        // LootListId = position in the list). Not called for a creature without a loot table, for skinning, pickpocketing and
+        // chests, nor for the personal boss loot used when shared encounter loot is off. Runs on the creature's map thread.
+        virtual void OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode);
 
         // Called when a creature dies, after the AI's JustDied. killer can be null. The creature may already be out of
         // the world and OnCreatureRemoveWorld may have fired (a summon whose JustDied despawns it): check IsInWorld() and
@@ -1540,6 +1547,7 @@ class TC_GAME_API ScriptMgr
         void OnCreatureRemoveWorld(Creature* creature);
         void OnCreatureEngage(Creature* creature, Unit* target);
         void OnCreatureLeaveCombat(Creature* creature);
+        void OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode);
         void OnCreatureJustDied(Creature* creature, Unit* killer);
         void OnCreatureAppear(Creature* creature);
 
