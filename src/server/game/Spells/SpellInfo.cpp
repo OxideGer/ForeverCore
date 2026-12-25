@@ -592,6 +592,15 @@ SpellEffectValue SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullpt
         comboDamage = vanilla->PointsPerCombo;      // vanilla points per combo point (the client's PointsPerResource differs for part of the finishers)
     }
 
+    // Flat damage, healing and absorption are made for the level the creature normally has. If a module gave it another one
+    // (AllCreatureScript::OverrideCreatureLevel), they are computed for its own level and then grow with the creature damage of the two.
+    // Base points that a script or another spell computed stay as they are.
+    uint8 overriddenLevel = 0;
+    if (Creature const* creature = caster ? caster->ToCreature() : nullptr)
+        if (IsFlatAmountForCreatureLevel() && (!bp || *bp == basePoints)
+            && (vanilla || (Scaling.Coefficient == 0.0f && (GetScalingExpectedStat() == ExpectedStatType::None || UsesClassicFlatBasePoints(caster)))))
+            overriddenLevel = creature->GetLevelBeforeOverride();
+
     Unit const* casterUnit = nullptr;
     if (caster)
     {
@@ -654,7 +663,7 @@ SpellEffectValue SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullpt
 
         if (levelUnit && basePointsPerLevel != 0.0)
         {
-            int32 level = int32(levelUnit->GetLevel());
+            int32 level = overriddenLevel ? overriddenLevel : int32(levelUnit->GetLevel());
             if (level > int32(_spellInfo->MaxLevel) && _spellInfo->MaxLevel > 0)
                 level = int32(_spellInfo->MaxLevel);
 
@@ -678,7 +687,11 @@ SpellEffectValue SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullpt
     // (Scarlet Initiate Fireball 20793: 74..98 at spell level 20). The caster's level scales them by the vanilla creature melee
     // damage of the two levels (VMaNGOS SpellCaster::CalculateSpellEffectValue), so the level 3 Initiate hits for 7..9.
     if (vanilla && casterUnit && !casterUnit->IsPlayer())
-        value *= ClassicCreatureLevelSpellScale(casterUnit->GetLevel());
+        value *= ClassicCreatureLevelSpellScale(casterUnit->IsCreature() && casterUnit->ToCreature()->GetLevelBeforeOverride()
+            ? casterUnit->ToCreature()->GetLevelBeforeOverride() : casterUnit->GetLevel());
+
+    if (overriddenLevel)
+        value *= ClassicCreatureLevelGrowth(overriddenLevel, casterUnit->GetLevel());
 
     if (_spellInfo->HasAttribute(SPELL_ATTR8_MASTERY_AFFECTS_POINTS))
         if (Player const* playerCaster = Object::ToPlayer(caster))
@@ -791,6 +804,40 @@ static constexpr std::array<float, 63> ClassicCreatureMeleeDamageByLevel =
 static float ClassicCreatureMeleeDamage(uint32 level)
 {
     return ClassicCreatureMeleeDamageByLevel[std::clamp<uint32>(level, 1, ClassicCreatureMeleeDamageByLevel.size()) - 1];
+}
+
+float SpellEffectInfo::ClassicCreatureLevelGrowth(uint8 fromLevel, uint8 toLevel)
+{
+    return ClassicCreatureMeleeDamage(toLevel) / ClassicCreatureMeleeDamage(fromLevel);
+}
+
+// Amounts of health, not percentages, durations or stats
+bool SpellEffectInfo::IsFlatAmountForCreatureLevel() const
+{
+    switch (Effect)
+    {
+        case SPELL_EFFECT_SCHOOL_DAMAGE:
+        case SPELL_EFFECT_HEALTH_LEECH:
+        case SPELL_EFFECT_HEAL:
+        case SPELL_EFFECT_WEAPON_DAMAGE:
+        case SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL:
+        case SPELL_EFFECT_NORMALIZED_WEAPON_DMG:
+            return true;
+        default:
+            break;
+    }
+
+    switch (ApplyAuraName)
+    {
+        case SPELL_AURA_PERIODIC_DAMAGE:
+        case SPELL_AURA_PERIODIC_LEECH:
+        case SPELL_AURA_PERIODIC_HEAL:
+        case SPELL_AURA_DAMAGE_SHIELD:
+        case SPELL_AURA_SCHOOL_ABSORB:
+            return true;
+        default:
+            return false;
+    }
 }
 
 // Classic.CreatureSpellLevelScaling: 0 off, 1 only lower casters, 2 vanilla both ways (default)

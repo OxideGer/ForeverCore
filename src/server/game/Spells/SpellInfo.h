@@ -276,6 +276,9 @@ public:
     SpellEffectValue CalcBaseValue(WorldObject const* caster, Unit const* target, uint32 itemId, int32 itemLevel) const;
     bool UsesClassicFlatBasePoints(WorldObject const* caster) const;
     float ClassicCreatureLevelSpellScale(uint8 casterLevel) const;
+    bool IsFlatAmountForCreatureLevel() const;
+    // How much more damage a vanilla creature does at one level than at another
+    static float ClassicCreatureLevelGrowth(uint8 fromLevel, uint8 toLevel);
     float CalcValueMultiplier(WorldObject* caster, Spell* spell = nullptr) const;
     float CalcDamageMultiplier(WorldObject* caster, Spell* spell = nullptr) const;
 
