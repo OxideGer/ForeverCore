@@ -23,6 +23,7 @@
 #include "ItemTemplate.h"
 #include "Log.h"
 #include "Random.h"
+#include "ScriptMgr.h"
 
 AuctionBotBuyer::AuctionBotBuyer() : _checkInterval(20 * MINUTE)
 {
@@ -116,6 +117,9 @@ uint32 AuctionBotBuyer::GetItemInformation(BuyerConfiguration& config)
 
         if (entry->Owner.IsEmpty() || sAuctionBotConfig->IsBotChar(entry->Owner))
             continue; // Skip auctions owned by AHBot
+
+        if (!sScriptMgr->CanAuctionBotBuy(entry))
+            continue; // a module refuses it
 
         if (AuctionBotBuyerPolicy::Excluded(entry->Bucket->Key.ItemId))
             continue; // unlimited vendor goods and AuctionHouseBot.Buyer.ExcludeItemIDs

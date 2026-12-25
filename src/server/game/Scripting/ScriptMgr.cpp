@@ -1988,6 +1988,28 @@ void ScriptMgr::OnAuctionExpire(AuctionHouseObject* ah, AuctionPosting* auction)
     FOREACH_SCRIPT(AuctionHouseScript)->OnAuctionExpire(ah, auction);
 }
 
+bool ScriptMgr::CanAuctionBotBuy(AuctionPosting const* auction)
+{
+    ASSERT(auction);
+
+    FOR_SCRIPTS_RET(AuctionHouseScript, itr, end, true)
+        if (!itr->second->CanAuctionBotBuy(auction))
+            return false;
+
+    return true;
+}
+
+bool ScriptMgr::IsAuctionBotStock(AuctionPosting const* auction)
+{
+    ASSERT(auction);
+
+    FOR_SCRIPTS_RET(AuctionHouseScript, itr, end, false)
+        if (itr->second->IsAuctionBotStock(auction))
+            return true;
+
+    return false;
+}
+
 bool ScriptMgr::OnConditionCheck(Condition const* condition, ConditionSourceInfo& sourceInfo)
 {
     ASSERT(condition);
@@ -3347,6 +3369,16 @@ AuctionHouseScript::AuctionHouseScript(char const* name) noexcept
 }
 
 AuctionHouseScript::~AuctionHouseScript() = default;
+
+bool AuctionHouseScript::CanAuctionBotBuy(AuctionPosting const* /*auction*/)
+{
+    return true;
+}
+
+bool AuctionHouseScript::IsAuctionBotStock(AuctionPosting const* /*auction*/)
+{
+    return false;
+}
 
 void AuctionHouseScript::OnAuctionAdd(AuctionHouseObject* /*ah*/, AuctionPosting* /*auction*/)
 {
