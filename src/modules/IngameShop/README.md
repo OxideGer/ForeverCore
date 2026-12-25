@@ -38,5 +38,8 @@ Players pay with points. They earn them by playing or get them from the server o
 The module makes its tables itself: `shop_product_rule` (world), `shop_points_log`, `shop_voucher`, `shop_voucher_use` (auth), and the column
 `LastPurchase` in `account_shop_points`. Nothing of the core's shop is changed.
 
+`sql/custom/world/2026_12_25_80_world_ingame_shop_examples.sql` fills the shop with 42 more products as examples: mounts, companions, bags,
+professions, titles, a discount, a limited offer and limits per account and day. Change them as you like.
+
     -- product 10 for half the price until New Year, twice per account
     INSERT INTO shop_product_rule (ProductID, EndTime, Discount, LimitPerAccount) VALUES (10, '2027-01-01', 50, 2);
