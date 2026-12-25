@@ -209,6 +209,7 @@ public:
 };
 
 void AddSC_ingame_shop_commands();
+void AddSC_ingame_shop_hub();
 
 void AddSC_ingame_shop()
 {
@@ -216,4 +217,5 @@ void AddSC_ingame_shop()
     new ingame_shop_world();
     new ingame_shop_rewards();
     AddSC_ingame_shop_commands();
+    AddSC_ingame_shop_hub();
 }

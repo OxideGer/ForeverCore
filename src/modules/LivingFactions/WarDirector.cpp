@@ -111,6 +111,7 @@ namespace
         { "burningsteppes", 46,          0, -8118.5f, -1633.8f, nullptr, nullptr },
     }};
     constexpr u32 TowerCount = 4;
+    constexpr std::array<u32, TowerCount> TowerAreas = { 2263, 2271, 2275, 2277 };     // AreaTable: the client knows the names in its language
 
     // The capture banner of each tower, in the same order, and the small flags beside it. The world data has them all in place.
     constexpr std::array<u32, TowerCount> CaptureBanners = { 182096, 182097, 181899, 182098 };
@@ -1781,21 +1782,40 @@ void Director::EndWar()
         _lastPlaguelands = _now;
 }
 
+Director::JoinCheck Director::CheckJoin(Player const* player) const
+{
+    u32 const side = player->GetTeamId() == TEAM_HORDE ? 1 : 0;
+    Group const* group = _war && !_war->Raid[side].IsEmpty() ? sGroupMgr->GetGroupByGUID(_war->Raid[side]) : nullptr;
+    if (!group || _war->Clock.Now() >= Phase::Aftermath)
+        return JoinCheck::NoWar;
+    if (player->GetLevel() + 5 < _cfg.WarMinLevel)
+        return JoinCheck::Level;
+    if (player->GetGroup() || player->InBattleground())
+        return JoinCheck::Group;
+    return group->IsFull() ? JoinCheck::Full : JoinCheck::Ok;
+}
+
 void Director::Join(ObjectGuid guid)
 {
     Player* player = ObjectAccessor::FindConnectedPlayer(guid);
     if (!player || !player->IsInWorld())
         return;
-    u32 const side = player->GetTeamId() == TEAM_HORDE ? 1 : 0;
-    Group* group = _war && !_war->Raid[side].IsEmpty() ? sGroupMgr->GetGroupByGUID(_war->Raid[side]) : nullptr;
-    if (!group || _war->Clock.Now() >= Phase::Aftermath)
-        return SendText(player, "There is no war to join right now.", "Gerade gibt es keinen Krieg zum Mitkämpfen.");
-    if (player->GetLevel() + 5 < _cfg.WarMinLevel)
-        return SendText(player, Trinity::StringFormat("You need level {}.", _cfg.WarMinLevel - 5), Trinity::StringFormat("Du brauchst Stufe {}.", _cfg.WarMinLevel - 5));
-    if (player->GetGroup() || player->InBattleground())
-        return SendText(player, "Leave your group first.", "Verlasse zuerst deine Gruppe.");
-    if (group->IsFull() || !group->AddMember(player))
-        return SendText(player, "The raid is full.", "Der Schlachtzug ist voll.");
+    JoinCheck check = CheckJoin(player);
+    if (check == JoinCheck::Ok && !sGroupMgr->GetGroupByGUID(_war->Raid[player->GetTeamId() == TEAM_HORDE ? 1 : 0])->AddMember(player))
+        check = JoinCheck::Full;
+    switch (check)
+    {
+        case JoinCheck::NoWar:
+            return SendText(player, "There is no war to join right now.", "Gerade gibt es keinen Krieg zum Mitkämpfen.");
+        case JoinCheck::Level:
+            return SendText(player, Trinity::StringFormat("You need level {}.", _cfg.WarMinLevel - 5), Trinity::StringFormat("Du brauchst Stufe {}.", _cfg.WarMinLevel - 5));
+        case JoinCheck::Group:
+            return SendText(player, "Leave your group first.", "Verlasse zuerst deine Gruppe.");
+        case JoinCheck::Full:
+            return SendText(player, "The raid is full.", "Der Schlachtzug ist voll.");
+        case JoinCheck::Ok:
+            break;
+    }
     player->SetPlayerFlag(PLAYER_FLAGS_IN_PVP);
     player->RemovePlayerFlag(PLAYER_FLAGS_PVP_TIMER);
     player->UpdatePvP(true, true);
@@ -2001,6 +2021,60 @@ void Director::Announce(std::string const& en, std::string const& de, bool disco
     }
     if (discord && !_cfg.Webhook.empty())
         PostToDiscord(_cfg.Webhook, en);
+}
+
+std::string Director::HubState(Player const* player) const
+{
+    std::lock_guard<std::recursive_mutex> lock(_mutex);
+    if (!_cfg.Enable)
+        return {};
+
+    static constexpr std::array<char const*, 5> Checks = { "ok", "nowar", "level", "group", "full" };
+    static constexpr std::array<char, 3> Sides = { 'a', 'h', 'n' };
+    u32 small = 0, big = 0;
+    for (auto const& squad : _squads)
+        ++(squad->Size > 5 ? big : small);
+    std::string areas, towers, bars;
+    for (u32 i = 0; i < TowerCount; ++i)
+    {
+        char const* comma = i ? "," : "";
+        areas += Trinity::StringFormat("{}{}", comma, TowerAreas[i]);
+        towers += Trinity::StringFormat("{}{}", comma, Sides[std::size_t(_towers[i].Owner())]);
+        bars += Trinity::StringFormat("{}{}", comma, int32(_towers[i].Bar()));
+    }
+    std::string out = Trinity::StringFormat("join={} need={} five={} ten={} fights={} areas={} towers={} bars={}", Checks[std::size_t(CheckJoin(player))],
+        _cfg.WarMinLevel > 5 ? _cfg.WarMinLevel - 5 : 1, small, big, _fights.size(), areas, towers, bars);
+    if (!_war)
+        return out;
+
+    Group const* group = player->GetGroup();
+    out += Trinity::StringFormat(" war={} area={} alliance={} horde={} joined={}", PhaseNames[std::size_t(_war->Clock.Now())],
+        _war->TheatreIndex < TowerCount ? TowerAreas[_war->TheatreIndex] : Theatres[_war->TheatreIndex].Zone,
+        _war->Bots[0].size() - _war->Fallen[0].size(), _war->Bots[1].size() - _war->Fallen[1].size(),
+        group && (group->GetGUID() == _war->Raid[0] || group->GetGUID() == _war->Raid[1]) ? 1 : 0);
+    if (_war->Rolling && _war->Clock.Now() == Phase::Battle)
+        for (u32 s = 0; s < 2; ++s)
+        {
+            Army const& army = _war->Armies[s];
+            out += Trinity::StringFormat(" goal{}={}", Sides[s], army.Rallying() ? "gather" : army.Target() < TowerCount ? std::to_string(army.Target() + 1) : "all");
+        }
+    return out;
+}
+
+std::string Director::HubBounties() const
+{
+    std::lock_guard<std::recursive_mutex> lock(_mutex);
+    std::string out;
+    u32 n = 0;
+    if (_cfg.Enable && _cfg.BountyKills)
+        for (auto const& [who, kills] : _bounties.Wanted(_cfg.BountyKills))
+            if (Player const* p = Online(who))
+            {
+                out += Trinity::StringFormat("{}{}:{}:{}", n ? "," : "", p->GetName(), kills, p->GetTeamId() == TEAM_HORDE ? 'h' : 'a');
+                if (++n == 5)
+                    break;
+            }
+    return out;
 }
 
 std::vector<std::string> Director::Status(bool german) const

@@ -26,6 +26,8 @@ Build with `-DBUILD_LIVING_FACTIONS=1` (off by default). Switch on with `LivingF
 | `.war start [theatre]` | GM | `crownguard`, `eastwall`, `northpass`, `plaguewood`, `silithus`, `winterspring`, `burningsteppes` |
 | `.war stop` | GM | ends the war |
 
+The add-on ForeverCore Hub (`src/modules/ForeverCoreHub`) shows the war, the towers and the bounties in a window and has buttons to join and leave.
+
 ## The bot limit and the load guard
 
 The module never raises the bot limit. With `Guard.StrictLimit = 1` bots in any group, instance or battleground queue count toward it too, which PlayerbotV2 alone does not do; companions of players still do not. The spawner does not count bots in ordinary groups and would refill their places. Bots the module owns are entered in `Fleet/WarBoard.h` and stay part of the population. Places of bots still logging in for a war are held the same way.

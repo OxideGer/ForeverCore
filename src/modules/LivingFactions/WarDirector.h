@@ -92,12 +92,18 @@ namespace LivingFactions
         void Post(std::function<void()> job);           // runs in the next Update
 
         std::vector<std::string> Status(bool german) const;
+        // For the tab in the add-on ForeverCore Hub: "key=value ...", empty while the module is off.
+        std::string HubState(Player const* player) const;
+        std::string HubBounties() const;                // "name:kills:a,name:kills:h"
         void Join(ObjectGuid player);
         void Leave(ObjectGuid player);
         std::string StartWarAt(std::string const& theatre);   // "" = started
         void StopAll();
 
     private:
+        enum class JoinCheck { Ok, NoWar, Level, Group, Full };
+        JoinCheck CheckJoin(Player const* player) const;
+
         struct Actor;
         struct Squad;
         struct Fight;

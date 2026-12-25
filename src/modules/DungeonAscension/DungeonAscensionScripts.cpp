@@ -21,7 +21,7 @@
 // read a run, start it, lock it or end it. Counting members, telling them and changing the creatures' stats happens on the world thread
 // before the maps update (OnBeforeMapsUpdate), and never with the lock held: a stat update asks OverrideCreatureRates again.
 
-#include "../ForeverCoreHub/HubProtocol.h"
+#include "../ForeverCoreHub/HubCommand.h"
 #include "AscensionRules.h"
 #include "AscensionTexts.h"
 #include "Chat.h"
@@ -735,27 +735,12 @@ public:
         if (request.Words.starts_with(RunWord))
         {
             // the same way as the typed command, but a refusal is shown in the window
-            Collector collector(player->GetSession());
+            Hub::Collector collector(player->GetSession());
             if (!dungeon_ascension_command::Run(&collector, player, std::string_view(request.Words).substr(RunWord.size())))
                 player->WhisperAddon(Hub::Answer(HubModule, "refused", request.Id, collector.Text), Hub::Prefix, false, player);
         }
         SendHubState(player, request.Id);
     }
-
-private:
-    class Collector : public ChatHandler
-    {
-    public:
-        explicit Collector(WorldSession* session) : ChatHandler(session) { }
-        using ChatHandler::SendSysMessage;
-        void SendSysMessage(std::string_view line, bool /*escapeCharacters*/) override
-        {
-            if (!Text.empty())
-                Text += ' ';
-            Text += line;
-        }
-        std::string Text;
-    };
 };
 
 void AddSC_dungeon_ascension()

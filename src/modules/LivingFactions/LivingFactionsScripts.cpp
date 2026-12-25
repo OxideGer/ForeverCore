@@ -16,9 +16,11 @@
  */
 
 #include "WarDirector.h"
+#include "../ForeverCoreHub/HubCommand.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Language.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
@@ -115,9 +117,51 @@ private:
     }
 };
 
+// The tab in the add-on ForeverCore Hub: "hello", "state", "run join" and "run leave"
+class living_factions_hub : public PlayerScript
+{
+public:
+    living_factions_hub() : PlayerScript("living_factions_hub") { }
+
+    void OnAddonMessageSent(Player* player, uint32 /*type*/, std::string const& prefix, std::string const& text, Player* receiver) override
+    {
+        Hub::Request request;
+        if (receiver != player || prefix != Hub::Prefix || !Hub::ParseRequest(text, Module, request)
+            || !player->GetSession()->HasPermission(rbac::RBAC_PERM_JOIN_NORMAL_BG) || LivingFactions::Director::Get().HubState(player).empty())
+            return;
+
+        if (request.Words == "hello")
+            return Hub::Tell(player, Module, "hello", request.Id, "1");
+        if (request.Words != "run join" && request.Words != "run leave")
+            return SendState(player, request.Id);
+
+        // joining and leaving happen in the next step of the director, their answer goes to the chat; the state comes right after them
+        ObjectGuid const guid = player->GetGUID();
+        LivingFactions::Director::Get().Post([guid, join = request.Words == "run join", id = request.Id]
+        {
+            if (join)
+                LivingFactions::Director::Get().Join(guid);
+            else
+                LivingFactions::Director::Get().Leave(guid);
+            if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
+                SendState(player, id);
+        });
+    }
+
+private:
+    static constexpr std::string_view Module = "war";
+
+    static void SendState(Player* player, std::string const& id)
+    {
+        Hub::Tell(player, Module, "bounty", id, LivingFactions::Director::Get().HubBounties());
+        Hub::Tell(player, Module, "state", id, LivingFactions::Director::Get().HubState(player));
+    }
+};
+
 void AddSC_living_factions()
 {
     new living_factions_world();
     new living_factions_player();
     new living_factions_command();
+    new living_factions_hub();
 }

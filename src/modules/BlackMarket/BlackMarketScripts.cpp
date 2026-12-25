@@ -16,6 +16,7 @@
  */
 
 #include "BlackMarketMgr.h"
+#include "../ForeverCoreHub/HubCommand.h"
 #include "BlackMarketPackets.h"
 #include "Chat.h"
 #include "ChatCommand.h"
@@ -173,14 +174,6 @@ public:
         return commandTable;
     }
 
-private:
-    static bool Fail(ChatHandler* handler, std::string_view text)
-    {
-        handler->SendSysMessage(Trinity::StringFormat("Black Market: {}.", text));
-        handler->SetSentErrorMessage(true);
-        return false;
-    }
-
     // Players trade at an auctioneer, game masters and the console from anywhere.
     static std::string_view PlayerRefusal(ChatHandler* handler)
     {
@@ -194,6 +187,14 @@ private:
         if (!player->GetNPCIfCanInteractWith(player->GetTarget(), UNIT_NPC_FLAG_BLACK_MARKET, UNIT_NPC_FLAG_2_BLACK_MARKET_VIEW))
             return "target an auctioneer of the Black Market and stand next to him";
         return sBlackMarket.Refusal(player);
+    }
+
+private:
+    static bool Fail(ChatHandler* handler, std::string_view text)
+    {
+        handler->SendSysMessage(Trinity::StringFormat("Black Market: {}.", text));
+        handler->SetSentErrorMessage(true);
+        return false;
     }
 
     // .blackmarket list
@@ -283,9 +284,60 @@ private:
     }
 };
 
+// The Black Market in the tab "Economy" of the add-on ForeverCore Hub: "hello", "state" and "run bid <number> <gold>". The auctions are
+// shown and sold under the same rules as with the chat commands, so BlackMarket.ChatCommands = 0 closes this way too.
+class black_market_hub : public PlayerScript
+{
+public:
+    black_market_hub() : PlayerScript("black_market_hub") { }
+
+    void OnAddonMessageSent(Player* player, uint32 /*type*/, std::string const& prefix, std::string const& text, Player* receiver) override
+    {
+        Hub::Request request;
+        if (receiver != player || prefix != Hub::Prefix || !sBlackMarket.IsOpen() || !sBlackMarket.Cfg().ChatCommands
+            || !Hub::ParseRequest(text, Module, request) || !player->GetSession()->HasPermission(rbac::RBAC_PERM_JOIN_NORMAL_BG))
+            return;
+
+        if (request.Words == "hello")
+            return Hub::Tell(player, Module, "hello", request.Id, "1");
+        if (request.Words.starts_with("run bid "))
+            Hub::RunCommand(player, Module, request.Id, "blackmarket " + request.Words.substr(4));
+        SendState(player, request.Id);
+    }
+
+private:
+    static constexpr std::string_view Module = "blackmarket";
+    static constexpr std::size_t MaxLots = 60;          // one message each
+
+    static void SendState(Player* player, std::string const& id)
+    {
+        namespace Rules = BlackMarket::Rules;
+        time_t const now = GameTime::GetGameTime();
+        ChatHandler handler(player->GetSession());
+        std::string_view const refusal = black_market_commands::PlayerRefusal(&handler);
+        Hub::Tell(player, Module, "state", id, Trinity::StringFormat("trade={} count={} delivery={}", refusal.empty() ? 1 : 0,
+            sBlackMarket.Auctions().size(), std::max<time_t>(sBlackMarket.NextDelivery() - now, 0)));
+        if (!refusal.empty())
+            return Hub::Tell(player, Module, "why", id, refusal);
+
+        std::size_t sent = 0;
+        for (auto const& [marketId, auction] : sBlackMarket.Auctions())
+        {
+            if (++sent > MaxLots)
+                break;
+            Hub::Tell(player, Module, "lot", id, Trinity::StringFormat("id={} item={} count={} next={} bids={} left={} lead={}", marketId,
+                auction.What.Item.ItemID, auction.What.Quantity,
+                Rules::LowestBid(auction.CurrentBid, auction.What.StartingBid, sBlackMarket.Cfg().IncrementPercent), auction.Bids,
+                Rules::SecondsLeft(now, auction.End), auction.Bidder == player->GetGUID().GetCounter() ? 1 : 0));
+        }
+        Hub::Tell(player, Module, "end", id, "");
+    }
+};
+
 void AddSC_black_market()
 {
     new black_market_world();
     new black_market_window();
     new black_market_commands();
+    new black_market_hub();
 }
