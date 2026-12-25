@@ -12,7 +12,7 @@ ns.pages = {}
 local byKey, win, body, head = {}, nil, nil, {}
 local current
 
--- def = { key, glyph or icon, label (translated) or title (a name), tip, build(frame), onShow(), module }
+-- def = { key, glyph or icon, label (translated) or title (a name), tip, build(frame), onShow(), modules = { whose tab it is } }
 function ns.AddPage(def)
     ns.pages[#ns.pages + 1] = def
     byKey[def.key] = def
@@ -57,6 +57,7 @@ function ns.ShowPage(key)
     ns.SetLabel(head.tip, current.tip)
     ns.DB.page = current.key
     ns.Note()
+    ns.AskPage(current)
     if current.onShow then current.onShow() end
 end
 
@@ -110,7 +111,11 @@ local function BuildRail()
             self.fill:SetColor(self.chosen and C.accentDim or C.raised, (self.chosen or self.over) and 1 or 0)
             local c = self.chosen and C.accent or self.over and C.text or C.muted
             if self.glyph then self.glyph:SetVertexColor(c[1], c[2], c[3]) end
-            if self.icon then self.icon:SetDesaturated(def.module.here ~= true) end
+            if self.icon then
+                local here = false
+                for _, m in ipairs(def.modules) do here = here or m.here == true end
+                self.icon:SetDesaturated(not here)
+            end
             ns.SetTextColor(self.label, self.chosen and C.text or c)
         end
         def.nav = ns.Clickable(b, function() ns.ShowPage(def.key) end)
@@ -188,7 +193,7 @@ ns.On("READY", function()
         waited = waited + elapsed
         if waited < 3 then return end
         waited = 0
-        if current and current.module then ns.AskState(current.key) end
+        if current then ns.AskPage(current, true) end
     end)
     if UISpecialFrames then table.insert(UISpecialFrames, "ForeverCoreHubFrame") end
     BuildRail()

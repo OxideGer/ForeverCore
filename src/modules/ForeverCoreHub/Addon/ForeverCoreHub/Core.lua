@@ -7,7 +7,7 @@ local version = GetBuildInfo and GetBuildInfo()
 ns.forever = type(version) == "string" and version:match("^1%.60%.%d+") ~= nil
 if not ns.forever then return end
 
-ns.VERSION = "1.0.0"
+ns.VERSION = "0.3.0 beta"
 ns.CREDITS = "Tempritscher"
 ns.TITLE   = "ForeverCore Hub"
 
@@ -69,6 +69,13 @@ function ns.Fields(body)
     return out
 end
 
+-- "a,b" -> { "a", "b" }
+function ns.List(text)
+    local out = {}
+    for part in (text or ""):gmatch("[^,]+") do out[#out + 1] = part end
+    return out
+end
+
 -- a command with blanks to fill in goes into the chat box, the player sends it
 function ns.TypeCommand(text)
     local open = ChatFrameUtil and ChatFrameUtil.OpenChat or ChatFrame_OpenChat
@@ -78,6 +85,8 @@ end
 ---------------------------------------------------------------------------------------------------- server modules
 -- def = { key = the server's name for it, title, icon, label (English text: what it does), build(frame), onMessage(kind, body) }
 -- def.here: true = the server has it, false = it has not, nil = not asked yet
+-- def.page: the key of a tab that several modules share, then there is no build; without it the module gets a tab of its own
+-- def.poll: seconds between two questions while the tab is open (without it every three), false = only when the tab opens
 ns.modules = {}
 ns.unknown = {}     -- what the server has and this version does not know
 local byKey = {}
@@ -85,13 +94,33 @@ local byKey = {}
 function ns.AddModule(def)
     ns.modules[#ns.modules + 1] = def
     byKey[def.key] = def
-    ns.AddPage({ key = def.key, icon = def.icon, title = def.title, tip = def.label, module = def, build = def.build,
-        onShow = function() ns.AskState(def.key) end })
+    if not def.page then
+        ns.AddPage({ key = def.key, icon = def.icon, title = def.title, tip = def.label, modules = { def }, build = def.build })
+    end
 end
 
 function ns.AskState(key)
     local def = byKey[key]
-    if def and def.here then ns.Send(key, "state") end
+    if not (def and def.here) then return end
+    def.asked = GetTime()
+    ns.Send(key, "state")
+end
+
+function ns.AskPage(page, polled)
+    for _, def in ipairs(page.modules or {}) do
+        if not polled or def.poll ~= false and GetTime() - (def.asked or 0) >= (def.poll or 0) then ns.AskState(def.key) end
+    end
+end
+
+-- what the server said to a command: its English text without the name in front, translated when the add-on knows it
+function ns.Answer(text)
+    text = text:gsub("^Black Market: ", ""):gsub("^ERROR ", ""):gsub("^Shop: ", ""):gsub("%.$", "")
+    local points, name = text:match("^you gave (%d+) points to (.+)$")
+    local number, out = text:match("%d+"), nil
+    if points then out = T("you gave %s points to %s"):format(points, name)
+    elseif number then out = T((text:gsub("%d+", "%%s", 1))):format(number)
+    else out = T(text) end
+    return (out:gsub("^%l", string.upper))
 end
 
 function ns.AskModules()

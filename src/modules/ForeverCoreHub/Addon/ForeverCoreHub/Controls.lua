@@ -155,6 +155,54 @@ function ns.SwitchCard(parent, w, key, opts)
     return ns.Clickable(b, opts.onClick, opts.tip)
 end
 
+---------------------------------------------------------------------------------------------------- text field
+function ns.Field(parent, w, h, hint, glyph)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(w, h)
+    ns.Surface(box, C.well, C.line)
+    local x = 10
+    if glyph then ns.Glyph(box, glyph, 16):SetPoint("LEFT", 9, 0); x = 32 end
+    local e = CreateFrame("EditBox", nil, box)
+    e:SetPoint("TOPLEFT", x, 0)
+    e:SetPoint("BOTTOMRIGHT", -10, 0)
+    e:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "")
+    e:SetTextColor(C.text[1], C.text[2], C.text[3])
+    e:SetAutoFocus(false)
+    e.hint = ns.Text(box, 12, C.faint, hint, { fit = w - x - 10 })
+    e.hint:SetPoint("LEFT", x, 0)
+    e.box = box
+    e:SetScript("OnTextChanged", function(self)
+        self.hint:SetShown(self:GetText() == "")
+        if self.onText then self.onText(self:GetText()) end
+    end)
+    e:SetScript("OnEditFocusGained", function() box.edge:SetColor(C.accent) end)
+    e:SetScript("OnEditFocusLost", function() box.edge:SetColor(C.line) end)
+    e:SetScript("OnEscapePressed", e.ClearFocus)
+    e:SetScript("OnEnterPressed", function(self) self:ClearFocus(); if self.onEnter then self.onEnter(self:GetText()) end end)
+    return e
+end
+
+---------------------------------------------------------------------------------------------------- a button that asks once more
+-- the first click only changes the text, the second one within four seconds counts
+function ns.SureButton(parent, w, h, key, onClick, opts)
+    local b, armed
+    local function Disarm()
+        armed = nil
+        b:SetKind(opts and opts.kind or "normal")
+        ns.SetLabel(b.label, key)
+    end
+    b = ns.Button(parent, w, h, key, function(self)
+        if armed then Disarm(); onClick(self); return end
+        local mine = {}
+        armed = mine
+        self:SetKind("primary")
+        ns.SetLabel(self.label, "Sure?")
+        C_Timer.After(4, function() if armed == mine then Disarm() end end)
+    end, opts)
+    b:SetScript("OnHide", function() if armed then Disarm() end end)
+    return b
+end
+
 ---------------------------------------------------------------------------------------------------- scroll area
 function ns.Scroll(parent, w, h)
     local s = CreateFrame("ScrollFrame", nil, parent)
@@ -199,6 +247,41 @@ function ns.Scroll(parent, w, h)
     thumb:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
     s:SetContent(h)
     return s
+end
+
+---------------------------------------------------------------------------------------------------- the chat commands of a module
+-- commands = { { ".command <blank>", who, what it does }, ... }; list:Filter(fn) shows only those fn(command) is true for
+function ns.CommandList(parent, w, h, commands)
+    local list, rows = ns.Scroll(parent, w, h), {}
+    for i, cmd in ipairs(commands) do
+        local r = CreateFrame("Button", nil, list.child)
+        r:SetSize(w - 12, 40)
+        ns.Surface(r, C.card)
+        local name = ns.Text(r, 13, C.info, nil, { fit = 400 })
+        name:SetText(cmd[1])
+        name:SetPoint("TOPLEFT", 14, -6)
+        ns.Text(r, 11, C.muted, cmd[3], { fit = 460 }):SetPoint("TOPLEFT", 14, -23)
+        ns.Text(r, 11, C.muted, cmd[2], { fit = 120, align = "RIGHT" }):SetPoint("RIGHT", -14, 0)
+        function r:Look() self.fill:SetColor(self.over and C.raised or C.card) end
+        rows[i] = ns.Clickable(r, function() ns.TypeCommand((cmd[1]:gsub("<.*$", ""))) end, function()
+            return cmd[1], T("Click: puts the command into the chat box.")
+        end)
+    end
+    function list:Filter(wanted)
+        local n = 0
+        for i, r in ipairs(rows) do
+            local shown = not wanted or wanted(commands[i])
+            r:SetShown(shown)
+            if shown then
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", 0, -n * 44)
+                n = n + 1
+            end
+        end
+        self:SetContent(n * 44)
+    end
+    list:Filter()
+    return list
 end
 
 ---------------------------------------------------------------------------------------------------- small caption above a block

@@ -28,7 +28,7 @@ ns.AddPage({
                 ns.SetLabel(self.state, def.here and "On this server" or def.here == false and "Not on this server" or "Asking the server ...")
                 ns.SetTextColor(self.state, def.here and C.ok or C.muted)
             end
-            rows[i] = ns.Clickable(b, function() ns.ShowPage(def.key) end)
+            rows[i] = ns.Clickable(b, function() ns.ShowPage(def.page or def.key) end)
         end
         local more = ns.Text(f, 12, C.muted, nil, { width = W })
         more:SetPoint("TOPLEFT", 2, -#rows * 72 - 6)

@@ -105,23 +105,8 @@ local function Build(f)
 
     -- the commands
     local caption = ns.Caption(f, "Commands", 2, -250)
-    local scroll = ns.Scroll(f, W, ns.PAGE_H - 272)
+    local scroll = ns.CommandList(f, W, ns.PAGE_H - 272, COMMANDS)
     scroll:SetPoint("TOPLEFT", 0, -272)
-    local rows = {}
-    for i, cmd in ipairs(COMMANDS) do
-        local r = CreateFrame("Button", nil, scroll.child)
-        r:SetSize(W - 12, 40)
-        ns.Surface(r, C.card)
-        local name = ns.Text(r, 13, C.info, nil, { fit = 400 })
-        name:SetText(cmd[1])
-        name:SetPoint("TOPLEFT", 14, -6)
-        ns.Text(r, 11, C.muted, cmd[3], { fit = 460 }):SetPoint("TOPLEFT", 14, -23)
-        ns.Text(r, 11, C.muted, cmd[2], { fit = 120, align = "RIGHT" }):SetPoint("RIGHT", -14, 0)
-        function r:Look() self.fill:SetColor(self.over and C.raised or C.card) end
-        rows[i] = ns.Clickable(r, function() ns.TypeCommand((cmd[1]:gsub("<.*$", ""))) end, function()
-            return cmd[1], T("Click: puts the command into the chat box.")
-        end)
-    end
 
     function Paint()
         local inside, here = On("dungeon"), ns.ascension.here
@@ -158,28 +143,11 @@ local function Build(f)
         local top = extensions and -250 or -192
         caption:SetPoint("TOPLEFT", 2, top)
         scroll:SetPoint("TOPLEFT", 0, top - 22)
-        local n = 0
-        for i, r in ipairs(rows) do
-            local cmd = COMMANDS[i]
-            local shown = (not cmd.needs or st[cmd.needs] ~= nil) and (not cmd.gm or On("gm"))
-            r:SetShown(shown)
-            if shown then
-                r:ClearAllPoints()
-                r:SetPoint("TOPLEFT", 0, -n * 44)
-                n = n + 1
-            end
-        end
-        scroll:SetContent(n * 44)
+        scroll:Filter(function(cmd) return (not cmd.needs or st[cmd.needs] ~= nil) and (not cmd.gm or On("gm")) end)
     end
     ns.On("MODULES", Paint)
     ns.On("LANG", Paint)
     Paint()
-end
-
-local function List(text)
-    local out = {}
-    for part in (text or ""):gmatch("[^,]+") do out[#out + 1] = part end
-    return out
 end
 
 ns.ascension = {
@@ -189,7 +157,7 @@ ns.ascension = {
     onMessage = function(kind, body)
         if kind == "tiers" then
             local fields = ns.Fields(body)
-            tiers = { least = List(fields.least), health = List(fields.health), damage = List(fields.damage) }
+            tiers = { least = ns.List(fields.least), health = ns.List(fields.health), damage = ns.List(fields.damage) }
         elseif kind == "state" then
             st = ns.Fields(body)
             if Paint then Paint() end
