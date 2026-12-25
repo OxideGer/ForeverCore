@@ -3174,13 +3174,16 @@ TransferAbortParams InstanceMap::CannotEnter(Player* player)
     if (player->IsGameMaster())
         return Map::CannotEnter(player);
 
-    // cannot enter if the instance is full (player cap, raised by Instance.MaxPlayers.*), GMs don't count
+    // cannot enter if the instance is full (player cap, raised by Instance.MaxPlayers.* or a module), GMs don't count
     uint32 maxPlayers = GetPlayerCapacity();
     if (GetPlayersCountExceptGMs() >= maxPlayers)
     {
         TC_LOG_WARN("maps", "MAP: Instance '{}' of map '{}' cannot have more than '{}' players. Player '{}' rejected", GetInstanceId(), GetMapName(), maxPlayers, player->GetName());
         return TRANSFER_ABORT_MAX_PLAYERS;
     }
+
+    if (!sScriptMgr->CanEnterInstance(this, player))
+        return TRANSFER_ABORT_MAX_PLAYERS;
 
     // cannot enter while an encounter is in progress (unless this is a relog, in which case it is permitted); a companion bot is let in:
     // its owner calls it to the fight (otherwise the whole companion group stays outside "encounter in progress" while the owner is inside)
@@ -3865,7 +3868,10 @@ uint32 InstanceMap::GetPlayerCapacity() const
 {
     uint32 const own = GetMaxPlayers();
     uint32 const configured = sWorld->getIntConfig(IsRaid() ? CONFIG_INSTANCE_MAX_PLAYERS_RAID : CONFIG_INSTANCE_MAX_PLAYERS_DUNGEON);
-    return std::max(own, configured);
+    uint32 capacity = std::max(own, configured);
+    uint32 const lowest = capacity;
+    sScriptMgr->OnGetInstancePlayerCapacity(this, capacity);
+    return std::max(lowest, capacity);
 }
 
 TeamId InstanceMap::GetTeamIdInInstance() const

@@ -955,6 +955,7 @@ class TC_GAME_API InstanceMap : public Map
         uint32 GetMaxPlayers() const;
         // How many players (GMs not counted) this instance lets in: GetMaxPlayers, raised to Instance.MaxPlayers.Dungeon (party
         // dungeons and scenarios) or Instance.MaxPlayers.Raid (raids) when that is larger. 0 in the config keeps the map's own count.
+        // A module may raise it further (WorldScript::OnGetInstancePlayerCapacity).
         uint32 GetPlayerCapacity() const;
         TeamId GetTeamIdInInstance() const;
         Team GetTeamInInstance() const { return GetTeamIdInInstance() == TEAM_ALLIANCE ? ALLIANCE : HORDE; }
