@@ -33,6 +33,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "Random.h"
+#include "ScriptMgr.h"
 #include "StringFormat.h"
 #include "World.h"
 #include "WorldSession.h"
@@ -1055,6 +1056,10 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
     tab->Process(*this, store.IsRatesAllowed(), lootMode, 0);    // Processing is done there, callback via Loot::AddItem()
 
     SetClassicScarceMaterialChanceMod(1.0f);
+
+    if (loot_type == LOOT_CORPSE && &store == &LootTemplates_Creature && _owner.IsCreature())
+        if (Creature* creature = ObjectAccessor::GetCreature(*lootOwner, _owner))
+            sScriptMgr->OnCreatureLootRolled(creature, *this, lootId, lootMode);
 
     // Setting access rights for group loot case
     Group const* group = lootOwner->GetGroup();
