@@ -26,6 +26,7 @@
 #include "Containers.h"
 #include "ObjectMgr.h"
 #include "Random.h"
+#include "ScriptMgr.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include <algorithm>
@@ -593,7 +594,8 @@ uint32 AuctionBotSeller::SetStat(SellerConfiguration& config)
     for (auto itr = auctionHouse->GetAuctionsBegin(); itr != auctionHouse->GetAuctionsEnd(); ++itr)
     {
         AuctionPosting const* auctionEntry = &itr->second;
-        if (auctionEntry->Owner.IsEmpty() || sAuctionBotConfig->IsBotChar(auctionEntry->Owner)) // Add only ahbot items
+        if (auctionEntry->Owner.IsEmpty() || sAuctionBotConfig->IsBotChar(auctionEntry->Owner) // add only ahbot items
+            || sScriptMgr->IsAuctionBotStock(auctionEntry))
         {
             // count by the template, the same key _itemPool and the listing were chosen by: a bonus list
             // can change the item's quality, and such a listing was then never counted in its own slot

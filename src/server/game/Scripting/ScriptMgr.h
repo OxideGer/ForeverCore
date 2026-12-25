@@ -762,6 +762,12 @@ class TC_GAME_API AuctionHouseScript : public ScriptObject
 
         // Called when an auction expires.
         virtual void OnAuctionExpire(AuctionHouseObject* ah, AuctionPosting* auction);
+
+        // May the auction house bot buy this auction or bid on it? One false is enough to refuse. World thread.
+        virtual bool CanAuctionBotBuy(AuctionPosting const* auction);
+
+        // True when the auction house bot should count this auction, which is not its own, as stock. World thread.
+        virtual bool IsAuctionBotStock(AuctionPosting const* auction);
 };
 
 class TC_GAME_API ConditionScript : public ScriptObject
@@ -1590,6 +1596,8 @@ class TC_GAME_API ScriptMgr
         void OnAuctionRemove(AuctionHouseObject* ah, AuctionPosting* auction);
         void OnAuctionSuccessful(AuctionHouseObject* ah, AuctionPosting* auction);
         void OnAuctionExpire(AuctionHouseObject* ah, AuctionPosting* auction);
+        bool CanAuctionBotBuy(AuctionPosting const* auction);
+        bool IsAuctionBotStock(AuctionPosting const* auction);
 
     public: /* ConditionScript */
 
