@@ -130,7 +130,7 @@ RoleNeeds NeedsFor(BotQueueFiller::QueueKind kind)
         // side reaches MinPlayers. (Healers/tanks among ONLINE bots are still
         // queued by the online-first pass — they just aren't a hard requirement.)
         case BotQueueFiller::QueueKind::Bg:
-        default:                                  return {0, 0, 36};  // ~36 per side, role-agnostic
+        default:                                  return {0, 0, 40};  // a full 40-a-side team, role-agnostic; callers cap it at the battleground's team size
     }
 }
 

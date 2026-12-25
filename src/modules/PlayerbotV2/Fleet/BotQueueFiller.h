@@ -46,7 +46,7 @@ public:
         // bots at L30+ get LFG_LOCKSTATUS_TOO_HIGH_LEVEL rejections).
         uint8     target_level_override = 0;
         // Hard cap on total bots queued in this Fill (T+H+D). When 0,
-        // the per-kind NeedsFor() ratio applies (e.g. 3T/3H/30D = 36
+        // the per-kind NeedsFor() ratio applies (0T/0H/40D = 40
         // for BG). When > 0, Fill() exits as soon as the sum of queued
         // bots reaches max_total_bots — used by the periodic running-BG
         // top-up to inject EXACTLY (max_per_team - current_count) bots
