@@ -1,6 +1,19 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.11.1
+-------
+ENGLISH
+
+  * Raid marker bar, new setting "Markers only in a group": the bar hides while you are alone. Off by default. Also:
+    /fbp marks group.
+  * Raid marker bar: the button that takes the mark off your target no longer looks like "close". It is a greyed out mark
+    with a red stroke, set apart from the eight icons by a line.
+  * Mini bar: the button back to the full panel is bigger and framed in gold.
+  * A small "!" marks the buttons that ask before they do something: Abandon All, Delete Target, and in the Bot Window
+    Abandon All, Drop and Delete.
+  * Fixed: the profession icons in the ForeverBots Creator (wrong file paths).
+
 v2.11.0
 -------
 DEUTSCH

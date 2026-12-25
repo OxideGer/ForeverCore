@@ -1,6 +1,6 @@
 ForeverBots Panel — 使用指南
 ============================
-版本 2.11.0 · WoW Forever / PlayerbotV2
+版本 2.11.1 · WoW Forever / PlayerbotV2
 
 打开与设置
 ----------
@@ -51,7 +51,8 @@ Alts 列出账号中的其他角色：Log In 可将可用角色作为机器人�
 切换横向/纵向布局。快捷键位于“按键设置 → AddOns”。
 
 团队标记栏可为目标设置八种团队标记之一。再次点击标记或右键可清除；X 清除目标标记。团队中只有队长和助理可设置标记。
-在设置中或使用 /fbp marks off|mini|always 配置显示方式。
+在设置中或使用 /fbp marks off|mini|always|group 配置显示方式。
+/fbp marks group 可在独自一人时隐藏标记条。
 
 常用命令：/fbp、/fbp bots、/fbp settings、/fbp mini、/fbp full、/fbp lock、/fbp unlock、/fbp scale 0.6-1.5、
 /fbp miniscale 0.6-2.0、/fbp minimap、/fbp echo on|off、/fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw、

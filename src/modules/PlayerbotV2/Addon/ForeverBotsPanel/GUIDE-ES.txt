@@ -1,6 +1,6 @@
 ForeverBots Panel — Guía de uso
 ===============================
-Versión 2.11.0 · WoW Forever / PlayerbotV2
+Versión 2.11.1 · WoW Forever / PlayerbotV2
 
 1. ABRIR Y MOVER EL PANEL
 -------------------------
@@ -75,12 +75,13 @@ configuran en Asignación de teclas → AddOns → ForeverBots Panel.
 La barra de marcas coloca uno de los ocho iconos de banda en tu objetivo. Vuelve a pulsar el icono o haz clic derecho para quitarlo; X
 borra la marca del objetivo. En banda, solo el líder y los asistentes pueden marcar. En ajustes o con /fbp marks elige desactivado,
 junto a la minibarra o siempre visible.
+/fbp marks group oculta la barra mientras estás solo.
 
 6. COMANDOS DE CHAT ÚTILES
 --------------------------
 /fbp · /fbp bots · /fbp settings · /fbp mini · /fbp full · /fbp collapse
 /fbp lock | unlock · /fbp scale 0.6-1.5 · /fbp miniscale 0.6-2.0
-/fbp marks off|mini|always · /fbp minimap · /fbp echo on|off
+/fbp marks off|mini|always|group · /fbp minimap · /fbp echo on|off
 /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw · /fbp reset · /fbp help
 
 El panel guarda la distribución y el idioma. Si se rechaza una orden o no hace lo esperado, comprueba que tus bots estén en el grupo,

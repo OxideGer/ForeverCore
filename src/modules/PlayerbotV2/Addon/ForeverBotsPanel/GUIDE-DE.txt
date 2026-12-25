@@ -1,6 +1,6 @@
 ForeverBots Panel — Anleitung
 =============================
-Version 2.11.0 · WoW Forever / PlayerbotV2
+Version 2.11.1 · WoW Forever / PlayerbotV2
 
 1. PANEL ÖFFNEN UND VERSCHIEBEN
 -------------------------------
@@ -77,12 +77,13 @@ du unter Tastaturbelegung → AddOns → ForeverBots Panel.
 Die Raidmarkierungsleiste setzt eines von acht Symbolen auf dein Ziel. Erneuter Klick oder Rechtsklick entfernt es; X löscht das
 Symbol des Ziels. Im Raid dürfen nur Leiter und Assistenten markieren. In den Einstellungen oder mit /fbp marks stellst du die
 Leiste auf aus, mit Mini-Leiste oder immer.
+Mit /fbp marks group blendest du die Leiste aus, solange du allein bist.
 
 6. NÜTZLICHE CHATBEFEHLE
 ------------------------
 /fbp · /fbp bots · /fbp settings · /fbp mini · /fbp full · /fbp collapse
 /fbp lock | unlock · /fbp scale 0.6-1.5 · /fbp miniscale 0.6-2.0
-/fbp marks off|mini|always · /fbp minimap · /fbp echo on|off
+/fbp marks off|mini|always|group · /fbp minimap · /fbp echo on|off
 /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw · /fbp reset · /fbp help
 
 Layout und Sprache werden gespeichert. Wird ein Befehl abgelehnt oder macht nicht das Erwartete, prüfe die Gruppe, das Ziel für

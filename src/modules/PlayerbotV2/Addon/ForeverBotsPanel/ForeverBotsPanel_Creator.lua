@@ -49,7 +49,7 @@ local B_X, B_W = 318, 296                  -- class, role, look
 local P_X, P_W = 630, 274                  -- 3D preview
 local LOOK_ROWS, LOOK_ROW_H = 8, 24
 local CLASS_TEX = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
-local VERSION = ns.VERSION or "2.11.0"   -- the panel's version: the creator is part of it
+local VERSION = ns.VERSION or "2.11.1"   -- the panel's version: the creator is part of it
 
 local RACE_TOKEN = { [1] = "Human", [2] = "Orc", [3] = "Dwarf", [4] = "Night Elf", [5] = "Undead", [6] = "Tauren",
                      [7] = "Gnome", [8] = "Troll", [95] = "Skyborne", [96] = "Skyborne" }
@@ -70,7 +70,7 @@ local PROF = {
     [129] = { "First Aid", "Spell_Holy_SealOfSacrifice" },
 }
 local function ProfName(id) local p = PROF[id or 0]; return p and T(p[1]) or ("#" .. tostring(id)) end
-local function ProfIcon(id) local p = PROF[id or 0]; return p and ("Interface\Icons\\" .. p[2]) or nil end
+local function ProfIcon(id) local p = PROF[id or 0]; return p and ("Interface\\Icons\\" .. p[2]) or nil end
 -- the server's answer codes (Creator/CreatorRules.h ErrorText), in the panel's language
 local ERROR_TEXT = {
     FEATURE_DISABLED = "The bot creator is not enabled on this realm.",
@@ -771,13 +771,13 @@ local function Build()
         for i, id in ipairs(list) do
             local r = menu.rows[i]
             if not r then
-                r = Button(menu, A_W - 100, 20, nil, "normal", C.green, "Interface\Icons\INV_Misc_QuestionMark")
+                r = Button(menu, A_W - 100, 20, nil, "normal", C.green, "Interface\\Icons\\INV_Misc_QuestionMark")
                 r:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -2 - (i - 1) * 21)
                 menu.rows[i] = r
             end
             r.value = id
             r:SetLabel(id == 0 and T("Automatic (by class)") or ProfName(id))
-            if id == 0 then r.icon:SetTexture("Interface\Icons\INV_Misc_QuestionMark")
+            if id == 0 then r.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
             else r.icon:SetTexture(ProfIcon(id)) end
             r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
             r:SetActive((S.prof[sel.slot] or 0) == id)
@@ -802,7 +802,7 @@ local function Build()
         cap:SetPoint("TOPLEFT", f, "TOPLEFT", A_X + 2, y - 27 - (i - 1) * 30)
         cap:SetWidth(90)
         if cap.SetWordWrap then cap:SetWordWrap(false) end
-        local sel = Button(f, A_W - 96, 26, nil, "normal", C.green, "Interface\Icons\INV_Misc_QuestionMark")
+        local sel = Button(f, A_W - 96, 26, nil, "normal", C.green, "Interface\\Icons\\INV_Misc_QuestionMark")
         sel:SetPoint("TOPLEFT", f, "TOPLEFT", A_X + 96, y - 22 - (i - 1) * 30)
         sel.slot = i
         sel.tipKey = "Automatic: the server picks two professions that fit the class. Professions are learned when the bot is created."
@@ -1137,7 +1137,7 @@ function Refresh()
     for _, sel in ipairs(f.profSelects) do
         local id = S.prof[sel.slot]
         sel:SetLabel(id and ProfName(id) or T("Automatic (by class)"))
-        sel.icon:SetTexture(id and ProfIcon(id) or "Interface\Icons\INV_Misc_QuestionMark")
+        sel.icon:SetTexture(id and ProfIcon(id) or "Interface\\Icons\\INV_Misc_QuestionMark")
         sel.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         sel:SetActive(id ~= nil)
         sel:SetDisabled(not profsOn or S.busy)

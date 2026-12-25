@@ -1,4 +1,4 @@
--- ForeverBots Panel — movable bot orders panel, v2.11.0 (formerly FBPanelEN).
+-- ForeverBots Panel — movable bot orders panel, v2.11.1 (formerly FBPanelEN).
 -- Companion addon for ForeverBots on WoW Forever servers (PlayerbotV2).
 -- Credits: Tempritscher
 --
@@ -35,7 +35,7 @@ local ADDON_NAME, ns = ...
 ns = ns or {}
 
 local PREFIX  = "FBOTS"          -- same prefix as ForeverBots (ForeverBots.lua:300)
-local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)(ADDON_NAME, "Version") or "2.11.0"   -- from the .toc, so every window shows the same
+local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)(ADDON_NAME, "Version") or "2.11.1"   -- from the .toc, so every window shows the same
 ns.VERSION = VERSION
 local CREDITS = "Tempritscher"
 
@@ -46,6 +46,7 @@ local DEFAULTS = {
     addRole = 3, addGear = 1, finderRole = 1, placeShape = 2, placeGap = 2, placeWho = 1,
     mode = "full", miniPos = nil, minimapHide = false, minimapAngle = 215, miniScale = 1.0, onTop = false,
     markBar = 2, markPos = nil,     -- raid marker bar: 1 off, 2 with the mini bar, 3 always
+    markGroup = false,              -- true: the raid marker bar hides while you are alone
     miniFav = nil,              -- the mini bar's buttons (ids, see Pin); nil = the default set
     miniVertical = false, markDock = true, miniKeys = true,   -- mini bar: upright, marker bar docked (markSide: its edge), key names on icons
     -- formation / spacing start empty: the panel can't know the server-side state
@@ -142,6 +143,9 @@ local function F(label, tip, fn, span, wordFn, needsGroup)
     return { label = label, tip = tip, fn = fn, span = span, wordFn = wordFn, needsGroup = needsGroup }
 end
 
+-- Ask(d): the button opens a confirmation first, so it carries the "!" mark
+local function Ask(d) d.ask = true; return d end
+
 -- crowd control kinds (the server's CcDeny words), in the order of the TANKS tab; Fear starts forbidden as on the server
 local CC_KINDS = {
     { word = "fear",    label = "Fear",    tip = "Fear, Howl of Terror, Death Coil, Psychic Scream, Intimidating Shout, Scare Beast, Turn Undead. Off by default: a feared mob can run into the next pack." },
@@ -227,7 +231,7 @@ local PAGES = {
             O("accept all", "Accept All", "Bots accept all quests on offer."),
             O("turn in",    "Turn In",    "The bot hands in its finished quests at the quest giver in reach."),
             O("share",      "Share Quest", "Share quests within the group.", 4),
-            F("Abandon All", "Every bot of yours in the group abandons ALL quests in its log (asks first), so it no longer rolls on your quest items. Your own quests stay.", function() ns.Team.AbandonAll() end, 4, function() return "all: abandonall" end, true),
+            Ask(F("Abandon All", "Every bot of yours in the group abandons ALL quests in its log (asks first), so it no longer rolls on your quest items. Your own quests stay.", function() ns.Team.AbandonAll() end, 4, function() return "all: abandonall" end, true)),
             F("Group Quests", "Opens the bot window on Group Quests: every quest of you and your bots side by side, how far each bot is, who is done; share, accept, turn in, use the quest item.", function() if ns.Manager and ns.Manager.OpenSection then ns.Manager.OpenSection("gquests") end end, 4),
         } },
         { name = "BOT INFO", color = TEAL, items = {
@@ -395,7 +399,7 @@ local PAGES = {
             F("Dismiss All", "Takes every bot out of your group and logs it out. Gear is kept.", function() ns.Team.ServerCommand(".bot dismiss all") end, 1, function() return ".bot dismiss all" end),
             F("Regear All", "Re-rolls the gear of your bots so they do not all wear the same pieces. Better pieces they already wear stay.", function() ns.Team.ServerCommand(".bot regear all") end, 1, function() return ".bot regear all" end),
             O("equip upgrades", "Equip Upgrades", "Every bot in your group wears the better pieces from its own bags (loot, gifts by trade) and whispers what it changed. One click for the whole group, also for 40 bots.", 2),
-            F("Delete Target", "Deletes the targeted bot's character for good (asks first).", function() ns.Team.DeleteTarget() end, 2, function() return ".bot delete <target>" end),
+            Ask(F("Delete Target", "Deletes the targeted bot's character for good (asks first).", function() ns.Team.DeleteTarget() end, 2, function() return ".bot delete <target>" end)),
         } },
         { name = "MORE", color = THEME.gold, items = {
             F("Bot Window", "Opens the bot window: every bot you own with its details, what it wears and carries in its bags, its quests and its spec (/fbp bots).",
@@ -447,6 +451,10 @@ local SETTINGS = {
         { label = "Off",           tip = "No raid marker bar." },
         { label = "With Mini Bar", tip = "The raid marker bar shows together with the mini bar." },
         { label = "Always",        tip = "The raid marker bar is always on screen, also with the full panel." },
+    } },
+    { name = "MARKERS ONLY IN A GROUP", color = AMBER, kind = "segments", key = "setMarkGroup", localOnly = true, onChange = function(i) ns.SetMarkGroup(i == 1) end, options = {
+        { label = "On",  tip = "The raid marker bar hides while you are alone." },
+        { label = "Off", tip = "The raid marker bar also shows while you are alone." },
     } },
     { name = "ALWAYS ON TOP", color = BLUE, kind = "segments", key = "setOnTop", localOnly = true, onChange = function(i) ns.SetOnTop(i == 1) end, options = {
         { label = "On",  tip = "Panel and mini bar stay over every window of the game (bags, character ...)." },
@@ -822,6 +830,14 @@ local function MakeButton(parent, w, h, text, color)
     return b
 end
 
+-- a small amber "!" in the corner: this button asks before it does something
+local function MarkAsk(b)
+    b.ask = NewText(b, 10, AMBER)
+    b.ask:SetText("!")
+    b.ask:SetPoint("TOPRIGHT", b, "TOPRIGHT", -4, -2)
+    return b
+end
+
 -- small square header button (lock / collapse); caller adds its icon and tooltip
 local function MakeIconButton(parent, size)
     local b = CreateFrame("Button", nil, parent)
@@ -864,7 +880,7 @@ end
 ns.UI = {
     THEME = THEME, RED = RED, BLUE = BLUE, AMBER = AMBER, GREEN = GREEN, VIOLET = VIOLET, TEAL = TEAL, GREY = GREY,
     Tex = Tex, SetTex = SetTex, Mix = Mix, NewText = NewText, ShowTip = ShowTip, Paint = Paint,
-    MakeButton = MakeButton, MakeIconButton = MakeIconButton, MakeSection = MakeSection,
+    MakeButton = MakeButton, MarkAsk = MarkAsk, MakeIconButton = MakeIconButton, MakeSection = MakeSection,
     -- a button of the window: its label follows a language change like the panel's own buttons
     Register = function(b) allButtons[#allButtons + 1] = b end,
 }
@@ -1264,6 +1280,7 @@ local function BuildContent(f, y, sec)
             if col + span > COLS then col = 0; row = row + 1 end
             local w = span * BTN_W + (span - 1) * GAP
             local b = MakeButton(f, w, BTN_H, d.label, sec.color)
+            if d.ask then MarkAsk(b) end
             b:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + col * (BTN_W + GAP), y - row * (BTN_H + GAP))
             b.tipFn = function(self)
                 local word = d.wordFn and d.wordFn() or d.word
@@ -1898,7 +1915,8 @@ local function SyncSettings()
     DB.setMinimap = DB.minimapHide and 2 or 1
     DB.setOnTop = DB.onTop and 1 or 2
     DB.setMarkBar = DB.markBar or 2
-    for _, k in ipairs({ "setMode", "setLock", "setEcho", "setMinimap", "setOnTop", "setMarkBar" }) do ApplySegments(k) end
+    DB.setMarkGroup = DB.markGroup and 1 or 2
+    for _, k in ipairs({ "setMode", "setLock", "setEcho", "setMinimap", "setOnTop", "setMarkBar", "setMarkGroup" }) do ApplySegments(k) end
     if settingsFrame and settingsFrame.body.scaleSlider then settingsFrame.body.scaleSlider:SetValue(DB.scale or 0.9) end
     if settingsFrame and settingsFrame.body.miniScaleSlider then settingsFrame.body.miniScaleSlider:SetValue(DB.miniScale or 1.0) end
     if settingsFrame and settingsFrame.body.markScaleSlider then settingsFrame.body.markScaleSlider:SetValue(DB.markScale or DB.miniScale or 1.0) end
@@ -2097,7 +2115,7 @@ local function BuildMarkBar()
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
-    f:SetSize(18 + #MARK_ORDER * MARK_STEP + 26, MARK_SIZE + 8)
+    f:SetSize(18 + #MARK_ORDER * MARK_STEP + 34, MARK_SIZE + 8)
     local bd = Tex(f, "BACKGROUND", THEME.border)
     bd:SetAllPoints()
     local bg = Tex(f, "BORDER", THEME.bg)
@@ -2175,12 +2193,21 @@ local function BuildMarkBar()
     clear:SetPoint("RIGHT", f, "RIGHT", -2, 0)
     clear:SetAttribute("type", "raidtarget")
     clear:SetAttribute("action", "clear")
-    for _, rot in ipairs({ 45, -45 }) do
-        local l = Tex(clear, "ARTWORK", THEME.muted)
-        l:SetSize(11, 2)
-        l:SetPoint("CENTER")
-        if l.SetRotation then pcall(l.SetRotation, l, math.rad(rot)) end
-    end
+    -- a greyed out mark with a red stroke through it: "no mark" (a cross looked like "close the bar"). Set apart by a line.
+    local none = clear:CreateTexture(nil, "ARTWORK")
+    none:SetSize(16, 16)
+    none:SetPoint("CENTER")
+    none:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+    none:SetTexCoord(0, 0.25, 0, 0.25)
+    if none.SetDesaturated then none:SetDesaturated(true) end
+    none:SetAlpha(0.7)
+    local stroke = Tex(clear, "OVERLAY", RED)
+    stroke:SetSize(20, 2)
+    stroke:SetPoint("CENTER")
+    if stroke.SetRotation then pcall(stroke.SetRotation, stroke, math.rad(45)) end
+    f.sep = Tex(f, "ARTWORK", THEME.border)
+    f.sep:SetSize(1, MARK_SIZE - 6)
+    f.sep:SetPoint("RIGHT", clear, "LEFT", -3, 0)
     clear:HookScript("OnEnter", function(self) self.hl:Show(); ShowTip(self, T("Remove Mark"), T("Remove the mark from your target.")) end)
 
     -- the icon your target carries now is lit; after a fight the waiting changes are made
@@ -2224,12 +2251,18 @@ function ns.ApplyMarkBar()
     MarkSafe(function()
         local m = DB.markBar or 2
         local show = (m == 3 and DB.shown) or (m == 2 and DB.mode == "mini" and DB.shown)
+        if DB.markGroup and not Channel() then show = false end      -- alone: hidden
         markFrame:SetShown(show and true or false)
     end)
 end
 
 function ns.SetMarkBar(m)
     DB.markBar = math.max(1, math.min(3, tonumber(m) or 2))
+    ns.ApplyMarkBar()
+    if ns.RefreshBlizzSettings then ns.RefreshBlizzSettings() end
+end
+function ns.SetMarkGroup(on)
+    DB.markGroup = on and true or false
     ns.ApplyMarkBar()
     if ns.RefreshBlizzSettings then ns.RefreshBlizzSettings() end
 end
@@ -2456,6 +2489,7 @@ local function BuildBlizzCanvas()
     BSection(c, y, "PANEL")
     y = y - 24
     BCheck(c, 16, y, "Lock the panel", "The panel and the mini bar can't be dragged.", function() return DB.locked end, function(v) ns.SetLocked(v) end)
+    BCheck(c, 320, y, "Markers only in a group", "The raid marker bar hides while you are alone.", function() return DB.markGroup end, function(v) ns.SetMarkGroup(v) end)
     BCheck(c, 16, y - 30, "Chat confirmations", "Every order you send is also confirmed in your chat.", function() return DB.echo end, function(v) DB.echo = v end)
     BCheck(c, 16, y - 60, "Show the minimap button", "Left-click: panel on / off. Shift-click: full panel / mini bar. Right-click: settings. Drag it round the minimap.",
         function() return not DB.minimapHide end, function(v) ns.SetMinimapShown(v) end)
@@ -2550,6 +2584,7 @@ loader:SetScript("OnEvent", function(self, event, name)
             FitAll()
             if C_Timer and C_Timer.After then C_Timer.After(1, FitAll) end
         end
+        if event ~= "PLAYER_TARGET_CHANGED" and DB and DB.markGroup then ns.ApplyMarkBar() end      -- joined or left a group
         RefreshStatus()          -- group or target changed: update dot, dimming, target texts
         return
     end
@@ -2623,6 +2658,8 @@ SlashCmdList.FBP = function(msg)
         ApplyCollapse(true)
     elseif verb == "reset" then
         ns.ResetPos()
+    elseif (verb == "marks" or verb == "markers") and arg == "group" then
+        ns.SetMarkGroup(not DB.markGroup)
     elseif verb == "marks" or verb == "markers" then
         local m = (arg == "off" and 1) or (arg == "mini" and 2) or (arg == "always" and 3)
         if not m then m = ((DB.markBar or 2) == 1) and 3 or 1 end

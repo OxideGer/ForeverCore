@@ -1,6 +1,6 @@
 ForeverBots Panel — Lisez-moi
 ============================
-Version 2.11.0 · WoW Forever / PlayerbotV2
+Version 2.11.1 · WoW Forever / PlayerbotV2
 Auteur : Tempritscher · Discord : https://discord.gg/QJBM6tR3E4
 
 À QUOI SERT L’ADDON ?

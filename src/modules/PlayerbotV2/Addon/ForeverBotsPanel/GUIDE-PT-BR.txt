@@ -1,6 +1,6 @@
 ForeverBots Panel — Guia do usuário
 ====================================
-Versão 2.11.0 · WoW Forever / PlayerbotV2
+Versão 2.11.1 · WoW Forever / PlayerbotV2
 
 ABRIR E CONFIGURAR
 ------------------
@@ -58,7 +58,8 @@ Há até doze favoritos. Clicar fora fecha o menu; clicar em uma ordem a executa
 direito na alça ou /fbp minilayout muda a orientação. Os atalhos ficam em Teclas de atalho → AddOns.
 
 A barra de marcadores aplica um dos oito ícones ao alvo. Clique novamente no ícone ou use botão direito para limpar; X remove
-o marcador do alvo. Em raide, somente líder e assistentes podem marcar. Configure em Opções ou com /fbp marks off|mini|always.
+o marcador do alvo. Em raide, somente líder e assistentes podem marcar. Configure em Opções ou com /fbp marks off|mini|always|group.
+/fbp marks group oculta a barra enquanto você está sozinho.
 
 Comandos úteis: /fbp, /fbp bots, /fbp settings, /fbp mini, /fbp full, /fbp lock, /fbp unlock, /fbp scale 0.6-1.5,
 /fbp miniscale 0.6-2.0, /fbp minimap, /fbp echo on|off, /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw,

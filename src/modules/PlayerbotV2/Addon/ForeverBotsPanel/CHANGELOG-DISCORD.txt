@@ -1,35 +1,20 @@
-🏕️ **ForeverBots Panel v2.11.0 – ForeverBots Remote**
+# 🤖 ForeverBots Panel 2.11.1
 
-Manage your bots' bags, gear, crafts and camp right from the panel. ⚔️
-Needs a server that runs **ForeverBots Remote**. The server checks every action.
+A small update that clears up the Mini Bar, based on your feedback. Big thanks to AveenZero! 💛
 
-**🎒 Inventory** (new tab in the Bot Window)
-• Bags, worn gear, bank and keys, with search and filter.
-• Move, split, equip, **Give** (to you or a group bot) and **Enchant**. The piece never leaves the bot.
+🎯 **Raid markers only when you need them**
+New setting **Markers only in a group**: the marker bar hides while you play alone and comes back when you join a group. Turn it on in the settings or with /fbp marks group.
 
-**🛡️ Equipment** (sidebar)
-• Every bot of yours, alts too, with item level and durability. Their bags are one click away.
+🚫 **Clearer "remove mark" button**
+The x looked like it closes the bar. It is now a crossed-out mark with its own spot next to the icons.
 
-**⚒️ Professions** (sidebar)
-• Recipes and what each bot can craft now. See who has the reagents.
-• **Plan** shows what's missing; **Craft** places the order.
+🟨 **Back to the full panel**
+The button on the Mini Bar is bigger and framed in gold, so you can't miss it.
 
-**🔥 Camp** (sidebar)
-• **Camp Manager**: which bot can place what. **Place It Here** sends one to you.
-• **Supplies**: plan the materials, then **Buy** or **Buy + Gather**.
-• **Adventure**: 9 checks per bot. **Prepare for Adventure** sends them to repair and shop.
+❗ **See what asks first**
+A small **!** marks buttons like Delete Target and Abandon All that open a confirmation before anything happens.
 
-**🧬 ForeverBots Creator**
-• New **6. Professions**: pick **Primary 1** and **Primary 2** yourself, or leave them on **Automatic (by class)**.
-• Every bot still gets the secondary professions (Cooking, Fishing, First Aid on Classic).
+🔧 **Fixed**
+The profession icons in the ForeverBots Creator show up again.
 
-**✨ Polish**
-• Real gaming terms in every language (Upgrade, Sidegrade, iLvl ...).
-• Every label fits its button: long ones shrink a size instead of being cut.
-• Mini bar: the raid marker bar snaps to **all four edges**, flat or upright, and turns with the bar.
-• Inventory: **Let Go** is now **Deselect**, **Worn** is now **Equipped**.
-
-**🌍 All languages**: every new text is translated.
-
-📦 Replace the `ForeverBotsPanel` folder in `Interface\AddOns`, then `/reload`.
-Feedback is welcome! 💬
+🌍 The new texts are available in all panel languages. Spotted an odd translation? Let us know!

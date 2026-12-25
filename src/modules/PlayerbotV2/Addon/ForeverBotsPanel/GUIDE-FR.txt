@@ -1,6 +1,6 @@
 ForeverBots Panel — Guide d’utilisation
 ========================================
-Version 2.11.0 · WoW Forever / PlayerbotV2
+Version 2.11.1 · WoW Forever / PlayerbotV2
 
 OUVRIR ET CONFIGURER
 --------------------
@@ -62,7 +62,8 @@ Raccourcis clavier → AddOns.
 
 La barre de raid attribue l’un des huit marqueurs à votre cible. Recliquez sur le marqueur ou faites un clic droit pour
 l’effacer ; X supprime le marqueur de la cible. En raid, seuls le chef et les assistants peuvent marquer. Réglez la barre
-dans les options ou avec /fbp marks off|mini|always.
+dans les options ou avec /fbp marks off|mini|always|group.
+/fbp marks group masque la barre tant que tu es seul.
 
 Commandes utiles : /fbp, /fbp bots, /fbp settings, /fbp mini, /fbp full, /fbp lock, /fbp unlock, /fbp scale 0.6-1.5,
 /fbp miniscale 0.6-2.0, /fbp minimap, /fbp echo on|off, /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw, /fbp reset,

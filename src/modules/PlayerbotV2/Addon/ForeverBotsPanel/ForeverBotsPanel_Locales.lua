@@ -12326,3 +12326,19 @@ do
         for code, value in pairs(translations) do FBP_LOCALES[code][key] = value end
     end
 end
+
+-- v2.11.1: the raid marker bar only in a group.
+do
+    local V = {
+        ["MARKERS ONLY IN A GROUP"] = { deDE = "MARKER NUR IN DER GRUPPE", esES = "MARCAS SOLO EN GRUPO", frFR = "MARQUES EN GROUPE SEULEMENT", itIT = "SEGNI SOLO IN GRUPPO", ptBR = "MARCAS SÓ EM GRUPO", ruRU = "МЕТКИ ТОЛЬКО В ГРУППЕ", koKR = "파티에서만 징표 바", zhCN = "仅在队伍中显示标记条", zhTW = "僅在隊伍中顯示標記列" },
+        ["Markers only in a group"] = { deDE = "Marker nur in der Gruppe", esES = "Marcas solo en grupo", frFR = "Marques en groupe seulement", itIT = "Segni solo in gruppo", ptBR = "Marcas só em grupo", ruRU = "Метки только в группе", koKR = "파티에서만 징표 바", zhCN = "仅在队伍中显示标记条", zhTW = "僅在隊伍中顯示標記列" },
+        ["The raid marker bar hides while you are alone."] = { deDE = "Die Raid-Marker-Leiste ist ausgeblendet, solange du allein bist.", esES = "La barra de marcas se oculta mientras estás solo.", frFR = "La barre des marques est masquée tant que tu es seul.", itIT = "La barra dei segni è nascosta quando sei da solo.", ptBR = "A barra de marcas fica oculta enquanto você está sozinho.", ruRU = "Полоса меток скрыта, пока ты один.", koKR = "혼자일 때는 징표 바를 숨깁니다.", zhCN = "独自一人时隐藏标记条。", zhTW = "獨自一人時隱藏標記列。" },
+        ["The raid marker bar also shows while you are alone."] = { deDE = "Die Raid-Marker-Leiste ist auch zu sehen, wenn du allein bist.", esES = "La barra de marcas también se muestra cuando estás solo.", frFR = "La barre des marques reste visible même quand tu es seul.", itIT = "La barra dei segni si vede anche quando sei da solo.", ptBR = "A barra de marcas também aparece quando você está sozinho.", ruRU = "Полоса меток видна, даже когда ты один.", koKR = "혼자일 때도 징표 바를 표시합니다.", zhCN = "独自一人时也显示标记条。", zhTW = "獨自一人時也顯示標記列。" },
+    }
+    for key, t in pairs(V) do
+        for code, v in pairs(t) do
+            local tbl = FBP_LOCALES[code]
+            if tbl and tbl[key] == nil then tbl[key] = v end
+        end
+    end
+end

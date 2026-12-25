@@ -1,6 +1,6 @@
 ForeverBots Panel — README
 =========================
-Версия 2.11.0 · WoW Forever / PlayerbotV2
+Версия 2.11.1 · WoW Forever / PlayerbotV2
 Автор: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 ЧТО ДЕЛАЕТ АДДОН

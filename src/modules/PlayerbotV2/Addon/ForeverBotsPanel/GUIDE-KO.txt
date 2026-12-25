@@ -1,6 +1,6 @@
 ForeverBots Panel — 사용자 안내서
 ==================================
-버전 2.11.0 · WoW Forever / PlayerbotV2
+버전 2.11.1 · WoW Forever / PlayerbotV2
 
 패널 열기와 설정
 ----------------
@@ -59,7 +59,8 @@ Turn In All은 완료하지 않은 봇이 있으면 경고합니다. Alts에는 
 지정합니다.
 
 공격대 징표 바는 대상에 8개 징표 중 하나를 지정합니다. 다시 클릭하거나 우클릭하면 제거하고 X는 대상의 징표를 지웁니다.
-공격대에서는 공대장과 부공대장만 징표를 지정할 수 있습니다. 옵션 또는 /fbp marks off|mini|always로 설정하세요.
+공격대에서는 공대장과 부공대장만 징표를 지정할 수 있습니다. 옵션 또는 /fbp marks off|mini|always|group로 설정하세요.
+/fbp marks group은 혼자일 때 바를 숨깁니다.
 
 유용한 명령: /fbp, /fbp bots, /fbp settings, /fbp mini, /fbp full, /fbp lock, /fbp unlock, /fbp scale 0.6-1.5,
 /fbp miniscale 0.6-2.0, /fbp minimap, /fbp echo on|off, /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw,

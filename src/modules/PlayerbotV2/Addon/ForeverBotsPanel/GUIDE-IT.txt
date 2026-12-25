@@ -1,6 +1,6 @@
 ForeverBots Panel — Guida utente
 ================================
-Versione 2.11.0 · WoW Forever / PlayerbotV2
+Versione 2.11.1 · WoW Forever / PlayerbotV2
 
 APERTURA E IMPOSTAZIONI
 -----------------------
@@ -60,7 +60,8 @@ sono in Associazione tasti → AddOns.
 
 La barra marker assegna uno degli otto simboli al bersaglio. Clicca di nuovo il simbolo o fai clic destro per rimuoverlo;
 X cancella il marker. Nei raid possono assegnarli solo il leader e gli assistenti. Configurala nelle opzioni o con
-/fbp marks off|mini|always.
+/fbp marks off|mini|always|group.
+/fbp marks group nasconde la barra quando sei da solo.
 
 Comandi utili: /fbp, /fbp bots, /fbp settings, /fbp mini, /fbp full, /fbp lock, /fbp unlock, /fbp scale 0.6-1.5,
 /fbp miniscale 0.6-2.0, /fbp minimap, /fbp echo on|off, /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw,

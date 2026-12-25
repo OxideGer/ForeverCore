@@ -917,6 +917,7 @@ pages.details = {
                 if b then StaticPopup_Show("FBPANEL_MGR_DELETE", T("Delete %s for good? The character and its gear are gone."):format(b.name), nil, b.name) end
             end),
         }
+        UI.MarkAsk(p.b.delete)
         p.bw = w3
         p.hint = UI.NewText(p, 9, UI.THEME.muted)
         p.hint:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
@@ -1187,6 +1188,7 @@ pages.quests = {
             local q, bot = PickedQuest(), SelectedBot()
             if q and bot then StaticPopup_Show("FBPANEL_MGR_DROPQUEST", T("Have %s drop \"%s\"?"):format(bot.name, q.title), nil, q.id) end
         end)
+        UI.MarkAsk(p.drop)
         for i, b in ipairs({ p.accept, p.turnin, p.share, p.drop }) do b:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", (i - 1) * (bw + 4), 0) end
     end,
     refresh = function(bot)
@@ -2032,6 +2034,7 @@ sections.gquests = {
         for i, t in ipairs(tools) do
             local b = IconButton(p, bw, 28, t[1], t[2], t[3], t[4], t[5])
             b:SetPoint("TOPLEFT", p, "TOPLEFT", (i - 1) * (bw + 4), -40)
+            if t[1] == "Abandon All" then UI.MarkAsk(b) end
             p.tools[i] = b
         end
         -- use an object near the bots: crates, flowers, braziers ("use <name>" as a group order)
