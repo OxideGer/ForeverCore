@@ -2144,6 +2144,25 @@ bool ScriptMgr::OnInstanceEncounterCheck(InstanceMap* map)
     return false;
 }
 
+bool ScriptMgr::CanEnterInstance(InstanceMap const* map, Player const* player)
+{
+    ASSERT(map);
+    ASSERT(player);
+
+    FOR_SCRIPTS_RET(WorldScript, itr, end, true)
+        if (!itr->second->CanEnterInstance(map, player))
+            return false;
+
+    return true;
+}
+
+void ScriptMgr::OnGetInstancePlayerCapacity(InstanceMap const* map, uint32& capacity)
+{
+    ASSERT(map);
+
+    FOREACH_SCRIPT(WorldScript)->OnGetInstancePlayerCapacity(map, capacity);
+}
+
 void ScriptMgr::OnGameEventStart(uint16 eventId)
 {
     FOREACH_SCRIPT(WorldScript)->OnGameEventStart(eventId);
@@ -2982,6 +3001,15 @@ void WorldScript::OnInstanceMapLoad(InstanceMap* /*map*/, char const* /*saveData
 bool WorldScript::OnInstanceEncounterCheck(InstanceMap* /*map*/)
 {
     return false;
+}
+
+bool WorldScript::CanEnterInstance(InstanceMap const* /*map*/, Player const* /*player*/)
+{
+    return true;
+}
+
+void WorldScript::OnGetInstancePlayerCapacity(InstanceMap const* /*map*/, uint32& /*capacity*/)
+{
 }
 
 void WorldScript::OnGameEventStart(uint16 /*eventId*/)

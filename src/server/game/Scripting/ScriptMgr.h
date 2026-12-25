@@ -348,6 +348,16 @@ class TC_GAME_API WorldScript : public ScriptObject
         // them, so the limit cannot block resurrections on a map without a script.
         virtual bool OnInstanceEncounterCheck(InstanceMap* map);
 
+        // Called when a player (never a GM) is about to enter an instance map and the core's own checks for free places passed.
+        // Return false to refuse; the player is told the instance is full. Read-only: the player is not on the map yet.
+        virtual bool CanEnterInstance(InstanceMap const* map, Player const* player);
+
+        // Called whenever the core or a module asks how many players (GMs not counted) an instance map lets in. `capacity` starts with
+        // the map's own player count or Instance.MaxPlayers.*; raise it to let more in.
+        // A lower value is ignored. Called from any thread, so keep it cheap, read-only and thread-safe,
+        // and do not call InstanceMap::GetPlayerCapacity() back.
+        virtual void OnGetInstancePlayerCapacity(InstanceMap const* map, uint32& capacity);
+
         // Called after a game event (game_event table) started, once its spawns, quests, vendors and SmartAI scripts
         // were applied (world thread). Do not kill, despawn, delete, remove from the world or end combat inside the
         // hook; defer it to the next update, the same rule as the AllCreatureScript hooks.
@@ -1501,6 +1511,8 @@ class TC_GAME_API ScriptMgr
         void OnAfterReload(std::string_view command);
         void OnInstanceMapLoad(InstanceMap* map, char const* saveData);
         bool OnInstanceEncounterCheck(InstanceMap* map);
+        bool CanEnterInstance(InstanceMap const* map, Player const* player);
+        void OnGetInstancePlayerCapacity(InstanceMap const* map, uint32& capacity);
         void OnGameEventStart(uint16 eventId);
         void OnGameEventStop(uint16 eventId);
 
