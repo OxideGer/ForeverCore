@@ -69,6 +69,7 @@ public:
     static bool HandleReloadCommand(ChatHandler* handler)
     {
         sObjectMgr->LoadShop();
+        sScriptMgr->OnShopReload();
         handler->PSendSysMessage("OK shop reloaded: %u tabs, %u products", uint32(sObjectMgr->GetShopGroups().size()), uint32(sObjectMgr->GetShopProducts().size()));
         return true;
     }
