@@ -56,7 +56,7 @@ namespace
     constexpr uint32 DefaultAuctioneer = 142062;        // Madam Gosu, Black Market Liaison
     constexpr uint32 FallbackDisplay = 7172;            // a goblin every client has
     // Booty Bay, Gadgetzan and Everlook, next to the auctioneers there
-    constexpr char const* DefaultSpawns = "0 -14412.8 527.1 7.7 4.14; 1 -7236.1 -3808.9 -1.1 0.02; 1 6768.9 -4676.9 723.9 0.91";
+    constexpr char const* DefaultSpawns = "0 -14423.5 519.6 5.0 5.2; 1 -7236.1 -3808.9 -1.1 0.02; 1 6768.9 -4676.9 723.9 0.91";
 
     uint32 Number(char const* key, int32 standard, int32 low, int32 high)
     {
