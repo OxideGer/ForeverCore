@@ -23,9 +23,13 @@
 #include "Log.h"
 #include "NPCPackets.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 
 void WorldSession::HandleBlackMarketOpen(WorldPackets::BlackMarket::BlackMarketOpen& blackMarketOpen)
 {
+    if (sScriptMgr->OnBlackMarketOpen(this, blackMarketOpen))
+        return;
+
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(blackMarketOpen.Guid, UNIT_NPC_FLAG_BLACK_MARKET, UNIT_NPC_FLAG_2_BLACK_MARKET_VIEW);
     if (!unit)
     {
@@ -51,6 +55,9 @@ void WorldSession::SendBlackMarketOpenResult(ObjectGuid guid, Creature* /*auctio
 
 void WorldSession::HandleBlackMarketRequestItems(WorldPackets::BlackMarket::BlackMarketRequestItems& blackMarketRequestItems)
 {
+    if (sScriptMgr->OnBlackMarketRequestItems(this, blackMarketRequestItems))
+        return;
+
     if (!sBlackMarketMgr->IsEnabled())
         return;
 
@@ -68,6 +75,9 @@ void WorldSession::HandleBlackMarketRequestItems(WorldPackets::BlackMarket::Blac
 
 void WorldSession::HandleBlackMarketBidOnItem(WorldPackets::BlackMarket::BlackMarketBidOnItem& blackMarketBidOnItem)
 {
+    if (sScriptMgr->OnBlackMarketBid(this, blackMarketBidOnItem))
+        return;
+
     if (!sBlackMarketMgr->IsEnabled())
         return;
 

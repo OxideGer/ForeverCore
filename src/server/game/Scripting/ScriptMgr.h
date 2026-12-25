@@ -84,6 +84,13 @@ struct QuestObjective;
 struct SceneTemplate;
 struct WorldStateTemplate;
 
+namespace WorldPackets::BlackMarket
+{
+    class BlackMarketBidOnItem;
+    class BlackMarketOpen;
+    class BlackMarketRequestItems;
+}
+
 namespace Trinity::ChatCommands { struct ChatCommandBuilder; }
 
 enum BattlegroundTypeId : uint32;
@@ -723,6 +730,28 @@ class TC_GAME_API CommandScript : public ScriptObject
 
         // Should return a pointer to a valid command table (ChatCommand array) to be used by ChatHandler.
         virtual std::span<Trinity::ChatCommands::ChatCommandBuilder const> GetCommands() const = 0;
+};
+
+// Lets a module answer for the Black Market window. The first script that returns true has answered; with no script (or false from
+// all) the core's own Black Market does. World thread.
+class TC_GAME_API BlackMarketScript : public ScriptObject
+{
+    protected:
+
+        explicit BlackMarketScript(char const* name) noexcept;
+
+    public:
+
+        ~BlackMarketScript();
+
+        // Called when a player opens the Black Market window of a creature.
+        virtual bool OnBlackMarketOpen(WorldSession* session, WorldPackets::BlackMarket::BlackMarketOpen const& packet);
+
+        // Called when the window asks for the current auctions.
+        virtual bool OnBlackMarketRequestItems(WorldSession* session, WorldPackets::BlackMarket::BlackMarketRequestItems const& packet);
+
+        // Called when a player bids.
+        virtual bool OnBlackMarketBid(WorldSession* session, WorldPackets::BlackMarket::BlackMarketBidOnItem const& packet);
 };
 
 class TC_GAME_API WeatherScript : public ScriptObject
@@ -1578,6 +1607,12 @@ class TC_GAME_API ScriptMgr
     public: /* CommandScript */
 
         std::vector<Trinity::ChatCommands::ChatCommandBuilder> GetChatCommands();
+
+    public: /* BlackMarketScript */
+
+        bool OnBlackMarketOpen(WorldSession* session, WorldPackets::BlackMarket::BlackMarketOpen const& packet);
+        bool OnBlackMarketRequestItems(WorldSession* session, WorldPackets::BlackMarket::BlackMarketRequestItems const& packet);
+        bool OnBlackMarketBid(WorldSession* session, WorldPackets::BlackMarket::BlackMarketBidOnItem const& packet);
 
     public: /* WeatherScript */
 

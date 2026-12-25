@@ -1940,6 +1940,30 @@ std::vector<Trinity::ChatCommands::ChatCommandBuilder> ScriptMgr::GetChatCommand
     return table;
 }
 
+bool ScriptMgr::OnBlackMarketOpen(WorldSession* session, WorldPackets::BlackMarket::BlackMarketOpen const& packet)
+{
+    FOR_SCRIPTS(BlackMarketScript, itr, end)
+        if (itr->second->OnBlackMarketOpen(session, packet))
+            return true;
+    return false;
+}
+
+bool ScriptMgr::OnBlackMarketRequestItems(WorldSession* session, WorldPackets::BlackMarket::BlackMarketRequestItems const& packet)
+{
+    FOR_SCRIPTS(BlackMarketScript, itr, end)
+        if (itr->second->OnBlackMarketRequestItems(session, packet))
+            return true;
+    return false;
+}
+
+bool ScriptMgr::OnBlackMarketBid(WorldSession* session, WorldPackets::BlackMarket::BlackMarketBidOnItem const& packet)
+{
+    FOR_SCRIPTS(BlackMarketScript, itr, end)
+        if (itr->second->OnBlackMarketBid(session, packet))
+            return true;
+    return false;
+}
+
 void ScriptMgr::OnWeatherChange(Weather* weather, WeatherState state, float grade)
 {
     ASSERT(weather);
@@ -3324,6 +3348,29 @@ CommandScript::CommandScript(char const* name) noexcept
 
 CommandScript::~CommandScript() = default;
 
+BlackMarketScript::BlackMarketScript(char const* name) noexcept
+    : ScriptObject(name)
+{
+    ScriptRegistry<BlackMarketScript>::Instance()->AddScript(this);
+}
+
+BlackMarketScript::~BlackMarketScript() = default;
+
+bool BlackMarketScript::OnBlackMarketOpen(WorldSession* /*session*/, WorldPackets::BlackMarket::BlackMarketOpen const& /*packet*/)
+{
+    return false;
+}
+
+bool BlackMarketScript::OnBlackMarketRequestItems(WorldSession* /*session*/, WorldPackets::BlackMarket::BlackMarketRequestItems const& /*packet*/)
+{
+    return false;
+}
+
+bool BlackMarketScript::OnBlackMarketBid(WorldSession* /*session*/, WorldPackets::BlackMarket::BlackMarketBidOnItem const& /*packet*/)
+{
+    return false;
+}
+
 WeatherScript::WeatherScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -4045,6 +4092,7 @@ template class TC_GAME_API ScriptRegistry<AreaTriggerScript>;
 template class TC_GAME_API ScriptRegistry<BattlefieldScript>;
 template class TC_GAME_API ScriptRegistry<OutdoorPvPScript>;
 template class TC_GAME_API ScriptRegistry<CommandScript>;
+template class TC_GAME_API ScriptRegistry<BlackMarketScript>;
 template class TC_GAME_API ScriptRegistry<WeatherScript>;
 template class TC_GAME_API ScriptRegistry<AuctionHouseScript>;
 template class TC_GAME_API ScriptRegistry<ConditionScript>;
