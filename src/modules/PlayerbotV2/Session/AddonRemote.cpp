@@ -5,6 +5,7 @@
 #include "AddonRemoteAccess.h"
 #include "RemoteCamp.h"
 #include "RemotePrep.h"
+#include "BotWardrobe.h"
 #include "GroupOrders.h"
 #include "RemoteSupply.h"
 
@@ -1104,6 +1105,8 @@ void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vec
         RemoteSupply::Dispatch(sess, seq, mtype, fields, wire);
     else if (GroupOrders::Handles(mtype))
         GroupOrders::Dispatch(sess, seq, mtype, fields, wire);
+    else if (BotWardrobe::Handles(mtype))
+        BotWardrobe::Dispatch(sess, seq, mtype, fields, wire);
     else if (RemotePrep::Handles(mtype))
         RemotePrep::Dispatch(sess, seq, mtype, fields, wire);
 }
@@ -1117,6 +1120,7 @@ void OnSessionLogout(uint32 account)
     RemoteSupply::OnSessionLogout(account);
     RemotePrep::OnSessionLogout(account);
     GroupOrders::OnSessionLogout(account);
+    BotWardrobe::OnSessionLogout(account);
 }
 
 } // namespace Playerbot::V2::AddonRemote

@@ -41,6 +41,8 @@ Created by Tempritscher (OxideGer).
 | `Playerbot.Remote.Prep.PotionDelivery` | 0 | Prepare: potions no vendor in reach sells are delivered; the bot pays the vendor price. |
 | `Playerbot.Remote.GetItems.Enable` | 0 | All Bots: Give to Me and Mail to Me. |
 | `Playerbot.Remote.GoLoot.Enable` | 0 | Go Loot, once or until the player logs out. With group loot rules the corpses on the asking player's turn are released to the bots; another player's stay his. |
+| `Playerbot.Remote.Wardrobe.Enable` | 0 | A fixed look per companion and slot. |
+| `Playerbot.Remote.Wardrobe.AltBots.Enable` | 0 | The same for own alts logged in as bots. Shown over their own transmog outfits, which are never changed. Off: `LOOK_GET` and `LOOK_SET` answer `own` for them. |
 
 ## 2. The wire format (for add-on authors)
 
@@ -209,6 +211,7 @@ New (under `src/modules/PlayerbotV2` unless noted):
 | `src/server/game/Spells/ClassicCampPlacements.h` | camp placement table, moved out of `classic_go_scripts.cpp` (unchanged) |
 | `Api/RemoteSupplyRules.h`, `Session/RemoteSupply.h/.cpp` | supply planner, vendor / repair / gather index, vendor runs, path cache (2 min) |
 | `Api/RemotePrepRules.h`, `Session/RemotePrep.h/.cpp` | Prepare for Adventure checks, buy amounts, central camp status |
+| `Session/BotWardrobe.h/.cpp` | fixed looks: item search, storage, applied at bot login |
 | `tests/game/ClassicRemote{Inventory,Equip,Profession,Camp,Supply,Prep,Scenarios}.cpp` | unit tests |
 
 Changed:
