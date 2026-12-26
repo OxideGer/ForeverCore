@@ -25,14 +25,14 @@ local EVENT = {
     progress = "is making progress", died = "died and comes back", mailed = "is done and mailed it to you", failed = "gave the order up",
     cancelled = "order cancelled", called = "was called back, order over", returned = "is back in your group",
     fetch = "gets a part", buy = "buys a part from a vendor", make = "is crafting", auction = "buys a part at the auction house",
-    pickup = "takes a part from the mailbox",
+    pickup = "takes a part from the mailbox", tomail = "has everything and goes to a mailbox",
     lost = "did not get back to you", refused = "does not take the order", joined = "joined your guild",
 }
-local WHY = { bags = "had it in its bags", craft = "makes it itself", mail = "the mail failed", map = "had to leave the continent",
+local WHY = { bags = "had it in its bags", craft = "makes it itself", mail = "the mail failed", nobox = "could not get to a mailbox", map = "had to leave the continent",
               source = "found no more of it", stuck = "got stuck making it", time = "took too long",
               unknown = "does not know this item", bound = "soulbound", owned = "belongs to another player",
               not_guild = "only takes orders from its guild or group", in_group = "is busy with its group", busy = "already works for someone else" }
-local STATE = { work = "working", mail = "mailing", wait = "waits: bot or you offline", back = "on its way back" }
+local STATE = { work = "working", mail = "mailing", tomail = "on the way to the mailbox", wait = "waits: bot or you offline", back = "on its way back" }
 local BAD = { died = true, failed = true, lost = true, refused = true }
 
 local od = { caps = nil, bots = {}, orders = {}, log = {}, fail = nil, picked = nil, item = nil, itemText = "", count = 20, leftOff = 0, rightOff = 0,
@@ -367,12 +367,12 @@ function Refresh()
                 r.stop:Hide()
                 r.tip = { e.name, r.name:GetText() .. (e.detail ~= "" and ("\n" .. r.sub:GetText()) or "") }
             else
-                local running = e.state == "work" or e.state == "wait"
+                local running = e.state == "work" or e.state == "tomail" or e.state == "wait"
                 r.bot = running and e.bot or nil
                 r.name:SetText(e.name .. (e.item > 0 and (": " .. ItemName(e.item) .. " " .. e.have .. "/" .. e.want) or ""))
                 local sub = T(STATE[e.state] or e.state)
                 if e.zone ~= "" then sub = sub .. "  ·  " .. e.zone end
-                if e.spots > 1 then sub = sub .. "  ·  " .. T("place %d of %d"):format(e.spot, e.spots) end
+                if e.spots > 1 and e.state ~= "tomail" then sub = sub .. "  ·  " .. T("place %d of %d"):format(e.spot, e.spots) end
                 if e.away then sub = sub .. "  ·  " .. T("away from the group") end
                 if e.secs >= 60 then sub = sub .. "  ·  " .. T("%d min"):format(math.floor(e.secs / 60)) end
                 r.sub:SetText(sub)

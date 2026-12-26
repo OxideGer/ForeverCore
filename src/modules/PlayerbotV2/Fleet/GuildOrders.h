@@ -37,6 +37,9 @@ bool FarmSpot(std::uint64_t bot_low, std::uint32_t map_id, float& x, float& y, f
 // The present step of the order is done standing at its spot (buying, making, taking mail): how close, 0 = it roams there. Any thread.
 float StandWithin(std::uint64_t bot_low);
 
+// The count is there and the bot is on its way to a mailbox. Any thread.
+bool ToMailbox(std::uint64_t bot_low);
+
 // The node entries (gameobject template ids) that give the bot's order item. Any thread; empty when none.
 bool IsOrderNode(std::uint64_t bot_low, std::uint32_t go_entry);
 
@@ -58,7 +61,7 @@ struct View
     std::uint64_t bot = 0;
     std::string bot_name;
     std::uint32_t item = 0, have = 0, want = 0;
-    char const* state = "";          // work, mail, wait (bot or player offline), back
+    char const* state = "";          // work, tomail (walks to a mailbox), mail, wait (bot or player offline), back
     bool away = false;
     std::uint32_t spot = 0, spots = 0, seconds = 0;
     std::string zone;
@@ -69,7 +72,7 @@ std::vector<View> OrdersOf(ObjectGuid player);
 bool Cancel(ObjectGuid player, std::uint64_t bot_low);
 
 // One line of the order log: taken, left, spot, fetch, buy, make, auction, pickup (the steps of a recipe: item and counts are the
-// part's), progress, died, mailed, failed, cancelled, called, returned, lost, joined.
+// part's), progress, died, tomail (on the way to a mailbox), mailed, failed, cancelled, called, returned, lost, joined.
 struct LogRow
 {
     std::uint64_t at = 0;            // unix time
@@ -88,6 +91,13 @@ void OnLog(void (*sink)(ObjectGuid player, LogRow const& row));
 // (GuildOrder::RecruitRefusal); a guild master says so by whisper. `answer_invite`: the game's own invite follows (guild invite by
 // name), the bot only leaves its guild now and accepts it when it is there.
 char const* TakeIntoGuild(Player* player, Player* bot, bool answer_invite);
+
+// Something the bot carries for the player, made on another way (a craft order): it walks to a mailbox with it and mails it there.
+// False when it cannot (orders off, busy with an order, no mailbox on its map). World thread only.
+bool Deliver(Player* bot, ObjectGuid player, std::string const& player_name, std::uint32_t item, std::uint32_t count);
+
+// A mail with the item went out (Api mail_send_item): the order counts what was really sent. Any thread.
+void OnMailSent(std::uint64_t bot_low, ObjectGuid receiver, std::uint32_t item_entry, std::uint32_t count);
 
 // Test helpers for the dev commands (.playerbot orderfor / orders / orderpick), world thread only.
 std::string Describe(std::uint64_t bot_low);           // one line on the bot's order, "no order" when none

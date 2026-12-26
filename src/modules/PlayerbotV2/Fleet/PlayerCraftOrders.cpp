@@ -1,5 +1,6 @@
 #include "PlayerCraftOrders.h"
 
+#include "GuildOrders.h"
 #include "../Api/BotTradeShop.h"
 #include "../Bot/BotIntent.h"
 #include "../Bot/BotIntentEmitter.h"
@@ -436,6 +437,12 @@ void Tick(std::uint32_t now_ms)
                             else
                                 Finish(j, bot, fmt::format("I made {}. Open a trade with me and I'll hand it over.", link));
                         }
+                        done = true;
+                    }
+                    else if (GuildOrders::Deliver(bot, j.requester_guid, j.requester, j.item, std::min(crafted, j.wanted)))
+                    {
+                        TC_LOG_INFO("playerbot.v2", "[craft_order] bot {} for {}: {} x{} made, on to a mailbox", j.bot, j.requester, j.item,
+                                    std::min(crafted, j.wanted));
                         done = true;
                     }
                     else

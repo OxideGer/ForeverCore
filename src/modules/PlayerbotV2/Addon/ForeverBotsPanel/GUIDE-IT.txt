@@ -1,6 +1,6 @@
 ForeverBots Panel — Guida utente
 ================================
-Versione 2.12.0-beta7 · WoW Forever / PlayerbotV2
+Versione 2.12.0-beta8 · WoW Forever / PlayerbotV2
 
 APERTURA E IMPOSTAZIONI
 -----------------------

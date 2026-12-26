@@ -737,6 +737,7 @@ Playerbot.GuildOrders.MaxCount = 100
 # makes the parts first (ore -> bars -> the item, up to five recipes deep). Each part comes from its bags, its mailbox, a herb or ore
 # node, a recipe it knows, a vendor (paid by the bot), or creatures that drop it or carry it as a skin (Skinning). It walks to a forge,
 # an anvil or a fire when the recipe asks for one. The log shows every step. 0 (default) = only what it can make from its bags.
+# A bot that has everything walks to the nearest mailbox and mails it there. In your group it leaves for that and comes back.
 # AuctionMaxGold = with CraftParts, the most gold of its own one order may spend at the auction house, and only for what it can get in no
 # other way (stackable goods only). 0 (default) = never.
 Playerbot.GuildOrders.CraftParts = 0

@@ -1,5 +1,7 @@
 #include "GuildOrders.h"
 
+#include "../Api/BotTradeShop.h"
+
 #include "PlayerCraftOrders.h"
 #include "ProfessionTrainer.h"
 #include "../Bot/BotIntent.h"
@@ -97,8 +99,13 @@ struct Order
     std::uint32_t offline_since_ms = 0;
     std::uint32_t last_have = 0;
     std::uint32_t mail_ms = 0;
-    std::uint32_t before_mail = 0;
+    std::uint32_t sent = 0;            // of the count, really mailed (OnMailSent)
     bool mailing = false;
+    // The count is there: the mailboxes it walks to, nearest first (empty = not on its way). The farm spots stay as they are.
+    std::vector<go::Spot> boxes;
+    std::size_t box = 0;
+    std::uint32_t box_map = 0;
+    std::uint32_t box_since_ms = 0;
     bool away = false;                 // left the player's group for it, comes back when it ends
     std::uint32_t quarter = 0;         // of the count, for the log
     std::uint32_t resumed_ms = 0;      // taken up again after a login (0 = no)
@@ -1005,6 +1012,34 @@ void LeaveGroup(Player* bot)
         g->RemoveMember(bot->GetGUID());
 }
 
+// An order whose items are all in the bags: nothing to get, only the way to a mailbox (Tick). World thread, g_mutex not held.
+void TakeReady(Player* bot, ObjectGuid player, std::string const& player_name, std::uint32_t item, std::uint32_t want, std::uint32_t have,
+               bool away, char const* event, std::string const& detail)
+{
+    std::uint32_t const now_ms = GameTime::GetGameTimeMS();
+    Order o;
+    o.bot = bot->GetGUID().GetCounter();
+    o.player = player;
+    o.player_name = player_name;
+    o.item = item;
+    o.want = want;
+    o.map = bot->GetMapId();
+    o.started_ms = o.last_gain_ms = o.spot_since_ms = now_ms;
+    o.last_have = have;
+    o.quarter = go::Quarter(have, want);
+    o.away = away;
+    if (std::string_view(event) == "resumed")
+        o.resumed_ms = std::max(now_ms, 1u);
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (auto old = g_orders.find(o.bot); old != g_orders.end())
+            o.away = o.away || old->second.away;   // still off for the order this one replaces
+        g_orders[o.bot] = o;
+    }
+    SaveOrder(o);
+    LogOrder(o, event, have, detail);
+}
+
 void Handle(Inbox const& in, std::uint32_t now_ms)
 {
     Player* player = ObjectAccessor::FindConnectedPlayer(in.player);
@@ -1082,25 +1117,9 @@ void Handle(Inbox const& in, std::uint32_t now_ms)
     }
 
     std::uint32_t const want = req.count;
-    std::uint32_t const have = bot->GetItemCount(item, false);
-    if (have >= want)
+    if (std::uint32_t const have = bot->GetItemCount(item, false); have >= want)
     {
-        Order o;
-        o.bot = id;
-        o.player = in.player;
-        o.player_name = to;
-        o.item = item;
-        o.want = want;
-        o.map = bot->GetMapId();
-        o.started_ms = o.last_gain_ms = o.spot_since_ms = now_ms;
-        o.last_have = have;
-        Say(bot, to, fmt::format("I already have {} x{}, mailing them to you.", Link(item), want));
-        TC_LOG_INFO("playerbot.v2", "[guild_order] {} takes {} x{} for {} from its bags", bot->GetName(), item, want, to);
-        LogOrder(o, "taken", have, "bags");
-        std::lock_guard<std::mutex> lock(g_mutex);
-        if (auto old = g_orders.find(id); old != g_orders.end())
-            o.away = old->second.away;   // still off for the order this one replaces
-        g_orders[id] = std::move(o);
+        TakeReady(bot, in.player, to, item, want, have, false, "taken", "bags");
         return;
     }
 
@@ -1173,6 +1192,11 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
     std::string const to = player->GetName();
     std::uint32_t const now_ms = GameTime::GetGameTimeMS();
     std::uint32_t const have = bot->GetItemCount(item, false);
+    if (have >= want)   // taken up again with everything in the bags: only the mail is left
+    {
+        TakeReady(bot, player_guid, to, item, want, have, was_away, resume ? "resumed" : "taken", "bags");
+        return;
+    }
 
     auto sources = std::make_shared<Sources>();
     if (rows)
@@ -1314,7 +1338,7 @@ bool MailOut(Player* bot, Order& o, std::uint32_t now_ms)
 {
     std::uint32_t left = o.want;
     std::uint32_t sent = 0;
-    o.before_mail = bot->GetItemCount(o.item, false);
+    o.sent = 0;
     for (Item* it : bot->GetItemListByEntry(o.item, false))
     {
         if (!left)
@@ -1331,6 +1355,11 @@ bool MailOut(Player* bot, Order& o, std::uint32_t now_ms)
     o.mailing = sent > 0;
     o.mail_ms = now_ms;
     return sent > 0;
+}
+
+std::vector<Place> Mailboxes(Player const* bot)
+{
+    return ObjectPlaces(bot, [](GameObjectTemplate const& t) { return t.type == GAMEOBJECT_TYPE_MAILBOX; });
 }
 
 // Orders of the database: read once, taken up again when the bot and the player are both here.
@@ -1513,8 +1542,7 @@ void Tick(std::uint32_t now_ms)
         if (o.mailing)
         {
             std::uint32_t const have = bot ? bot->GetItemCount(o.item, false) : 0;
-            std::uint32_t const gone = o.before_mail > have ? o.before_mail - have : 0;
-            if (bot && gone >= o.want)
+            if (o.sent >= o.want)
             {
                 tell(fmt::format("Done: mailed you {} x{}.", Link(o.item), o.want));
                 Ended(o, "mailed", o.want, now_ms);
@@ -1523,8 +1551,10 @@ void Tick(std::uint32_t now_ms)
             }
             if (now_ms - o.mail_ms > kMailWaitMs)
             {
-                tell(fmt::format("I have your {} but the mail failed. Ask me with \"order\" again, or trade me.", Link(o.item)));
-                Ended(o, "failed", have, now_ms, "mail");
+                tell(o.sent ? fmt::format("I mailed you {} of {} {}, the rest did not go out. Ask me with \"order\" again, or trade me.",
+                                          o.sent, o.want, Link(o.item))
+                            : fmt::format("I have your {} but the mail failed. Ask me with \"order\" again, or trade me.", Link(o.item)));
+                Ended(o, "failed", o.sent ? o.sent : have, now_ms, "mail");
                 it = g_orders.erase(it);
                 continue;
             }
@@ -1608,17 +1638,71 @@ void Tick(std::uint32_t now_ms)
         s.last_gain_ms = o.last_gain_ms;
         s.spot_since_ms = o.spot_since_ms;
         s.offline_since_ms = o.offline_since_ms;
-        switch (go::Next(s))
+        go::Step const step = go::Next(s);
+        if (bot && !o.boxes.empty() && (step != go::Step::Deliver || bot->GetMapId() != o.box_map))
+            o.boxes.clear();   // some of it is gone again, or it is on another map: from the start
+        switch (step)
         {
             case go::Step::Deliver:
-                if (!bot || !MailOut(bot, o, now_ms))
+            {
+                go::Post post = go::Post::GiveUp;
+                if (o.boxes.empty())
                 {
-                    tell(fmt::format("I have your {} x{} but couldn't mail it. Trade me and I'll hand it over.", Link(o.item), o.want));
-                    Ended(o, "failed", s.have, now_ms, "mail");
+                    if (bot->GetGroup() && !SameGroup(player, bot))
+                        break;   // busy with others: it goes when it is free
+                    for (Place const& p : Mailboxes(bot))
+                        o.boxes.push_back(p.spot);
+                    o.box = 0;
+                    o.box_map = bot->GetMapId();
+                    o.box_since_ms = now_ms;
+                    if (!o.boxes.empty())
+                    {
+                        std::string const zone = ZoneName(bot, o.boxes.front());
+                        tell(fmt::format("I have your {} x{}. I'm going to the mailbox in {} and mail it there.", Link(o.item), o.want, zone));
+                        LogOrder(o, "tomail", s.have, zone);
+                        if (bot->GetGroup())   // in your group it would stay at your side: it goes and comes back, as for a farm order
+                        {
+                            o.away = true;
+                            SaveOrder(o);
+                            leave.push_back(bot->GetGUID());
+                        }
+                        break;
+                    }
+                }
+                else
+                {
+                    go::Spot const& b = o.boxes[o.box];
+                    go::PostState p;
+                    p.box = o.box;
+                    p.boxes = o.boxes.size();
+                    p.dist = bot->GetExactDist(b.x, b.y, b.z);
+                    p.box_there = p.dist <= go::kBoxReach && bot->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_MAILBOX, 10.0f);
+                    p.busy = bot->isMoving() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false) || !bot->IsAlive();
+                    p.since_ms = o.box_since_ms;
+                    p.now_ms = now_ms;
+                    post = go::NextPost(p);
+                }
+                if (post == go::Post::Walk)
+                    break;
+                if (post == go::Post::NextBox)
+                {
+                    ++o.box;
+                    o.box_since_ms = now_ms;
+                    LogOrder(o, "tomail", s.have, ZoneName(bot, o.boxes[o.box]));
+                    break;
+                }
+                if (post == go::Post::GiveUp || !MailOut(bot, o, now_ms))
+                {
+                    TradeShop::StoreDelivery(bot, o.player, o.item);
+                    tell(post == go::Post::GiveUp
+                        ? fmt::format("I have your {} x{} but can't get to a mailbox. Trade me and I'll hand it over.", Link(o.item), o.want)
+                        : fmt::format("I have your {} x{} but couldn't mail it. Trade me and I'll hand it over.", Link(o.item), o.want));
+                    Ended(o, "failed", s.have, now_ms, post == go::Post::GiveUp ? "nobox" : "mail");
                     it = g_orders.erase(it);
                     continue;
                 }
                 break;
+            }
             case go::Step::NextSpot:
                 o.spot = go::SpotAfter(o.spot, o.spots.size());
                 o.spot_since_ms = now_ms;
@@ -1684,12 +1768,14 @@ std::vector<View> OrdersOf(ObjectGuid player)
         v.item = o.item;
         v.have = std::min(bot ? bot->GetItemCount(o.item, false) : o.last_have, o.want);
         v.want = o.want;
-        v.state = !bot ? "wait" : o.mailing ? "mail" : "work";
+        v.state = !bot ? "wait" : o.mailing ? "mail" : !o.boxes.empty() ? "tomail" : "work";
         v.away = o.away;
         v.spot = std::uint32_t(o.spots.empty() ? 0 : o.spot + 1);
         v.spots = std::uint32_t(o.spots.size());
         v.seconds = (now_ms - o.started_ms) / 1000u;
-        if (bot && o.spot < o.spots.size())
+        if (bot && o.box < o.boxes.size())
+            v.zone = ZoneName(bot, o.boxes[o.box]);
+        else if (bot && o.spot < o.spots.size())
             v.zone = ZoneName(bot, o.spots[o.spot]);
         out.push_back(std::move(v));
     }
@@ -1815,9 +1901,13 @@ bool FarmSpot(std::uint64_t bot_low, std::uint32_t map_id, float& x, float& y, f
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto it = g_orders.find(bot_low);
-    if (it == g_orders.end() || it->second.mailing || it->second.map != map_id || it->second.spot >= it->second.spots.size())
+    if (it == g_orders.end() || it->second.mailing)
         return false;
-    go::Spot const& s = it->second.spots[it->second.spot];
+    Order const& o = it->second;
+    bool const to_box = o.box < o.boxes.size();
+    if ((to_box ? o.box_map : o.map) != map_id || (!to_box && o.spot >= o.spots.size()))
+        return false;
+    go::Spot const& s = to_box ? o.boxes[o.box] : o.spots[o.spot];
     x = s.x;
     y = s.y;
     z = s.z;
@@ -1828,7 +1918,37 @@ float StandWithin(std::uint64_t bot_low)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto it = g_orders.find(bot_low);
-    return it != g_orders.end() && !it->second.mailing ? it->second.stand : 0.f;
+    return it == g_orders.end() || it->second.mailing ? 0.f : it->second.boxes.empty() ? it->second.stand : kNpcReach;
+}
+
+bool ToMailbox(std::uint64_t bot_low)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_orders.find(bot_low);
+    return it != g_orders.end() && !it->second.boxes.empty();
+}
+
+void OnMailSent(std::uint64_t bot_low, ObjectGuid receiver, std::uint32_t item_entry, std::uint32_t count)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_orders.find(bot_low);
+    if (it != g_orders.end() && it->second.mailing && it->second.item == item_entry && it->second.player == receiver)
+        it->second.sent += count;
+}
+
+bool Deliver(Player* bot, ObjectGuid player, std::string const& player_name, std::uint32_t item, std::uint32_t count)
+{
+    if (!Enabled() || !bot || !count || bot->GetItemCount(item, false) < count || Mailboxes(bot).empty())
+        return false;
+    if (bot->GetGroup() && !SameGroup(ObjectAccessor::FindConnectedPlayer(player), bot))
+        return false;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_orders.count(bot->GetGUID().GetCounter()))
+            return false;
+    }
+    TakeReady(bot, player, player_name, item, count, bot->GetItemCount(item, false), false, "taken", "bags");
+    return true;
 }
 
 bool IsOrderNode(std::uint64_t bot_low, std::uint32_t go_entry)

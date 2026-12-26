@@ -1,6 +1,6 @@
 ForeverBots Panel — 使用指南
 ============================
-版本 2.12.0-beta7 · WoW Forever / PlayerbotV2
+版本 2.12.0-beta8 · WoW Forever / PlayerbotV2
 
 開啟與設定
 ----------

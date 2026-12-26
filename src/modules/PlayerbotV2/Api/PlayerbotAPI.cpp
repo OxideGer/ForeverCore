@@ -5324,6 +5324,8 @@ Result API::mail_send_item(std::string const& recipient_name, ObjectGuid item_gu
         item->SetState(ITEM_CHANGED, p_);
     }
 
+    uint32 const sent_entry = attachment->GetEntry();
+    uint32 const sent_count = attachment->GetCount();
     attachment->SetOwnerGUID(info->Guid);
     attachment->SetState(ITEM_CHANGED);
     attachment->SaveToDB(trans);
@@ -5349,6 +5351,7 @@ Result API::mail_send_item(std::string const& recipient_name, ObjectGuid item_gu
                      deliver_delay);
     p_->SaveInventoryAndGoldToDB(trans);
     CharacterDatabase.CommitTransaction(trans);
+    ::Playerbot::V2::GuildOrders::OnMailSent(p_->GetGUID().GetCounter(), info->Guid, sent_entry, sent_count);
     return Result::Ok;
 }
 

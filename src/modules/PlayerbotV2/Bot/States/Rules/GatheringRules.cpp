@@ -370,7 +370,8 @@ bool GuildOrderGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&, 
     p.in_combat = s.in_combat() || s.recently_in_combat(3000);
     p.hp_pct = uint32(std::max(s.hp_pct(), 0));
     p.mana_pct = s.max_power(0) > 0 ? uint32(std::max(s.power_pct(0), 0)) : 100u;
-    p.free_slots = s.bag_free_slots();
+    // on the way to the mailbox full bags are no reason to stop: mailing empties them
+    p.free_slots = V2::GuildOrders::ToMailbox(s.guid().GetCounter()) ? 16u : uint32(s.bag_free_slots());
     if (V2::GuildOrder::Paused(p))
         return false;
     // Corpses to loot (a hunt order's kills): the loot rules (222) take them first, or the bot would run on to the next creature.

@@ -254,6 +254,36 @@ constexpr char const* RecruitRefusal(Recruit const& r)
     return nullptr;
 }
 
+// ---- Mailing it --------------------------------------------------------------------------------------------------------------------
+
+// The count is there: the bot walks to a mailbox and mails it there, never from the road.
+constexpr std::uint32_t kBoxGiveUpMs = 10u * 60u * 1000u;   // a mailbox not reached in this time: the next one
+constexpr float kBoxReach = 6.0f;
+
+enum class Post : std::uint8_t { Walk, Send, NextBox, GiveUp };
+
+struct PostState
+{
+    std::size_t box = 0;         // index of the mailbox it walks to
+    std::size_t boxes = 0;       // mailboxes known on its continent
+    float dist = 0.f;            // to that one
+    bool box_there = false;      // a mailbox really stands next to the bot
+    bool busy = false;           // walking, fighting or casting
+    std::uint32_t since_ms = 0;  // when it set off for this one
+    std::uint32_t now_ms = 0;
+};
+
+constexpr Post NextPost(PostState const& s)
+{
+    if (s.box >= s.boxes)
+        return Post::GiveUp;
+    if (s.dist <= kBoxReach && s.box_there)
+        return s.busy ? Post::Walk : Post::Send;
+    if ((s.dist <= kBoxReach && !s.busy) || s.now_ms - s.since_ms >= kBoxGiveUpMs)
+        return s.box + 1 < s.boxes ? Post::NextBox : Post::GiveUp;
+    return Post::Walk;
+}
+
 // A bot on its way or at its spot stops for these: a fight, low health or mana (it eats and drinks first), nearly full bags.
 struct Pause
 {

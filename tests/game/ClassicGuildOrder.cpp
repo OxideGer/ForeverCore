@@ -247,3 +247,29 @@ TEST_CASE("GuildOrder: taking a bot of another guild", "[guildorder]")
     x = r; x.others_bot = true;            CHECK(why(x) == "owned");
     x = r; x.is_bot = false;               CHECK(why(x) == "nobot");
 }
+
+TEST_CASE("GuildOrder: mails only at a mailbox", "[guildorder]")
+{
+    PostState s;
+    CHECK(NextPost(s) == Post::GiveUp);          // no mailbox on the map
+    s.boxes = 2; s.dist = 400.f; s.busy = true; s.since_ms = 1000; s.now_ms = 60000;
+    CHECK(NextPost(s) == Post::Walk);            // on the road
+    s.busy = false;
+    CHECK(NextPost(s) == Post::Walk);            // a stop to eat is no reason to mail or to give up
+    s.dist = 3.f; s.box_there = true; s.busy = true;
+    CHECK(NextPost(s) == Post::Walk);            // there, but still walking or in a fight
+    s.busy = false;
+    CHECK(NextPost(s) == Post::Send);
+    s.now_ms = s.since_ms + kBoxGiveUpMs;
+    CHECK(NextPost(s) == Post::Send);            // late, but there
+    s.box_there = false; s.now_ms = 60000;
+    CHECK(NextPost(s) == Post::NextBox);         // the place without its mailbox
+    s.dist = 400.f;
+    CHECK(NextPost(s) == Post::Walk);
+    s.now_ms = s.since_ms + kBoxGiveUpMs;
+    CHECK(NextPost(s) == Post::NextBox);         // not reached in time
+    s.box = 1;
+    CHECK(NextPost(s) == Post::GiveUp);
+    s.since_ms = 0xFFFFFF00u; s.now_ms = 0x100u; // the clock went round
+    CHECK(NextPost(s) == Post::Walk);
+}
