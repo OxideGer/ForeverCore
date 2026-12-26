@@ -363,7 +363,8 @@ bool GuildOrderGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&, 
     if (s.in_group() || s.is_in_instance() || s.in_battleground())
         return false;
     float x, y, z;
-    if (!V2::GuildOrders::FarmSpot(s.guid().GetCounter(), s.map_id(), x, y, z))
+    std::uint32_t map = 0;
+    if (!V2::GuildOrders::Goal(s.guid().GetCounter(), map, x, y, z))
         return false;
     V2::GuildOrder::Pause p;
     p.dead = !s.is_alive();
@@ -378,12 +379,51 @@ bool GuildOrderGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&, 
     return Services::Registry().peek_loot_size(s.bot_id()) <= 0;
 }
 
+// The order's node or prey `target` is walked to for at most `most_ms`; then it is left alone for ten minutes and false comes back. A node
+// on a ledge or in a cave the path does not reach held a bot for three hours (beta 2026-12-26: 26 of 100 Silverleaf, every spot
+// "gave nothing", because the nearest node beats the walk to the next spot).
+bool OrderChaseGoesOn(BotAI& ai, uint64 target, uint32 now_ms, uint32 most_ms)
+{
+    BotAI::OrderChase& c = ai.order_chase();
+    bool const paused = now_ms - c.seen_ms > 5000u;   // a fight or a meal came between: it starts afresh
+    c.seen_ms = now_ms;
+    if (c.target != target || paused)
+    {
+        c.target = target;
+        c.since_ms = now_ms;
+        return true;
+    }
+    if (now_ms - c.since_ms < most_ms)
+        return true;
+    c.skip = target;
+    c.skip_until_ms = now_ms + 10u * 60u * 1000u;
+    c.target = 0;
+    return false;
+}
+
+// The way to a far place of the order (a spot, a vendor, a mailbox). A long one goes by the travel graph (roads, flight masters, ships):
+// a walk along the bearing never got out of Booty Bay, it ran into the sea and gave up, and the bot idled in town with its order.
+bool OrderTravel(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& emit, float bx, float by, float bz, float x, float y, float z, uint32 now_ms)
+{
+    bool const far_off = std::hypot(x - bx, y - by) > 600.0f;
+    auto const plan = [&] { return States::DriveTravelPlanTo(s, ai, emit, bx, by, bz, s.map_id(), x, y, z, /*quest_goal=*/false); };
+    if (far_off && plan())
+        return true;
+    if (States::ChunkedWalkToward(s, ai, emit, x, y, z, "idle:guild_order_walk", now_ms))
+        return true;
+    return !far_off && plan();
+}
+
 bool GuildOrderFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, BotIntentEmitter& emit, uint32 now_ms)
 {
     float sx, sy, sz;
-    if (!V2::GuildOrders::FarmSpot(s.guid().GetCounter(), s.map_id(), sx, sy, sz))
+    std::uint32_t map = 0;
+    if (!V2::GuildOrders::Goal(s.guid().GetCounter(), map, sx, sy, sz))
         return false;
     float bx, by, bz; s.position(bx, by, bz);
+    // The way led over another continent (two ships from Booty Bay to Theramore and Menethil), or the bot used its hearthstone: on.
+    if (map != s.map_id())
+        return States::DriveTravelPlanTo(s, ai, emit, bx, by, bz, map, sx, sy, sz, /*quest_goal=*/false);
 
     // The order's present step is done standing somewhere (a vendor, a forge, the auctioneer, a mailbox): go there and wait. Fleet/
     // GuildOrders buys, casts and takes the mail from the world thread as soon as the bot stands there.
@@ -393,7 +433,7 @@ bool GuildOrderFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const
             return false;
         float const dist = std::sqrt((sx - bx) * (sx - bx) + (sy - by) * (sy - by) + (sz - bz) * (sz - bz));
         if (dist > 250.0f)
-            return States::ChunkedWalkToward(s, ai, emit, sx, sy, sz, "idle:guild_order_walk", now_ms);
+            return OrderTravel(s, ai, emit, bx, by, bz, sx, sy, sz, now_ms);
         if (dist > reach)
             emit.move_to(sx, sy, sz, /*run*/ true);
         ai.set_last_rule_fired(dist > reach ? "idle:guild_order_walk" : "idle:guild_order_stand");
@@ -422,8 +462,14 @@ bool GuildOrderFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const
             if (u.victim != ObjectGuid::Empty && u.victim != s.guid()) continue;   // someone else's fight
             if (V2::ShareMobs::LeaveMob(s, u) || V2::ShareMobs::LeaveElite(s, u)) continue;
             if (!V2::GuildOrders::IsOrderMob(me, u.entry)) continue;
+            if (ai.order_chase().skip == u.guid.GetCounter() && int32(now_ms - ai.order_chase().skip_until_ms) < 0) continue;
             float const d = std::hypot(u.x - bx, u.y - by);
             if (d < prey_d) { prey_d = d; prey = &u; }
+        }
+        if (prey && !OrderChaseGoesOn(ai, prey->guid.GetCounter(), now_ms, 45000u))
+        {
+            TC_LOG_INFO("playerbot.v2", "[guild_order] {} can't get at creature {} for its order, leaves it", s.name(), prey->entry);
+            prey = nullptr;
         }
         if (prey)
         {
@@ -454,6 +500,12 @@ bool GuildOrderFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const
         if (best && best_ours == ours && dsq >= best_dsq) continue;
         best = &obj; best_ours = ours; best_dsq = dsq;
     }
+    if (best && !OrderChaseGoesOn(ai, best->guid.GetCounter(), now_ms, 45000u))
+    {
+        TC_LOG_INFO("playerbot.v2", "[guild_order] {} can't get at node {} at ({:.0f},{:.0f},{:.0f}), leaves it", s.name(), best->entry, best->x, best->y, best->z);
+        ai.note_action_retry(BotAI::ActionKind::Gather, best->guid.GetCounter(), now_ms);
+        best = nullptr;
+    }
     if (best)
     {
         emit.move_to(best->x, best->y, best->z, /*run*/ true);
@@ -467,7 +519,7 @@ bool GuildOrderFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const
     if (dist > V2::GuildOrder::kSpotRadius)
     {
         if (dist > 250.0f)
-            return States::ChunkedWalkToward(s, ai, emit, sx, sy, sz, "idle:guild_order_walk", now_ms);
+            return OrderTravel(s, ai, emit, bx, by, bz, sx, sy, sz, now_ms);
         emit.move_to(sx, sy, sz, /*run*/ true);
         ai.set_last_rule_fired("idle:guild_order_walk");
         return true;

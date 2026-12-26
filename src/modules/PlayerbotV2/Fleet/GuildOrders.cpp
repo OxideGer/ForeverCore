@@ -2,7 +2,12 @@
 
 #include "../Api/BotTradeShop.h"
 
+#include "FishJobs.h"
+#include "GuildBankStock.h"
 #include "PlayerCraftOrders.h"
+#include "../Session/BotSessionMgr.h"
+#include "BotAccountMgr.h"
+#include "BotPool.h"
 #include "OrderCatalog.h"
 #include "ProfessionTrainer.h"
 #include "../Bot/BotIntent.h"
@@ -72,7 +77,18 @@ std::uint32_t MaxCount()
     return std::uint32_t(std::clamp(sConfigMgr->GetIntDefault("Playerbot.GuildOrders.MaxCount", 100, true), 1, 1000));
 }
 
+bool GuildBank()
+{
+    return sConfigMgr->GetBoolDefault("Playerbot.GuildOrders.GuildBank", false, true);
+}
+
 namespace {
+
+// An order also starts again after a restart, and its bot waits for the player afterwards, while the player is offline.
+bool WhileOffline()
+{
+    return sConfigMgr->GetBoolDefault("Playerbot.GuildOrders.WhileOffline", false, true);
+}
 
 namespace go = ::Playerbot::V2::GuildOrder;
 
@@ -97,6 +113,9 @@ struct Order
     std::uint32_t started_ms = 0;
     std::uint32_t last_gain_ms = 0;
     std::uint32_t spot_since_ms = 0;
+    std::uint32_t way_ms = 0;          // when it set out for the spot at way_x, way_y
+    float way_x = 0.f, way_y = 0.f;
+    std::uint32_t shore_n = 0, shore_ms = 0;   // fishing: the places at this water it could not get to, and when it set out for the present one
     std::uint32_t offline_since_ms = 0;
     std::uint32_t last_have = 0;
     std::uint32_t mail_ms = 0;
@@ -124,6 +143,12 @@ struct Order
     std::uint32_t stuck = 0;           // steps given up in a row
     std::uint64_t auction_spent = 0;   // copper, of this order
     std::uint64_t auction_pending = 0;
+    // Into the guild bank instead of the mail: it walks to a vault (`boxes`), then puts it in.
+    bool to_bank = false;
+    bool banking = false;              // standing at the vault, putting it in
+    std::uint32_t bank_have = 0;       // what it had when it began
+    std::uint32_t bank_ms = 0;
+    std::uint32_t bank_tries = 0;
 };
 
 struct Inbox { ObjectGuid player, bot; std::string text; };
@@ -139,10 +164,11 @@ constexpr std::uint32_t kHomeRetryMs = 5000;
 constexpr std::uint32_t kHomeGiveUpMs = 60u * 60u * 1000u;   // a player in a battleground cannot be reached for a while
 
 // Orders of the database whose bot or player is not here (after a restart or a logout). World thread only.
-struct Saved { std::uint64_t bot = 0; ObjectGuid player; std::uint32_t item = 0, want = 0; bool away = false; std::uint32_t ready_ms = 0; };
+struct Saved { std::uint64_t bot = 0; ObjectGuid player; std::uint32_t item = 0, want = 0; bool away = false; std::uint32_t ready_ms = 0; bool to_bank = false; std::uint32_t login_ms = 0; bool needs_player = false; };
 std::vector<Saved> g_saved;
 bool g_loaded = false;
 constexpr std::uint32_t kSavedDays = 7;
+constexpr std::uint32_t kLoginAfterStartMs = 90000, kLoginRetryMs = 5u * 60u * 1000u;
 constexpr std::uint32_t kResumeWaitMs = 20000;    // after both are here: the login puts companions into the group first
 constexpr std::uint32_t kLoginGroupMs = 120000;   // a regroup this soon after that is the login's, not the player calling it back
 
@@ -182,10 +208,13 @@ void LogOrder(Order const& o, char const* event, std::uint32_t have, std::string
     AddLog(o.player, o.bot, name, event, o.item, std::min(have, o.want), o.want, detail);
 }
 
+constexpr std::uint32_t kSavedAway = 1, kSavedToBank = 2;   // the bits of playerbot_v2_guild_order.away
+
 void SaveOrder(Order const& o)
 {
     CharacterDatabase.PExecute("REPLACE INTO playerbot_v2_guild_order (bot_guid, player_guid, item_entry, want, away, taken_at) "
-        "VALUES ({}, {}, {}, {}, {}, {})", o.bot, Low(o.player), o.item, o.want, o.away ? 1 : 0, std::uint64_t(GameTime::GetGameTime()));
+        "VALUES ({}, {}, {}, {}, {}, {})", o.bot, Low(o.player), o.item, o.want, (o.away ? kSavedAway : 0) | (o.to_bank ? kSavedToBank : 0),
+        std::uint64_t(GameTime::GetGameTime()));
 }
 
 void ForgetSaved(std::uint64_t bot)
@@ -198,6 +227,7 @@ void Ended(Order const& o, char const* event, std::uint32_t have, std::uint32_t 
 {
     LogOrder(o, event, have, detail);
     ForgetSaved(o.bot);
+    FishJobs::Clear(o.bot);
     if (o.away)
         g_home[o.bot] = Homing{ o.player, now_ms, now_ms + 2000, {} };   // its words and its mail go out first
 }
@@ -493,6 +523,12 @@ bool CraftParts()
     return sConfigMgr->GetBoolDefault("Playerbot.GuildOrders.CraftParts", false, true);
 }
 
+// Orders for what comes out of the water: the bot fishes for it (and, as a part of a recipe, cooks it then).
+bool GoesFishing()
+{
+    return sConfigMgr->GetBoolDefault("Playerbot.GuildOrders.Fish", false, true);
+}
+
 // The most one order may spend at the auction house, in copper. 0 = never there.
 std::uint64_t AuctionMaxCopper()
 {
@@ -507,6 +543,7 @@ struct ItemSource
     // worked out when first asked for, kept for the order
     std::optional<std::vector<NodeKind>> kinds;
     std::optional<Hunt> hunt;
+    std::optional<bool> fish;                             // some water on the bot's continent gives it
     std::unordered_map<std::uint32_t, bool> patch;        // number of usable node kinds -> the bot's continent has a patch
 };
 
@@ -514,12 +551,15 @@ struct Sources
 {
     std::unordered_map<std::uint32_t, ItemSource> items;
     std::unordered_set<std::uint32_t> keep;               // the parts: not sold while the order runs
+    bool no_bank = false;                                 // the guild bank did not give what it should: not asked again
     std::optional<std::uint32_t> auction_faction;         // of the nearest auctioneer, 0 = none on this continent
 };
 
 constexpr std::size_t kStandSpots = 4;
 constexpr float kNpcReach = 3.5f;
 constexpr float kFocusReach = 6.0f;
+constexpr float kFishReach = 45.0f;          // this close to the water the exact place at the shore is looked for
+constexpr std::uint32_t kFishingPole = 6256;
 constexpr std::uint32_t kActGapMs = 3000;
 constexpr std::uint32_t kAuctionGapMs = 15000;   // a buy is only sent again when the first one surely brought nothing
 constexpr std::uint32_t kMaxTries = 6;       // buys or casts in a row that brought nothing
@@ -644,6 +684,11 @@ std::vector<Place> ObjectPlaces(Player const* bot, auto wanted)
     return out;
 }
 
+std::vector<Place> Vaults(Player const* bot)
+{
+    return ObjectPlaces(bot, [](GameObjectTemplate const& t) { return t.type == GAMEOBJECT_TYPE_GUILD_BANK; });
+}
+
 std::vector<Place> FocusPlaces(Player const* bot, std::uint32_t focus)
 {
     return ObjectPlaces(bot, [focus](GameObjectTemplate const& t)
@@ -713,6 +758,26 @@ bool HasSource(Player* bot, Order const& o, std::uint32_t item, std::uint32_t co
     {
         case cp::Source::Mail:
             return InMail(bot, item) >= count;
+        case cp::Source::Bank:
+            // not the ordered item of an order that puts it there
+            return GuildBank() && !o.sources->no_bank && !(o.to_bank && item == o.item) && GuildBankStock::CountOf(bot, item) >= count
+                && !Vaults(bot).empty();
+        case cp::Source::Fish:
+            if (!GoesFishing() || !FishJobs::IsFish(item))
+                return false;
+            if (!FishJobs::HasPole(bot) && (!bot->HasEnoughMoney(VendorPrice(kFishingPole, 1)) || RemoteSupply::SellerSpots(bot, kFishingPole, 1).empty()))
+            {
+                TC_LOG_INFO("playerbot.v2", "[guild_order] {} has no fishing pole and gets none on map {}", bot->GetName(), bot->GetMapId());
+                return false;
+            }
+            if (!of.fish)
+            {
+                of.fish = !FishJobs::WatersFor(bot, item, 1).empty();
+                if (!*of.fish)
+                    TC_LOG_INFO("playerbot.v2", "[guild_order] {} knows no water with item {} (Fishing {}, map {})", bot->GetName(), item,
+                                bot->GetSkillValue(SKILL_FISHING), bot->GetMapId());
+            }
+            return *of.fish;
         case cp::Source::Gather:
         {
             if (!of.kinds)
@@ -755,6 +820,8 @@ char const* GoalEvent(cp::Source s)
     switch (s)
     {
         case cp::Source::Mail:    return "pickup";
+        case cp::Source::Bank:    return "frombank";
+        case cp::Source::Fish:    return "fish";
         case cp::Source::Vendor:  return "buy";
         case cp::Source::Auction: return "auction";
         case cp::Source::Craft:   return "make";
@@ -820,6 +887,9 @@ bool NextGoal(Player* bot, Order& o, std::uint32_t now_ms, std::vector<std::uint
     }
 
     o.goal = plan.steps.front();
+    if (o.goal.source == cp::Source::Fish && !FishJobs::HasPole(bot))
+        o.goal = { cp::Source::Vendor, kFishingPole, 1, 0 };   // first the pole, then it plans again
+    FishJobs::Clear(o.bot);
     o.goal_have = bot->GetItemCount(o.goal.item, false);
     o.goal_want = o.goal_have + o.goal.count;
     o.spots.clear();
@@ -856,6 +926,17 @@ bool NextGoal(Player* bot, Order& o, std::uint32_t now_ms, std::vector<std::uint
         case cp::Source::Auction:
             SetPlaces(o, Auctioneers(bot), kNpcReach);
             break;
+        case cp::Source::Bank:
+            SetPlaces(o, Vaults(bot), kNpcReach);
+            break;
+        case cp::Source::Fish:
+        {
+            std::vector<Place> places;
+            for (FishJobs::Water const& w : FishJobs::WatersFor(bot, o.goal.item, kStandSpots))
+                places.push_back({ { w.x, w.y, w.z, 1 }, 0, 0 });
+            SetPlaces(o, places, kFishReach);
+            break;
+        }
         case cp::Source::Mail:
             SetPlaces(o, ObjectPlaces(bot, [](GameObjectTemplate const& t) { return t.type == GAMEOBJECT_TYPE_MAILBOX; }), kNpcReach);
             break;
@@ -890,6 +971,41 @@ bool Act(Player* bot, Order& o)
             Push(bot, DismountIntent{});
         else
             Push(bot, CastSpellIntent{ o.goal.spell, ObjectGuid::Empty, true });
+        return true;
+    }
+    if (o.goal.source == cp::Source::Fish)
+    {
+        if (FishJobs::Has(o.bot))
+            return false;   // it is at it (idle:fish_job)
+        go::Spot const& s = o.spots[o.spot];
+        std::vector<FishJobs::Job> const shores = FishJobs::Shores(bot, s.x, s.y, s.z, 40.0f, 6);
+        if (shores.empty())
+            return true;    // no dry place here: after a few looks the next water
+        if (o.shore_n >= shores.size())
+        {
+            o.shore_n = 0;
+            o.tries = kMaxTries;
+            return true;    // no way to any of them: the next water
+        }
+        FishJobs::Set(o.bot, shores[(o.bot + o.shore_n) % shores.size()]);
+        o.shore_ms = GameTime::GetGameTimeMS();
+        return false;
+    }
+    if (o.goal.source == cp::Source::Bank)
+    {
+        GameObject const* vault = bot->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_GUILD_BANK, 10.0f);
+        if (!vault)
+            return true;
+        std::uint32_t rest = left;
+        for (GuildBankStock::Stack const& s : GuildBankStock::Takeable(bot, o.goal.item))
+        {
+            if (!rest)
+                break;
+            std::uint32_t const n = std::min(rest, s.count);
+            Push(bot, GuildBankWithdrawItemIntent{ vault->GetGUID(), s.tab, s.slot, INVENTORY_SLOT_BAG_0, NULL_SLOT, n });
+            rest -= n;
+        }
+        GuildBankStock::Refresh(bot, true);
         return true;
     }
     if (o.goal.source == cp::Source::Mail)
@@ -979,7 +1095,22 @@ bool WorkGoal(Player* bot, Order& o, std::uint32_t now_ms, std::vector<std::uint
         return true;   // gathering and hunting: the farm rule works the spots, Next() changes them
 
     go::Spot const& s = o.spots[o.spot];
-    if (bot->GetExactDist(s.x, s.y, s.z) > o.stand + 2.0f || bot->isMoving() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false)
+    // A place at the water it does not get to (across the lake, under a cliff): another one after a minute.
+    if (FishJobs::Job job; o.goal.source == cp::Source::Fish && FishJobs::Get(o.bot, job))
+    {
+        if (bot->IsInCombat() || bot->GetExactDist2d(job.x, job.y) <= 4.0f)
+            o.shore_ms = now_ms;
+        else if (now_ms - o.shore_ms > 60000u)
+        {
+            TC_LOG_INFO("playerbot.v2", "[fish_job] {} does not get to its place at ({:.0f},{:.0f}), takes another", bot->GetName(), job.x, job.y);
+            FishJobs::Clear(o.bot);
+            ++o.shore_n;
+        }
+        return true;
+    }
+    if (bot->GetExactDist(s.x, s.y, s.z) > o.stand + 2.0f
+        || (bot->isMoving() && o.goal.source != cp::Source::Fish)   // to the bank from here: the walk would end in the middle of the lake
+        || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false)
         || now_ms - o.acted_ms < (o.goal.source == cp::Source::Auction ? kAuctionGapMs : kActGapMs))
         return true;
     if (o.tries >= kMaxTries)
@@ -987,12 +1118,17 @@ bool WorkGoal(Player* bot, Order& o, std::uint32_t now_ms, std::vector<std::uint
         o.tries = 0;
         if (o.spot + 1 < o.spots.size())
         {
+            FishJobs::Clear(o.bot);
             ++o.spot;   // another vendor, forge or mailbox
             o.spot_since_ms = now_ms;
             return true;
         }
         TC_LOG_INFO("playerbot.v2", "[guild_order] {} item {}: {} of item {} brought nothing", bot->GetName(), o.item, GoalEvent(o.goal.source),
                     o.goal.item);
+        if (o.goal.source == cp::Source::Bank)
+            o.sources->no_bank = true;   // no right to take it, or someone was faster: another way
+        if (o.goal.source == cp::Source::Fish)
+            o.sources->items[o.goal.item].fish = false;
         return ++o.stuck < kMaxStuck && next();
     }
     o.acted_ms = now_ms;
@@ -1001,9 +1137,9 @@ bool WorkGoal(Player* bot, Order& o, std::uint32_t now_ms, std::vector<std::uint
     return true;
 }
 
-void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::uint32_t want, QueryResult rows, bool resume = false,
+void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::uint32_t want, QueryResult rows, bool to_bank, bool resume = false,
           bool was_away = false);
-void Lookup(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::uint32_t want, bool resume, bool was_away);
+void Lookup(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::uint32_t want, bool to_bank, bool resume, bool was_away);
 // Out of the player's group, off to work. World thread, g_mutex not held (the group hooks ask IsAway).
 void LeaveGroup(Player* bot)
 {
@@ -1015,7 +1151,7 @@ void LeaveGroup(Player* bot)
 
 // An order whose items are all in the bags: nothing to get, only the way to a mailbox (Tick). World thread, g_mutex not held.
 void TakeReady(Player* bot, ObjectGuid player, std::string const& player_name, std::uint32_t item, std::uint32_t want, std::uint32_t have,
-               bool away, char const* event, std::string const& detail)
+               bool away, char const* event, std::string const& detail, bool to_bank = false)
 {
     std::uint32_t const now_ms = GameTime::GetGameTimeMS();
     Order o;
@@ -1028,6 +1164,7 @@ void TakeReady(Player* bot, ObjectGuid player, std::string const& player_name, s
     o.started_ms = o.last_gain_ms = o.spot_since_ms = now_ms;
     o.last_have = have;
     o.quarter = go::Quarter(have, want);
+    o.to_bank = to_bank;
     o.away = away;
     if (std::string_view(event) == "resumed")
         o.resumed_ms = std::max(now_ms, 1u);
@@ -1117,18 +1254,36 @@ void Handle(Inbox const& in, std::uint32_t now_ms)
         return;
     }
 
+    if (req.to_bank)
+    {
+        if (!GuildBank())
+        {
+            AddLog(in.player, id, bot->GetName(), "refused", item, 0, req.count, "bankoff");
+            Say(bot, to, "I can't use the guild bank on this realm. Ask me without \"bank\" and I'll mail it to you.");
+            return;
+        }
+        if (!bot->GetGuildId() || bot->GetGuildId() != player->GetGuildId())
+        {
+            AddLog(in.player, id, bot->GetName(), "refused", item, 0, req.count, "bankguild");
+            Say(bot, to, "I'm not in your guild, so I can't put anything into its bank.");
+            return;
+        }
+    }
     std::uint32_t const want = req.count;
     if (std::uint32_t const have = bot->GetItemCount(item, false); have >= want)
     {
-        TakeReady(bot, in.player, to, item, want, have, false, "taken", "bags");
+        GuildBankStock::Refresh(bot, true);
+        TakeReady(bot, in.player, to, item, want, have, false, "taken", "bags", req.to_bank);
         return;
     }
 
-    Lookup(in.player, in.bot, item, want, false, false);
+    Lookup(in.player, in.bot, item, want, req.to_bank, false, false);
 }
 
-void Lookup(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::uint32_t want, bool resume, bool was_away)
+void Lookup(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::uint32_t want, bool to_bank, bool resume, bool was_away)
 {
+    if (GuildBank())
+        GuildBankStock::Refresh(ObjectAccessor::FindConnectedPlayer(bot_guid), true);   // read by the time the loot rows are in
     std::uint64_t const id = bot_guid.GetCounter();
 
     // Where the item comes from: a herb or ore node (gameobject loot), a creature's drop (its own loot or one reference level down).
@@ -1159,11 +1314,11 @@ void Lookup(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std
         "UNION ALL SELECT 3, CAST(Entry AS UNSIGNED), Chance, CAST(GroupId AS UNSIGNED), Chance, CAST(GroupId AS UNSIGNED), CAST(Item AS UNSIGNED) "
         "FROM skinning_loot_template WHERE ItemType = 0 AND Item IN ({0})", items);
     g_queries.AddCallback(WorldDatabase.AsyncQuery(sql.c_str()).WithCallback(
-        [=](QueryResult r) { Plan(player_guid, bot_guid, item, want, r, resume, was_away); }));
+        [=](QueryResult r) { Plan(player_guid, bot_guid, item, want, r, to_bank, resume, was_away); }));
 }
 
 // The second half of an order word: the loot rows are in. Gather, make, hunt, or say why not.
-void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::uint32_t want, QueryResult rows, bool resume, bool was_away)
+void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::uint32_t want, QueryResult rows, bool to_bank, bool resume, bool was_away)
 {
     std::uint64_t const id = bot_guid.GetCounter();
     {
@@ -1172,13 +1327,23 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
     }
     Player* player = ObjectAccessor::FindConnectedPlayer(player_guid);
     Player* bot = ObjectAccessor::FindConnectedPlayer(bot_guid);
-    if (!player || !bot || (bot->GetGroup() && !SameGroup(player, bot)))
+    if (!bot || (!player && !(resume && WhileOffline())))
+        return;
+    if (bot->GetGroup() && player && !SameGroup(player, bot))
+        return;
+    std::string to;
+    if (player)
+        to = player->GetName();
+    else
+        sCharacterCache->GetCharacterNameByGuid(player_guid, to);
+    if (to.empty())
         return;
     bool const grouped = bot->GetGroup() != nullptr;
     // An order taken up again that cannot go on (another map, a lost skill) ends here with a line in the log.
     auto refuse = [&](std::string const& why)
     {
-        Say(bot, player->GetName(), why);
+        if (player)
+            Say(bot, to, why);
         AddLog(player_guid, id, bot->GetName(), "failed", item, std::min(bot->GetItemCount(item, false), want), want, why);
         if (resume)
         {
@@ -1190,12 +1355,11 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
             }
         }
     };
-    std::string const to = player->GetName();
     std::uint32_t const now_ms = GameTime::GetGameTimeMS();
     std::uint32_t const have = bot->GetItemCount(item, false);
     if (have >= want)   // taken up again with everything in the bags: only the mail is left
     {
-        TakeReady(bot, player_guid, to, item, want, have, was_away, resume ? "resumed" : "taken", "bags");
+        TakeReady(bot, player_guid, to, item, want, have, was_away, resume ? "resumed" : "taken", "bags", to_bank);
         return;
     }
 
@@ -1226,6 +1390,7 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
     o.player_name = to;
     o.item = item;
     o.want = want;
+    o.to_bank = to_bank;
     o.map = bot->GetMapId();
     o.started_ms = o.last_gain_ms = o.spot_since_ms = now_ms;
     o.last_have = have;
@@ -1250,11 +1415,12 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
                  : n.skill_low    ? fmt::format("I need {} {} skill to gather {}, I'm not there yet.", n.skill_low,
                                                 n.skill == SKILL_MINING ? "Mining" : "Herbalism", Link(item))
                  : h.too_strong   ? fmt::format("What drops {} around here is too strong for me to farm alone.", Link(item))
+                 : GoesFishing() && FishJobs::IsFish(item) ? fmt::format("I can't get {}: I know no water around here where it bites and that I have the skill for.", Link(item))
                                   : fmt::format("I can't get {}: I know no recipe for it and nothing here gives it.", Link(item)));
             return;
         }
         // Everything is in the bags and it can be made on the spot: the craft order code does it, without leaving the group.
-        if (o.goal.source == cp::Source::Craft && o.goal.item == item && o.stand > 0.f && o.npcs.empty() && !o.focus
+        if (player && !to_bank && o.goal.source == cp::Source::Craft && o.goal.item == item && o.stand > 0.f && o.npcs.empty() && !o.focus
             && want - have <= PlayerCraftOrders::MaxItems())
         {
             AddLog(player_guid, id, bot->GetName(), "taken", item, have, want, "craft");
@@ -1279,7 +1445,12 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
     }
     else if (KnowsRecipeFor(bot, item))
     {
-        // made, not gathered: the craft order code does it with what the bot carries and mails it
+        // made, not gathered: the craft order code does it with what the bot carries and mails it (it needs the player here)
+        if (!player)
+        {
+            g_saved.push_back({ id, player_guid, item, want, was_away, 0, to_bank, 0, true });
+            return;
+        }
         AddLog(player_guid, id, bot->GetName(), "taken", item, have, want, "craft");
         if (resume)
             ForgetSaved(id);
@@ -1329,6 +1500,8 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
         LeaveGroup(bot);
         LogOrder(o, "left", have, zone);
     }
+    else if (BotAI* ai = Services::Registry().ai(BotId(id)))
+        ai->exit_manual();   // an old Follow or Stay order would hold it here
     if (o.sources)
         LogGoal(o);
 }
@@ -1358,6 +1531,26 @@ bool MailOut(Player* bot, Order& o, std::uint32_t now_ms)
     return sent > 0;
 }
 
+// Puts what is left of the order into the guild bank. False: no tab takes it.
+bool BankIn(Player* bot, Order const& o, std::uint32_t left)
+{
+    GameObject const* vault = bot->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_GUILD_BANK, 10.0f);
+    std::vector<Item*> const stacks = bot->GetItemListByEntry(o.item, false);
+    int const tab = GuildBankStock::TabFor(bot, std::uint32_t(stacks.size()));
+    if (!vault || tab < 0)
+        return false;
+    for (Item* it : stacks)
+    {
+        if (!left)
+            break;
+        std::uint32_t const n = std::min(left, it->GetCount());
+        if (Push(bot, GuildBankDepositItemIntent{ vault->GetGUID(), std::uint8_t(tab), NULL_SLOT, it->GetBagSlot(), it->GetSlot(), n }))
+            left -= n;
+    }
+    GuildBankStock::Refresh(bot, true);
+    return true;
+}
+
 std::vector<Place> Mailboxes(Player const* bot)
 {
     return ObjectPlaces(bot, [](GameObjectTemplate const& t) { return t.type == GAMEOBJECT_TYPE_MAILBOX; });
@@ -1379,7 +1572,8 @@ void ResumeSaved(std::uint32_t now_ms)
             do
             {
                 Field* f = q->Fetch();
-                g_saved.push_back({ f[0].GetUInt64(), PlayerGuid(f[1].GetUInt64()), f[2].GetUInt32(), f[3].GetUInt32(), f[4].GetUInt8() != 0, 0 });
+                g_saved.push_back({ f[0].GetUInt64(), PlayerGuid(f[1].GetUInt64()), f[2].GetUInt32(), f[3].GetUInt32(),
+                                    (f[4].GetUInt8() & kSavedAway) != 0, 0, (f[4].GetUInt8() & kSavedToBank) != 0, 0, false });
             } while (q->NextRow());
         if (!g_saved.empty())
             TC_LOG_INFO("playerbot.v2", "[guild_order] {} orders wait for their bot and player", g_saved.size());
@@ -1388,9 +1582,19 @@ void ResumeSaved(std::uint32_t now_ms)
     {
         Player* bot = ObjectAccessor::FindConnectedPlayer(PlayerGuid(it->bot));
         Player* player = ObjectAccessor::FindConnectedPlayer(it->player);
-        if (!bot || !player || !bot->IsInWorld() || !player->IsInWorld() || !Services::Registry().has(it->bot))
+        bool const alone = !player && !it->needs_player && WhileOffline();   // the player is not needed for it
+        if (!bot || (!player && !alone) || !bot->IsInWorld() || (player && !player->IsInWorld()) || !Services::Registry().has(it->bot))
         {
             it->ready_ms = 0;
+            // After a restart nobody calls the bot while its player is away: it logs in by itself. Never a player's own character.
+            if (!bot && alone && now_ms > kLoginAfterStartMs && (!it->login_ms || now_ms - it->login_ms >= kLoginRetryMs)
+                && Services::Accounts().is_pool_account(sCharacterCache->GetCharacterAccountIdByGuid(PlayerGuid(it->bot))))
+            {
+                it->login_ms = now_ms;
+                auto const r = Services::SessionMgr().LoginBot(PlayerGuid(it->bot));
+                TC_LOG_INFO("playerbot.v2", "[guild_order] bot {} logs in for its order while the player is offline{}{}", it->bot,
+                            r.ok ? "" : ": ", r.reason);
+            }
             ++it;
             continue;
         }
@@ -1408,7 +1612,7 @@ void ResumeSaved(std::uint32_t now_ms)
             if (g_orders.count(w.bot))
                 continue;   // it took a new one meanwhile
         }
-        Lookup(w.player, bot->GetGUID(), w.item, w.want, true, w.away);
+        Lookup(w.player, bot->GetGUID(), w.item, w.want, w.to_bank, true, w.away);
     }
 }
 
@@ -1432,6 +1636,14 @@ void BringHome(std::uint32_t now_ms)
         bool const owned = Services::Owners().GetOwner(low).account_id != 0;
         char const* over = nullptr;
         std::string no;
+        if (bot && !player && WhileOffline())
+        {
+            // its player is away: it waits, and goes back to the group when the player is there again
+            std::lock_guard<std::mutex> lock(g_mutex);
+            if (auto it = g_home.find(low); it != g_home.end())
+                it->second.since_ms = now_ms;
+            continue;
+        }
         if (!bot || !player || now_ms - h.since_ms > kHomeGiveUpMs)
         {
             over = "lost";
@@ -1523,6 +1735,7 @@ void Tick(std::uint32_t now_ms)
     for (Inbox const& in : inbox)
         Handle(in, now_ms);
     g_queries.ProcessReadyCallbacks();
+    GuildBankStock::Tick();
     ResumeSaved(now_ms);
     BringHome(now_ms);
     AcceptInvites(now_ms);
@@ -1564,6 +1777,38 @@ void Tick(std::uint32_t now_ms)
             continue;
         }
 
+        // At the vault: the bank says nothing back, the bags tell what went in.
+        if (o.banking)
+        {
+            std::uint32_t const have = bot ? bot->GetItemCount(o.item, false) : 0;
+            std::uint32_t const put = bot && o.bank_have > have ? o.bank_have - have : 0;
+            if (bot && put >= o.want)
+            {
+                tell(fmt::format("Done: {} x{} lies in the guild bank.", Link(o.item), o.want));
+                Ended(o, "banked", o.want, now_ms);
+                it = g_orders.erase(it);
+                continue;
+            }
+            if (now_ms - o.bank_ms < kActGapMs || !bot || bot->IsInCombat())
+            {
+                ++it;
+                continue;
+            }
+            o.bank_ms = now_ms;
+            if (o.bank_tries++ < 5 && BankIn(bot, o, o.want - put))
+            {
+                ++it;
+                continue;
+            }
+            // no room, no right or no tab: the rest goes by mail
+            o.want -= put;
+            o.banking = o.to_bank = false;
+            o.boxes.clear();
+            tell(fmt::format("The guild bank doesn't take my {} x{}. I'm mailing it to you.", Link(o.item), o.want));
+            LogOrder(o, "nobank", o.want);
+            SaveOrder(o);
+        }
+
         if (o.away && bot && !bot->IsAlive())
         {
             std::uint32_t const have = bot->GetItemCount(o.item, false);
@@ -1587,7 +1832,7 @@ void Tick(std::uint32_t now_ms)
         }
 
         go::State s;
-        s.patient = o.away;
+        s.patient = o.away || !player;   // nobody waits beside it: no time limit
         s.want = o.want;
         s.online = bot != nullptr;
         s.now_ms = now_ms;
@@ -1625,8 +1870,22 @@ void Tick(std::uint32_t now_ms)
                 s.spot = o.spot;
                 s.spots = o.spots.size();
             }
-            // the order is for this continent: a bot that left it (a boat, a hearth to another capital) gives up the spots
-            if (bot->GetMapId() != o.map && !o.spots.empty() && s.have < o.want)
+            // On its way the time at the spot does not run yet.
+            if (o.spot < o.spots.size())
+            {
+                go::Spot const& at = o.spots[o.spot];
+                if (at.x != o.way_x || at.y != o.way_y)
+                {
+                    o.way_x = at.x;
+                    o.way_y = at.y;
+                    o.way_ms = now_ms;
+                }
+                bool const there = bot->GetMapId() == o.map && bot->GetExactDist2d(at.x, at.y) < 2.f * go::kSpotRadius;
+                if (!there && now_ms - o.way_ms < go::kWayMs)
+                    o.spot_since_ms = now_ms;
+            }
+            // the order is for this continent: a bot that left it (a boat, a hearth to another capital) and does not get back gives up
+            if (bot->GetMapId() != o.map && !o.spots.empty() && s.have < o.want && now_ms - o.way_ms >= go::kWayMs)
             {
                 tell(fmt::format("I had to leave for another continent, so I stopped gathering {} ({} of {}).", Link(o.item),
                                  s.have, o.want));
@@ -1652,16 +1911,33 @@ void Tick(std::uint32_t now_ms)
                 {
                     if (bot->GetGroup() && !SameGroup(player, bot))
                         break;   // busy with others: it goes when it is free
-                    for (Place const& p : Mailboxes(bot))
-                        o.boxes.push_back(p.spot);
+                    if (o.to_bank)
+                    {
+                        GuildBankStock::Refresh(bot, true);
+                        for (Place const& p : Vaults(bot))
+                            o.boxes.push_back(p.spot);
+                        if (o.boxes.empty() || (GuildBankStock::Known(bot) && !GuildBankStock::HasTab(bot)))
+                        {
+                            tell(o.boxes.empty() ? std::string("There is no guild bank on this continent. I'm mailing it to you.")
+                                                 : std::string("Our guild has no bank tab yet. I'm mailing it to you."));
+                            LogOrder(o, "nobank", s.have);
+                            o.boxes.clear();
+                            o.to_bank = false;
+                            SaveOrder(o);
+                        }
+                    }
+                    if (!o.to_bank)
+                        for (Place const& p : Mailboxes(bot))
+                            o.boxes.push_back(p.spot);
                     o.box = 0;
                     o.box_map = bot->GetMapId();
                     o.box_since_ms = now_ms;
                     if (!o.boxes.empty())
                     {
                         std::string const zone = ZoneName(bot, o.boxes.front());
-                        tell(fmt::format("I have your {} x{}. I'm going to the mailbox in {} and mail it there.", Link(o.item), o.want, zone));
-                        LogOrder(o, "tomail", s.have, zone);
+                        tell(o.to_bank ? fmt::format("I have your {} x{}. I'm taking it to the guild bank in {}.", Link(o.item), o.want, zone)
+                                       : fmt::format("I have your {} x{}. I'm going to the mailbox in {} and mail it there.", Link(o.item), o.want, zone));
+                        LogOrder(o, o.to_bank ? "tobank" : "tomail", s.have, zone);
                         if (bot->GetGroup())   // in your group it would stay at your side: it goes and comes back, as for a farm order
                         {
                             o.away = true;
@@ -1678,7 +1954,7 @@ void Tick(std::uint32_t now_ms)
                     p.box = o.box;
                     p.boxes = o.boxes.size();
                     p.dist = bot->GetExactDist(b.x, b.y, b.z);
-                    p.box_there = p.dist <= go::kBoxReach && bot->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_MAILBOX, 10.0f);
+                    p.box_there = p.dist <= go::kBoxReach && bot->FindNearestGameObjectOfType(o.to_bank ? GAMEOBJECT_TYPE_GUILD_BANK : GAMEOBJECT_TYPE_MAILBOX, 10.0f);
                     p.busy = bot->isMoving() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false) || !bot->IsAlive();
                     p.since_ms = o.box_since_ms;
                     p.now_ms = now_ms;
@@ -1690,7 +1966,24 @@ void Tick(std::uint32_t now_ms)
                 {
                     ++o.box;
                     o.box_since_ms = now_ms;
-                    LogOrder(o, "tomail", s.have, ZoneName(bot, o.boxes[o.box]));
+                    LogOrder(o, o.to_bank ? "tobank" : "tomail", s.have, ZoneName(bot, o.boxes[o.box]));
+                    break;
+                }
+                if (o.to_bank && post == go::Post::Send)
+                {
+                    o.banking = true;
+                    o.bank_have = s.have;
+                    o.bank_ms = now_ms - kActGapMs;
+                    o.bank_tries = 0;
+                    break;
+                }
+                if (o.to_bank)
+                {
+                    tell(fmt::format("I can't get to the guild bank with your {}. I'm mailing it to you.", Link(o.item)));
+                    LogOrder(o, "nobank", s.have);
+                    o.to_bank = false;
+                    o.boxes.clear();
+                    SaveOrder(o);
                     break;
                 }
                 if (post == go::Post::GiveUp || !MailOut(bot, o, now_ms))
@@ -1706,6 +1999,7 @@ void Tick(std::uint32_t now_ms)
                 break;
             }
             case go::Step::NextSpot:
+                FishJobs::Clear(o.bot);   // another water
                 o.spot = go::SpotAfter(o.spot, o.spots.size());
                 o.spot_since_ms = now_ms;
                 if (bot && o.spots.size() > 1)
@@ -1725,7 +2019,8 @@ void Tick(std::uint32_t now_ms)
                 continue;
             case go::Step::EndGone:
                 TC_LOG_INFO("playerbot.v2", "[guild_order] bot {} stayed offline, order for {} waits for its next login", o.bot, o.player_name);
-                g_saved.push_back({ o.bot, o.player, o.item, o.want, o.away, 0 });
+                FishJobs::Clear(o.bot);
+                g_saved.push_back({ o.bot, o.player, o.item, o.want, o.away, 0, o.to_bank, 0, false });
                 it = g_orders.erase(it);
                 continue;
             case go::Step::Farm:
@@ -1770,7 +2065,7 @@ std::vector<View> OrdersOf(ObjectGuid player)
         v.item = o.item;
         v.have = std::min(bot ? bot->GetItemCount(o.item, false) : o.last_have, o.want);
         v.want = o.want;
-        v.state = !bot ? "wait" : o.mailing ? "mail" : !o.boxes.empty() ? "tomail" : "work";
+        v.state = !bot ? "wait" : o.mailing ? "mail" : !o.boxes.empty() ? (o.to_bank ? "tobank" : "tomail") : "work";
         v.away = o.away;
         v.spot = std::uint32_t(o.spots.empty() ? 0 : o.spot + 1);
         v.spots = std::uint32_t(o.spots.size());
@@ -1816,7 +2111,7 @@ bool Cancel(ObjectGuid player, std::uint64_t bot_low)
     auto it = g_orders.find(bot_low);
     if (it == g_orders.end() || it->second.player != player)
         return false;
-    if (it->second.mailing)
+    if (it->second.mailing || it->second.banking)
         return false;   // the mail is already going out
     Ended(it->second, "cancelled", bot ? bot->GetItemCount(it->second.item, false) : 0, GameTime::GetGameTimeMS());
     g_orders.erase(it);
@@ -1901,19 +2196,32 @@ bool Holds(std::uint64_t bot_low, std::uint32_t item_entry)
 
 bool FarmSpot(std::uint64_t bot_low, std::uint32_t map_id, float& x, float& y, float& z)
 {
+    std::uint32_t map = 0;
+    return Goal(bot_low, map, x, y, z) && map == map_id;
+}
+
+bool Goal(std::uint64_t bot_low, std::uint32_t& map, float& x, float& y, float& z)
+{
     std::lock_guard<std::mutex> lock(g_mutex);
     auto it = g_orders.find(bot_low);
     if (it == g_orders.end() || it->second.mailing)
         return false;
     Order const& o = it->second;
     bool const to_box = o.box < o.boxes.size();
-    if ((to_box ? o.box_map : o.map) != map_id || (!to_box && o.spot >= o.spots.size()))
+    if (!to_box && o.spot >= o.spots.size())
         return false;
+    map = to_box ? o.box_map : o.map;
     go::Spot const& s = to_box ? o.boxes[o.box] : o.spots[o.spot];
     x = s.x;
     y = s.y;
     z = s.z;
     return true;
+}
+
+bool HasOrder(std::uint64_t bot_low)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_orders.count(bot_low) != 0;
 }
 
 float StandWithin(std::uint64_t bot_low)

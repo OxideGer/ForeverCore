@@ -4412,8 +4412,14 @@ public:
         uint32 buy_walk_ms = 0;   // idle:fishing_buy_pole set off for the vendor (0 = not on the way)
         uint32 move_fail_ms = 0;  // the walk (to the water or the vendor) first found no way on; 0 = the last try moved
         uint32 buy_ms = 0;        // the last pole buy went out: no other for a minute (the snapshot sees the pole up to 20 s late)
+        bool   job = false;       // idle:fish_job: it fishes because it was told to (Fleet/FishJobs), until the job is gone
+        uint32 job_end_ms = 0;    // the job is gone since: the weapon goes back, then this ends
+        uint32 job_main = 0, job_off = 0;   // the items the hands held before: they go back
     };
     FishSession& fish_session() { return fish_session_; }
+    // idle:guild_order_farm: the node or creature it walks to and since when; one it cannot reach is left alone after a while.
+    struct OrderChase { uint64 target = 0; uint32 since_ms = 0; uint32 seen_ms = 0; uint64 skip = 0; uint32 skip_until_ms = 0; };
+    OrderChase& order_chase() { return order_chase_; }
     // [quest_party_why]: this bot was last counted (once a minute per bot).
     uint32 quest_party_why_ms = 0;
 private:
@@ -4445,6 +4451,7 @@ private:
     std::array<uint32, 19> ah_upgrade_bought_ms_{};   // EQUIPMENT_SLOT_END
     FishScan         fish_scan_{};
     FishSession      fish_session_{};
+    OrderChase       order_chase_{};
     bool   spellbook_diag_logged_   = false;
     uint8  spellbook_diag_level_    = 0;
     uint64 last_quest_log_signature_ = 0;

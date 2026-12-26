@@ -43,6 +43,7 @@ TEST_CASE("RemoteGet: trade or mail, nothing else", "[remoteget]")
 {
     CHECK((ParseMode("trade") == Mode::Trade));
     CHECK((ParseMode("mail") == Mode::Mail));
+    CHECK((ParseMode("bank") == Mode::Bank));
     CHECK_FALSE(ParseMode("").has_value());
     CHECK_FALSE(ParseMode("Mail").has_value());
 }

@@ -50,6 +50,7 @@
 #include "Item.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "Fleet/FishJobs.h"
 #include "Fleet/GateDuels.h"
 #include "Fleet/Gathering.h"
 #include "Fleet/StrangerBoard.h"
@@ -1462,6 +1463,111 @@ bool FishingFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, 
         ++fs.casts;
     }
     ai.set_last_rule_fired("idle:fishing_cast");
+    return true;
+}
+
+// ---------- idle:fish_job ----------
+// A bot told to fish (Fleet/FishJobs: the panel's "Fish here", a guild order for a fish): it walks to its place at the water, puts the
+// pole in its hand and fishes until the job is gone, then the weapon (and what the off hand held) goes back. Its follow waits
+// meanwhile (BotAI::grant_detour). A fight comes first: the rule stands down and takes up again after it.
+constexpr uint32 kFishJobTidyMs = 15000u;   // the weapon goes back within this, else the gear rules see to it
+
+bool FishJobGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, uint32)
+{
+    if (!s.is_alive() || s.in_combat() || s.in_battleground()) return false;
+    if (ai.fish_session().job) return true;
+    V2::FishJobs::Job job;
+    return V2::FishJobs::Get(s.guid().GetCounter(), job) && job.map == s.map_id();
+}
+
+bool FishJobFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, BotIntentEmitter& emit, uint32 now_ms)
+{
+    BotAI::FishSession& fs = ai.fish_session();
+    FishingState const& f = s.fishing();
+    V2::FishJobs::Job job;
+    if (!V2::FishJobs::Get(s.guid().GetCounter(), job) || job.map != s.map_id())
+    {
+        if (!fs.job_end_ms)
+            fs.job_end_ms = now_ms ? now_ms : 1u;
+        bool put = false;
+        if (now_ms - fs.job_end_ms < kFishJobTidyMs)
+        {
+            if (FishingPoleInHand(s))
+            {
+                for (auto const& it : s.raw().inventory.bag_items)
+                    if (!put && fs.job_main && it.entry == fs.job_main)
+                        put = emit.equip_item(it.bag, it.slot, EQUIPMENT_SLOT_MAINHAND);
+            }
+            else if (fs.job_off && s.equipped(EQUIPMENT_SLOT_OFFHAND).entry == 0)
+                for (auto const& it : s.raw().inventory.bag_items)
+                    if (!put && it.entry == fs.job_off)
+                        put = emit.equip_item(it.bag, it.slot, EQUIPMENT_SLOT_OFFHAND);
+        }
+        if (put)
+        {
+            ai.set_last_rule_fired("idle:fish_job_end");
+            return true;
+        }
+        TC_LOG_INFO("playerbot.v2", "[fish_job] {} stops fishing after {} casts", s.name(), fs.casts);
+        uint32 const why_ms = fs.why_ms;
+        fs = BotAI::FishSession{};
+        fs.why_ms = why_ms;
+        return false;
+    }
+    fs.job = true;
+    fs.job_end_ms = 0;
+    fs.until_ms = 0;   // a session of its own is over
+    if (s.is_led_by_player())
+        ai.grant_detour(now_ms);   // the follow leaves it at the water
+    ai.station_prop_extend(now_ms);
+
+    float bx, by, bz;
+    s.position(bx, by, bz);
+    float const dist = std::hypot(job.x - bx, job.y - by);
+    if (dist > 1.5f && f.bobber.IsEmpty())
+    {
+        if (s.is_moving() || emit.move_to(job.x, job.y, job.z) || emit.move_already_emitted(job.x, job.y, job.z)
+            || States::ChunkedWalkToward(s, ai, emit, job.x, job.y, job.z, "idle:fish_job_walk", now_ms))
+            ai.set_last_rule_fired("idle:fish_job_walk");
+        else
+            ai.set_last_rule_fired("idle:fish_job_no_way");
+        return true;
+    }
+    if (s.raw().movement.is_mounted)
+    {
+        emit.dismount();
+        ai.set_last_rule_fired("idle:fish_job");
+        return true;
+    }
+    if (!FishingPoleInHand(s))
+    {
+        if (InventoryItem const* pole = FishingPoleInBags(s))
+            if (emit.equip_item(pole->bag, pole->slot, EQUIPMENT_SLOT_MAINHAND) && !fs.job_main)
+            {
+                fs.job_main = s.equipped(EQUIPMENT_SLOT_MAINHAND).entry;
+                fs.job_off = s.equipped(EQUIPMENT_SLOT_OFFHAND).entry;
+            }
+        ai.set_last_rule_fired("idle:fish_job_pole");
+        return true;
+    }
+    if (!f.bobber.IsEmpty() && f.bobber_ready)
+    {
+        emit.use_game_object(f.bobber);
+        ai.set_last_rule_fired("idle:fish_job_reel");
+        return true;
+    }
+    if (!f.bobber.IsEmpty() || s.is_casting() || now_ms - fs.cast_ms < kFishRecastMs || !f.water || !f.cast_spell)
+    {
+        ai.set_last_rule_fired("idle:fish_job_wait");
+        return true;
+    }
+    if (emit.cast(f.cast_spell))
+    {
+        fs.cast_ms = now_ms;
+        if (++fs.casts == 1)
+            TC_LOG_INFO("playerbot.v2", "[fish_job] {} fishes at ({:.0f},{:.0f}) (zone {})", s.name(), bx, by, s.zone_id());
+    }
+    ai.set_last_rule_fired("idle:fish_job_cast");
     return true;
 }
 
@@ -3575,6 +3681,15 @@ void RegisterAmbientRules(IdleRuleRegistry& r)
         rule.priority = 134;
         rule.gate     = &GateChallengeGate;
         rule.fire     = &GateChallengeFire;
+        r.register_rule(std::move(rule));
+    }
+    {
+        // Told to fish (Fleet/FishJobs): just above the guild order's own walk (699), below the survival and vendor rules.
+        IdleRule rule;
+        rule.name     = "idle:fish_job";
+        rule.priority = 700;
+        rule.gate     = &FishJobGate;
+        rule.fire     = &FishJobFire;
         r.register_rule(std::move(rule));
     }
     {

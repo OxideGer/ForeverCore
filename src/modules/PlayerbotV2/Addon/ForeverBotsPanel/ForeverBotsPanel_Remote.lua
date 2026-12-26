@@ -626,16 +626,58 @@ function R.GoLoot(what)
 end
 R.LOOT_ANSWER = { off = "Go Loot is not enabled on this realm." }
 
+-- GROUP_FISH <token>|<on/off/state>|<how many, 0 = until told>  ->  <token>|<answer>|<on 0/1>|<bots>|<caught>|<wanted>
+R.FISH_ANSWER = { off = "Fish Here is not enabled on this realm.", nowater = "There is no water to fish in near you.",
+                  nopole = "None of your bots has a fishing pole. Prepare for Adventure can buy them.", noskill = "None of your bots can fish.",
+                  combat = "Someone in the group is still fighting." }
+R.FISH_OVER = { done = "Fishing is over: %d caught.", away = "You walked away, the bots stop fishing: %d caught.",
+                nobots = "No bot is fishing any more: %d caught.", nothing = "Nothing bites here any more: %d caught.", stopped = "The bots stop fishing: %d caught." }
+function R.Fish(what, count)
+    if not (ns.Net and ns.Net.Ready()) then return end
+    ns.Net.Request("GROUP_FISH", { R.Token(), what, tostring(math.max(0, math.min(1000, math.floor(count or 0)))) }, function(f, why)
+        local answer = f and f[2] or why or "timeout"
+        local bots, caught = f and N(f[4]) or 0, f and N(f[5]) or 0
+        local text
+        if answer ~= "ok" then text = R.FISH_ANSWER[answer] and T(R.FISH_ANSWER[answer]) or R.AnswerText(answer)
+        elseif what == "off" then text = T("The bots stop fishing.")
+        elseif (count or 0) > 0 then text = T("%d bots fish here until %d are caught. Walk away or call them to end it."):format(bots, count)
+        else text = T("%d bots fish here. Walk away or call them to end it."):format(bots) end
+        if ns.Print then ns.Print(text) end
+    end)
+end
+-- asks how many; the last answer is offered again
+if StaticPopupDialogs then
+    local function Box(d) return d.editBox or d.EditBox or (d.GetEditBox and d:GetEditBox()) end
+    local function Go(d) R.fishCount = N(Box(d):GetText()) or 0; R.Fish("on", R.fishCount) end
+    StaticPopupDialogs.FBPANEL_FISH = {
+        text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", hasEditBox = true, maxLetters = 4, timeout = 0, whileDead = false, hideOnEscape = true,
+        OnShow = function(d) local e = Box(d); e:SetNumeric(true); e:SetText(tostring(R.fishCount or 20)); e:HighlightText() end,
+        OnAccept = function(d) Go(d) end,
+        EditBoxOnEnterPressed = function(e) local d = e:GetParent(); Go(d); d:Hide() end,
+        EditBoxOnEscapePressed = function(e) e:GetParent():Hide() end,
+    }
+end
+function R.AskFish() StaticPopup_Show("FBPANEL_FISH", T("How many fish shall your bots catch here? 0 = until you walk away.")) end
+
 ---------------------------------------------------------------------------------------------------- progress pushes
 -- EVENT_PUSH info|<bot>|camp|supply|prep|<step>: kept for the camp pages; true = handled here.
 R.events = {}
 R.onEvent = nil          -- set by the camp pages: fn(event) after one came in
-local PUSH = { camp = true, supply = true, prep = true, group = true, order = true }
+local PUSH = { fish = true, enchant = true, camp = true, supply = true, prep = true, group = true, order = true }
 R.onGroupEvent = nil     -- set by the All Bots section: fn(event) for the group orders' progress
 function R.OnPush(fields)
     local kind = fields and fields[3]
     if not PUSH[kind or ""] then return false end
     local e = { severity = fields[1], bot = N(fields[2]), kind = kind, step = fields[4] or "", at = GetTime and GetTime() or 0 }
+    if kind == "fish" then   -- "Fish Here" is over
+        local over, caught = e.step:match("^(%a+):(%d+)")
+        if over and R.FISH_OVER[over] and ns.Print then ns.Print(T(R.FISH_OVER[over]):format(N(caught) or 0)) end
+        return true
+    end
+    if kind == "enchant" then   -- ForeverBotsPanel_Enchant.lua
+        if R.onEnchantEvent then pcall(R.onEnchantEvent, e) end
+        return true
+    end
     if kind == "order" then   -- a new line of the guild orders' log (ForeverBotsPanel_Orders.lua)
         if R.onOrderEvent then pcall(R.onOrderEvent, e) end
         return true

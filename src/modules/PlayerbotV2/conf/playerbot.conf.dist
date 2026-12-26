@@ -742,6 +742,38 @@ Playerbot.GuildOrders.MaxCount = 100
 # other way (stackable goods only). 0 (default) = never.
 Playerbot.GuildOrders.CraftParts = 0
 Playerbot.GuildOrders.AuctionMaxGold = 0
+# Fish 1 = orders for what comes out of the water: the bot goes to a water that has it and that its skill allows, and fishes until it has
+# the count. Without a fishing pole it buys one first. With CraftParts it also cooks the fish an ordered dish is made of.
+# GuildBank 1 = an order may go into the guild bank instead of the mail ("order bank <item> x20", or the button in the panel), and with
+# CraftParts materials are taken from the guild bank before the bot goes looking for them. The rank's rights in the bank hold; what the
+# bank does not take is mailed. Also turns on "Guild Bank" as a target in the panel's Raid Inventory (with Playerbot.Remote.GetItems).
+# WhileOffline 1 = after a server restart a bot goes on with its order while its player is offline (the bot logs in for it), and it is not
+# pressed for time. An order that is running when the player logs out goes on in any case.
+Playerbot.GuildOrders.Fish = 0
+Playerbot.GuildOrders.GuildBank = 0
+Playerbot.GuildOrders.WhileOffline = 0
+
+# What the bots of a player do by themselves while everybody stands still and nobody fights. All 0 = off (default).
+# FirstAid = make bandages from the cloth they carry (up to 10) and bandage wounded members of the group when no healer is near.
+# Cooking = cook what they carry, at a fire near them or a campfire of their own.
+# ShareSupplies = a bot without bandages, healing or mana potions gets some from the bot of the group that has the most; the giver keeps 3.
+Playerbot.SelfCare.FirstAid = 0
+Playerbot.SelfCare.Cooking = 0
+Playerbot.SelfCare.ShareSupplies = 0
+
+# Bots with Enchanting. Service = they enchant and disenchant for their player over a trade window (panel). An enchant costs the bot's own
+# materials; what a disenchant gives goes back to the player.
+# AutoDisenchant = green, blue and purple gear that no bot of the player and not the player would wear, now or within ten levels, goes to
+# the best enchanter among the bots, who takes it apart. By trade inside the group, by mail when a bot elsewhere stands at a mailbox. A
+# player's own characters never give anything away. There is no way back: a piece taken apart is gone.
+# MaxQuality = the best quality that is taken apart: 2 green, 3 blue, 4 purple (default).
+Playerbot.Enchanter.Service = 0
+Playerbot.Enchanter.AutoDisenchant = 0
+Playerbot.Enchanter.MaxQuality = 4
+
+# Riding. ShareWithBots 1 = when a player has learned Riding, that player's bots and own characters played as bots learn the same rank,
+# whatever their level, and get the mount of their own race. 0 (default) = bots ride from level 40 and 60.
+Playerbot.Riding.ShareWithBots = 0
 
 # Bots learn their professions by themselves. 1 = when a bot's skill or level goes up it learns, free of charge and without walking to a
 # trainer, every recipe the profession trainers of the world teach at that skill, and at 75, 150 and 225 the next rank (Journeyman from
@@ -1090,6 +1122,8 @@ Playerbot.Remote.Supply.VendorYards = 1000
 Playerbot.Remote.Prep.MinDurability = 50
 Playerbot.Remote.Prep.MinFreeSlots = 4
 Playerbot.Remote.Prep.PotionDelivery = 0
+#   Playerbot.Remote.Prep.FishingPole    1 = Prepare for Adventure also buys a fishing pole for bots with Fishing. Default 0.
+Playerbot.Remote.Prep.FishingPole = 0
 
 # All Bots (ForeverBots Panel, Session/GroupOrders.cpp): your own bots in your party or raid.
 #   Playerbot.Remote.Sales.Enable            sell from the panel (Sell on one stack, Sell All for picked items). Default 0.
@@ -1122,6 +1156,9 @@ Playerbot.Remote.GetItems.Enable = 0
 #                                        again, 0 = the look chosen for the bot stays over its armor. With 0 an outfit the player
 #                                        puts on or changes in game shows until the next login. Default 1.
 Playerbot.Remote.GoLoot.Enable = 0
+#   Playerbot.Remote.FishHere.Enable     "Fish here" in the panel: the bots of the group fish where the player stands, if there is water,
+#                                        until the chosen number is caught, the player walks away or calls them. Default 0.
+Playerbot.Remote.FishHere.Enable = 0
 Playerbot.Remote.Wardrobe.Enable = 0
 Playerbot.Remote.Wardrobe.AltBots.Enable = 0
 Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed = 1

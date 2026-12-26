@@ -200,3 +200,25 @@ TEST_CASE("ProfessionTraining: the next rank at the cap", "[craftplan]")
     CHECK(pt::RankOf(*smith, 1) == 0);
     CHECK(pt::Find(755) == nullptr);
 }
+
+TEST_CASE("CraftPlan: the guild bank before the road, fish before the kitchen", "[craftplan]")
+{
+    Realm r;
+    r.sources.insert({ COPPER_BAR, Source::Bank });
+    r.sources.insert({ COPPER_BAR, Source::Vendor });
+    Plan p = r.Ask(COPPER_BAR, 5);
+    CHECK(CountOf(p, COPPER_BAR, Source::Bank) == 5);
+    CHECK(CountOf(p, COPPER_ORE, Source::Gather) == 0);
+
+    r.sources.insert({ COPPER_BAR, Source::Mail });
+    CHECK(CountOf(r.Ask(COPPER_BAR, 5), COPPER_BAR, Source::Mail) == 5);   // what is its own comes first
+
+    enum : std::uint32_t { RAW = 50, COOKED };
+    r.book[COOKED] = { { 150, COOKED, 1, { { RAW, 1 } } } };
+    r.sources.insert({ RAW, Source::Fish });
+    p = r.Ask(COOKED, 3);
+    CHECK(CountOf(p, RAW, Source::Fish) == 3);
+    CHECK(CountOf(p, COOKED, Source::Craft) == 3);
+    REQUIRE(!p.steps.empty());
+    CHECK(p.steps.front().source == Source::Fish);
+}

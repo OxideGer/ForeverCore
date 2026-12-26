@@ -1,6 +1,18 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta12
+-------
+ENGLISH
+
+  * New page "Enchanting": a bot with Enchanting enchants your item over a trade window, or takes your items apart and brings you
+    the materials. The list shows what the bot is still missing.
+  * "Fish Here" and "Stop Fishing" in the UTILITY tab, also /fbp fish 20: your bots fish where you stand until the number is caught.
+  * Guild Orders: click a bot to see its professions and their skill. Fishing is in the item list.
+  * Guild Orders: "By Mail" or "Guild Bank" sets where the item goes. The log shows when a bot is fishing or uses the guild bank.
+  * Raid Inventory: "Guild Bank" lets the bots of your guild put the picked items into the guild bank, with a vault near them.
+  * Needs the matching server version, and each of these must be switched on by the server.
+
 v2.12.0-beta11
 -------
 ENGLISH

@@ -20,7 +20,7 @@ local FILTERS, FILTER_LABEL = ns.InventoryPage.FILTERS, ns.InventoryPage.FILTER_
 local FLAG_NOT_GREY, FLAG_SOULBOUND, FLAG_BOE = 1, 2, 4
 
 local ACTION_LABEL = { SELL_ALL = "Sell All", SELL_ONE = "Sell", GEAR_SHARE = "Distribute Gear", QUEST_SHARE = "Share Quest Items",
-                       GET_ITEMS = "Get Items" }
+                       GET_ITEMS = "Get Items", SUPPLY_SHARE = "Share Healing Supplies", DISENCHANT = "To the Enchanter", HAND_BACK = "Your Materials" }
 local STATE_LABEL = { planned = "planned", moving = "moving", working = "working", done = "done", skipped = "skipped",
                       failed = "failed", cancelled = "cancelled" }
 -- why a copy is kept back or a task ended (the server's reason codes)
@@ -34,6 +34,8 @@ local REASON = {
     dead = "dead", combat = "in combat", flight = "on a flight", timeout = "took too long", vendor = "no vendor near",
     amount = "wrong amount", nothing = "nothing to do", nomail = "cannot be mailed", mails = "too many mails at once",
     postage = "the bot cannot pay the postage", yourroom = "no room in your bags", declined = "you did not accept the trade",
+    noguild = "not in your guild", nobanktab = "your guild has no bank tab yet", bankright = "its guild rank may not put anything in, or the tab is full",
+    novault = "no guild bank within 200 yards", bank = "into the guild bank",
     tooffline = "the receiver is offline", notaccepted = "the trade was not accepted",
 }
 function ns.GroupReason(code)
@@ -442,13 +444,16 @@ local function BuildItems(p, pane)
     p.amount.eb:SetNumeric(true)
     BoxTip(p.amount, "Amount", "How many of each picked item change hands. Empty: all of them.")
 
-    local bw = math.floor((W - 3 * 4) / 4)
+    local bw = math.floor((W - 4 * 4) / 5)
     p.give = K.IconButton(pane, bw, 28, "Trade", UI().GREEN, I .. "INV_Misc_Bag_08",
         "A preview: the bots go to the receiver one after the other and open a trade. The receiver must be in your group or near you.",
         function() if #PickedIds() > 0 then ab.planTo = Receiver(); Preview("GET_ITEMS", GetArgs("trade")) end end)
     p.mail = K.IconButton(pane, bw, 28, "Mail", UI().TEAL, I .. "INV_Letter_15",
         "A preview: the bots mail the picked items to the receiver from where they stand. Each stack costs the bot 30 copper.",
         function() if #PickedIds() > 0 then ab.planTo = Receiver(); Preview("GET_ITEMS", GetArgs("mail")) end end)
+    p.bank = K.IconButton(pane, bw, 28, "Guild Bank", UI().GOLD or th.gold, I .. "INV_Misc_Coin_01",
+        "A preview: the bots of your guild put the picked items into the guild bank. A vault must be within 200 yards of them, and their rank must be allowed to put things in.",
+        function() if #PickedIds() > 0 then ab.planTo = T("Guild Bank"); Preview("GET_ITEMS", GetArgs("bank")) end end)
     p.sellAll = K.IconButton(pane, bw, 28, "Sell", UI().AMBER, I .. "INV_Misc_Coin_02",
         "A preview of selling every free copy of the picked items. Nothing is sold without your OK.", function()
             local ids = PickedIds()
@@ -457,11 +462,11 @@ local function BuildItems(p, pane)
             for _, e in ipairs(ids) do parts[#parts + 1] = tostring(e) end
             Preview("SELL_ALL", { table.concat(parts, ","), CanSend() and ab.bot or nil })
         end)
-    p.clearBtn = K.IconButton(pane, W - 3 * (bw + 4), 28, "Deselect", UI().GREY, I .. "Spell_ChargeNegative", "Unpicks everything.", function()
+    p.clearBtn = K.IconButton(pane, W - 4 * (bw + 4), 28, "Deselect", UI().GREY, I .. "Spell_ChargeNegative", "Unpicks everything.", function()
         ab.picked = {}
         Refresh()
     end)
-    for i, b in ipairs({ p.give, p.mail, p.sellAll, p.clearBtn }) do b:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", (i - 1) * (bw + 4), 0) end
+    for i, b in ipairs({ p.give, p.mail, p.bank, p.sellAll, p.clearBtn }) do b:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", (i - 1) * (bw + 4), 0) end
 end
 
 -- the preview of an order and its progress, in place of the bags
@@ -620,6 +625,8 @@ local function RefreshItems(p)
     local ready = #ids > 0 and not ab.planning and (ab.bot == nil or send)
     p.give:SetShown(get)
     p.mail:SetShown(get)
+    p.bank:SetShown(get)   -- grey on a server without it
+    K.Enable(p.bank, ready and Can("BANK_ITEMS") and true or false)
     p.amount:SetShown(get)
     p.to:SetShown(send)
     p.choose:SetShown(send and MenuUtil ~= nil and MenuUtil.CreateContextMenu ~= nil)

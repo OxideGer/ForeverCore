@@ -15,7 +15,7 @@
 //                   <reason>,<variant>
 //            actions  SELL_ONE <bot>|<item guid>|<container>|<slot>|<count>      SELL_ALL <entry,entry,...> (at most 32)
 //                     GEAR_SHARE                                                QUEST_SHARE
-//                     GET_ITEMS <entry[:count],...>|<trade/mail>  (to you; no count = all; at most 32 items)
+//                     GET_ITEMS <entry[:count],...>|<trade/mail/bank>  (to you, or the guild bank; no count = all; at most 32 items)
 //            flags  1 better than grey, 2 soulbound, 4 binds when equipped. The same request id reads the same plan (pages).
 //   GROUP_RUN <token>|<plan id>       ->  GROUP_RUN_RESP <token>|<answer>|<plan id>|<tasks>
 //   GROUP_STATUS <plan id, 0 = last>|<page>
@@ -24,6 +24,9 @@
 //   GROUP_CANCEL <token>|<plan id, 0 = all yours>  ->  GROUP_CANCEL_RESP <token>|<answer>|<stopped>
 //   GROUP_LOOT <token>|<once/on/off/state>  ->  GROUP_LOOT_RESP <token>|<answer>|<on 0/1>|<bots running>|<corpses>    Fleet/GoLoot.h
 //            answers besides the usual: nogroup combat nothing
+//   GROUP_FISH <token>|<on/off/state>|<how many, 0 = until told>  ->  GROUP_FISH_RESP <token>|<answer>|<on 0/1>|<bots>|<caught>|<wanted>
+//            Fleet/FishJobs.h; answers besides the usual: nogroup combat nowater nopole noskill
+//   EVENT_PUSH info|0|fish|<why>:<caught>:<wanted>     done, away, nobots, nothing
 //   EVENT_PUSH info|<bot>|group|<plan>:<task>:<state>:<done>:<reason>      and  <plan>:end  when a run is over
 //
 // A plan changes nothing and runs once within 60 seconds; the run checks every item again (guid, entry, place, count). Selling is the
@@ -37,8 +40,11 @@
 
 #include "AddonRemote.h"
 
+#include <map>
 #include <string>
 #include <vector>
+
+class Player;
 
 namespace Playerbot::V2::GroupOrders {
 
@@ -50,5 +56,7 @@ void OnSessionLogout(uint32 account);
 
 // The bot is busy with a group order (sale or hand-over) now.
 bool Busy(uint64 bot_low);
+// The bot brings `items` (entry -> count) from its bags to `to` and opens a trade. False: one of them is busy, or nothing is there.
+bool HandOver(Player* to, Player* bot, std::map<uint32, uint32> const& items);
 
 } // namespace Playerbot::V2::GroupOrders

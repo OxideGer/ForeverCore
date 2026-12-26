@@ -16,12 +16,13 @@ namespace Playerbot::V2::RemoteGet {
 constexpr std::size_t kTradeSlots = 6;        // TRADE_SLOT_TRADED_COUNT: items in one trade window
 constexpr std::uint32_t kMaxCount = 100000;   // of one item
 
-enum class Mode : std::uint8_t { Trade, Mail };
+enum class Mode : std::uint8_t { Trade, Mail, Bank };   // Bank: the guild bank
 
 constexpr std::optional<Mode> ParseMode(std::string_view w)
 {
     if (w == "trade") return Mode::Trade;
     if (w == "mail")  return Mode::Mail;
+    if (w == "bank")  return Mode::Bank;
     return std::nullopt;
 }
 

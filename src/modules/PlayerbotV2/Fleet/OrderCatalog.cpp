@@ -117,6 +117,19 @@ void LoadSkins()
         } while (r->NextRow());
 }
 
+// Fish, and what else the water gives that a recipe or an order can use.
+void LoadFish()
+{
+    if (QueryResult r = WorldDatabase.Query("SELECT DISTINCT CAST(Item AS UNSIGNED) FROM fishing_loot_template WHERE ItemType = 0"))
+        do
+        {
+            std::uint32_t const item = std::uint32_t(r->Fetch()[0].GetUInt64());
+            ItemTemplate const* t = sObjectMgr->GetItemTemplate(item);
+            if (t && (t->GetClass() == ITEM_CLASS_TRADE_GOODS || t->GetClass() == ITEM_CLASS_CONSUMABLE))
+                Add(g_lists[SKILL_FISHING].material, item, 0, false, 0);
+        } while (r->NextRow());
+}
+
 } // namespace
 
 void Load()
@@ -174,6 +187,7 @@ void Load()
     }
     LoadNodes();
     LoadSkins();
+    LoadFish();
     std::string text;
     for (auto const& [skill, list] : g_lists)
     {
