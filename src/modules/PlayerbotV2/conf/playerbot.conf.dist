@@ -721,15 +721,27 @@ Playerbot.World.Gathering.TalkStyle = players
 # camp from drawing a dozen bots. 0 = off.
 Playerbot.World.QuestSiteCap = 5
 
-# Guild orders: a player whispers a world bot of their own guild "order <item link or name> [x20]" and the bot gets the item for them:
+# Guild orders: a player whispers a bot of their own guild or group "order <item link or name> [x20]" and the bot gets the item for them:
 # from its bags, by gathering herbs or ore it has the skill for on its continent (it walks to the nearest good patch and works it), by
 # making it from what it carries when it knows the recipe, or by hunting the creatures that drop it (at most 2 levels above it, the
 # ones that drop it most often), then mails the count to the player. "order list" and "order cancel" too.
 # The bot keeps the ordered item (never sells or posts it), pays nothing it doesn't have, and gives up after an hour with nothing new or
-# three hours in all. One order per bot; a bot in a group or one that belongs to a player (companion, hired) refuses.
+# three hours in all. One order per bot; a bot of another player or in another group refuses.
+# A bot of the player's group leaves it for the order and works without a time limit; it comes back into the group when it is done, the
+# order is cancelled, or it dies. The panel's order page shows what happens (order log); orders go on after a restart.
+# With this on, "/ginvite" of a bot in another guild makes it leave that guild and join (not a guild master: it whispers why).
 # Enable 0 = off (default), 1 = on. MaxCount = most items one order may ask for.
 Playerbot.GuildOrders.Enable = 0
 Playerbot.GuildOrders.MaxCount = 100
+# CraftParts 1 = an order may need several steps: for an item the bot knows the recipe of, it gets everything the recipe is made of and
+# makes the parts first (ore -> bars -> the item, up to five recipes deep). Each part comes from its bags, its mailbox, a herb or ore
+# node, a recipe it knows, a vendor (paid by the bot), or creatures that drop it or carry it as a skin (Skinning). It walks to a forge,
+# an anvil or a fire when the recipe asks for one. The log shows every step. 0 (default) = only what it can make from its bags.
+# AuctionMaxGold = with CraftParts, the most gold of its own one order may spend at the auction house, and only for what it can get in no
+# other way (stackable goods only). 0 (default) = never.
+Playerbot.GuildOrders.CraftParts = 0
+Playerbot.GuildOrders.AuctionMaxGold = 0
+
 
 # For unattended test runs only, leave unset in a release: characters, comma-separated, that count as anchors although a bot plays them,
 # so the world fills up around them with nobody logged in. Log one in with `.playerbot login <name>` and move it with `.tele name <name>

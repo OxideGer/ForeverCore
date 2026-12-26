@@ -81,13 +81,14 @@ inline Request ParseRequest(std::string_view text, std::uint32_t max_count)
     return r;
 }
 
-// Who may give the order. The bot is a world bot (no owner, not a hired or party bot), in the same guild as the player, and not
-// grouped (a grouped bot is busy with its group).
+// Who may give the order: a player of the bot's guild, or one of its group. A bot that belongs to another player or runs with
+// another group refuses.
 struct Who
 {
     bool enabled = false;          // Playerbot.GuildOrders.Enable
-    bool bot_owned = false;        // a companion or hired bot: its owner's orders only
+    bool bot_owned = false;        // a companion or hired bot of another player: its owner's orders only
     bool bot_in_group = false;
+    bool same_group = false;       // bot and player are in one group: it takes the order and may leave the group for it
     std::uint64_t bot_guild = 0;
     std::uint64_t player_guild = 0;
     bool busy_for_other = false;   // the bot already works an order for another player
@@ -98,8 +99,8 @@ constexpr char const* Refusal(Who const& w)
 {
     if (!w.enabled)                             return "disabled";
     if (w.bot_owned)                            return "owned";
-    if (w.player_guild == 0 || w.bot_guild != w.player_guild) return "not_guild";
-    if (w.bot_in_group)                         return "in_group";
+    if (!w.same_group && (w.player_guild == 0 || w.bot_guild != w.player_guild)) return "not_guild";
+    if (w.bot_in_group && !w.same_group)        return "in_group";
     if (w.busy_for_other)                       return "busy";
     return nullptr;
 }
@@ -199,6 +200,7 @@ struct State
     std::size_t spot = 0;           // index of the current spot
     std::size_t spots = 0;          // spots planned (0: nothing to farm, bags or crafting only)
     std::uint32_t offline_since_ms = 0;
+    bool patient = false;           // it left the player's group for the order: no time limit, the spots go round and round
 };
 
 constexpr Step Next(State const& s)
@@ -207,14 +209,49 @@ constexpr Step Next(State const& s)
         return Step::Deliver;
     if (!s.online)
         return s.now_ms - s.offline_since_ms >= kOfflineKeepMs ? Step::EndGone : Step::Farm;
-    if (s.now_ms - s.started_ms >= kOrderMaxMs || s.now_ms - s.last_gain_ms >= kNoGainEndMs)
+    if (!s.patient && (s.now_ms - s.started_ms >= kOrderMaxMs || s.now_ms - s.last_gain_ms >= kNoGainEndMs))
         return Step::EndTimeout;
     if (s.spots == 0)
         return Step::EndNoSource;
     std::uint32_t const since = s.last_gain_ms > s.spot_since_ms ? s.last_gain_ms : s.spot_since_ms;
     if (s.now_ms - since >= kSpotNoGainMs)
-        return s.spot + 1 < s.spots ? Step::NextSpot : Step::EndNoSource;
+        return s.patient || s.spot + 1 < s.spots ? Step::NextSpot : Step::EndNoSource;
     return Step::Farm;
+}
+
+constexpr std::size_t SpotAfter(std::size_t spot, std::size_t spots)
+{
+    return spot + 1 < spots ? spot + 1 : 0;
+}
+
+// The quarters of the count that are in (0..4): the log gets a line when one more is done.
+constexpr std::uint32_t Quarter(std::uint32_t have, std::uint32_t want)
+{
+    return want == 0 || have >= want ? 4u : std::uint32_t(std::uint64_t(have) * 4u / want);
+}
+
+// ---- Taking a bot of another guild into yours --------------------------------------------------------------------------------------
+struct Recruit
+{
+    bool has_guild = false;        // the inviting player is in a guild
+    bool may_invite = false;       // and its rank may invite
+    bool is_bot = false;
+    bool same_faction = true;
+    bool same_guild = false;
+    bool others_bot = false;       // it belongs to another player
+    bool guild_master = false;     // of its present guild
+};
+
+constexpr char const* RecruitRefusal(Recruit const& r)
+{
+    if (!r.is_bot)        return "nobot";
+    if (!r.has_guild)     return "noguild";
+    if (!r.may_invite)    return "rank";
+    if (r.same_guild)     return "member";
+    if (!r.same_faction)  return "faction";
+    if (r.others_bot)     return "owned";
+    if (r.guild_master)   return "master";
+    return nullptr;
 }
 
 // A bot on its way or at its spot stops for these: a fight, low health or mana (it eats and drinks first), nearly full bags.

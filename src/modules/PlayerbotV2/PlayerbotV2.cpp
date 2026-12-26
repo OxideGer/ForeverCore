@@ -4397,6 +4397,8 @@ void Module::OnGroupDisband(Group* group)
     // Disband still owns its member list here. Let the population tick release bots after the core unlinks them.
     for (BotId const id : bots)
     {
+        if (GuildOrders::IsAway(id))
+            continue;   // it left for a guild order and comes back
         uint32 const account = Services::Owners().GetOwner(id).account_id;
         if (account == 0)
             Services::Population().QueueLedWorldBotRelease(id);
@@ -4431,7 +4433,7 @@ void Module::OnGroupMemberRemoved(Group* group, ObjectGuid member, uint8 method,
     if (!initialized_ || !group || !member.IsPlayer() || !Services::Registry().has(member.GetCounter()))
         return;
     auto const owner = Services::Owners().GetOwner(member.GetCounter());
-    if (owner.account_id == 0)
+    if (owner.account_id == 0 || GuildOrders::IsAway(member.GetCounter()))   // off for a guild order: it comes back
         return;
     Player const* bot = ObjectAccessor::FindConnectedPlayer(member);
     bool const logging_out = !bot || !bot->IsInWorld() || !bot->GetSession() || bot->GetSession()->PlayerLogout();
