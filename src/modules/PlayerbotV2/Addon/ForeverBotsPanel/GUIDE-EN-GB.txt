@@ -1,6 +1,6 @@
 ForeverBots Panel — User Guide
 ==============================
-Version 2.12.0-beta8 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta9 · WoW Forever / PlayerbotV2
 
 1. OPENING AND MOVING THE PANEL
 ------------------------------
@@ -131,7 +131,7 @@ need them. Every order shows a preview first (who, what, how many, gold, and a w
 bind-on-equip items); Confirm runs exactly that preview within 60 seconds, Discard drops it, Stop ends a running order, Back to
 Items shows the bags again. In the Inventory tab of My Bots, Sell sells the picked stack or part of it after a preview.
 
-GO LOOT (Raid Inventory, UTILITY tab, mini bar) — Go Loot sends every bot to a corpse of its own around you, once. Go Loot on keeps
+GO LOOT (UTILITY tab, mini bar) — Go Loot sends every bot to a corpse of its own around you, once. Go Loot On/Off keeps
 it going after each fight until you switch it off or log out. What a bot takes follows the group's loot rules. Also
 /fbp goloot, /fbp goloot on and /fbp goloot off. It waits until nobody in the group fights.
 

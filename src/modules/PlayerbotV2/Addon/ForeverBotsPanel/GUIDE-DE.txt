@@ -1,6 +1,6 @@
 ForeverBots Panel — Anleitung
 =============================
-Version 2.12.0-beta8 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta9 · WoW Forever / PlayerbotV2
 
 1. PANEL ÖFFNEN UND VERSCHIEBEN
 -------------------------------
@@ -139,8 +139,8 @@ Ausrüstung an den am schlechtesten ausgerüsteten Bot, der sie wirklich brauche
 diese innerhalb von 60 Sekunden aus, „Verwerfen“ verwirft sie, „Stopp“ beendet einen laufenden Befehl, „Zu den Items“ zeigt
 wieder die Taschen. Im Inventar von Meine Bots verkauft „Verkaufen“ den gewählten Stapel oder einen Teil davon.
 
-GO LOOT (Raid-Inventar, Reiter UTILITY, Mini-Leiste) – „Go Loot“ schickt jeden Bot einmal zu einer eigenen Leiche in deiner Nähe.
-„Go Loot: an“ macht das nach jedem Kampf, bis du es ausschaltest oder dich ausloggst. Was ein Bot nimmt, richtet sich nach
+GO LOOT (Reiter UTILITY, Mini-Leiste) – „Go Loot“ schickt jeden Bot einmal zu einer eigenen Leiche in deiner Nähe.
+„Go Loot an/aus“ macht das nach jedem Kampf, bis du es ausschaltest oder dich ausloggst. Was ein Bot nimmt, richtet sich nach
 den Beuteregeln der Gruppe. Auch mit /fbp goloot, /fbp goloot on und /fbp goloot off. Es wartet, bis niemand in der Gruppe
 mehr kämpft.
 

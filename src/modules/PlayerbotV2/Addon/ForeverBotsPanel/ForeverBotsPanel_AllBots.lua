@@ -93,10 +93,7 @@ end
 
 local function Request()
     R.GroupCaps(function(c)
-        if c then
-            ab.caps = c
-            if c.actions.GO_LOOT then R.GroupLoot("state", function() Refresh() end) end
-        end
+        if c then ab.caps = c end
         Refresh()
     end)
     if ab.asking then return end
@@ -344,7 +341,7 @@ local function BuildLeft(p)
     p.left = left
     K.Section(left, 0, "RAID BOTS", th.gold)
     p.bots = {}
-    for i = 1, math.floor((K.FULL_H - 20 - 128) / ROW_H) do
+    for i = 1, math.floor((K.FULL_H - 20 - 78) / ROW_H) do
         local r = MakeRow(left, lw)
         r.name:SetWidth(lw - 40)
         r.sub:SetWidth(lw - 40)
@@ -359,11 +356,11 @@ local function BuildLeft(p)
     end
     left:EnableMouseWheel(true)
     left:SetScript("OnMouseWheel", function(_, d) ab.leftOff = math.max(0, ab.leftOff - d); Refresh() end)
-    local s = K.Section(left, -(K.FULL_H - 122), "FOR ALL BOTS", th.gold)
+    local s = K.Section(left, -(K.FULL_H - 72), "FOR ALL BOTS", th.gold)
     p.allHead = s
     local function Order(i, key, color, icon, tip, fn)
         local b = K.IconButton(left, lw, 22, key, color, I .. icon, tip, fn)
-        b:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 0, (4 - i) * 25)
+        b:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 0, (2 - i) * 25)
         return b
     end
     p.gear = Order(1, "Distribute Gear", UI().GREEN, "INV_Chest_Chain_04",
@@ -372,13 +369,6 @@ local function BuildLeft(p)
     p.quest = Order(2, "Share Quest Items", UI().TEAL, "INV_Misc_Note_02",
         "A preview: quest items one bot has beyond its own quests go to bots that still need them.",
         function() Preview("QUEST_SHARE", {}) end)
-    p.loot = Order(3, "Go Loot", UI().GREEN, "INV_Misc_Bag_10",
-        "Once: each bot runs to a corpse of its own around you and takes what the group's loot rules let it take.",
-        function() R.GoLoot("once") end)
-    p.lootOn = Order(4, "Go Loot: off", UI().TEAL, "INV_Misc_Bag_08",
-        "Keeps it on: your bots loot every corpse around you after each fight, until you switch it off or log out.",
-        function() R.GoLoot("toggle") end)
-    p.lootOn.isSegment = true
 end
 
 -- the bags: as My Bots' Inventory page, one square per item of all bots
@@ -584,12 +574,6 @@ local function RefreshLeft(p)
     end
     p.gear:SetShown(Can("GEAR_SHARE") and true or false)
     p.quest:SetShown(Can("QUEST_SHARE") and true or false)
-    local loot = Can("GO_LOOT") and true or false
-    p.loot:SetShown(loot)
-    p.lootOn:SetShown(loot)
-    p.lootOn.active = R.goLoot.on
-    K.SetLabel(p.lootOn, R.goLoot.on and "Go Loot: on" or "Go Loot: off")
-    UI().Paint(p.lootOn)
     K.Enable(p.gear, not ab.planning)
     K.Enable(p.quest, not ab.planning)
 end
@@ -730,4 +714,4 @@ ns.Manager.AddSection("allbots", {
         if ab.status and ab.status.job == "running" then RequestStatus() end
     end,
 }, "Raid Inventory", I .. "INV_Misc_Bag_10_Blue",
-    "What all bots of your group or raid carry, in one bag: trade, mail or sell it. Also Distribute Gear, Share Quest Items and Go Loot.")
+    "What all bots of your group or raid carry, in one bag: trade, mail or sell it. Also Distribute Gear and Share Quest Items.")

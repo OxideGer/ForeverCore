@@ -1,3 +1,8 @@
+# 🎒 ForeverBots Panel 2.12.0-beta9
+
+🧹 **Tidier Raid Inventory**: the double Go Loot buttons are gone. You find them in the Utility tab and on the mini bar.
+🔁 **Go Loot On/Off**: works correctly after a /reload too.
+
 # 🎒 ForeverBots Panel 2.12.0-beta8
 
 📬 **Off to the mailbox**: bots with a finished Guild Order now walk to a mailbox before they mail it to you.
