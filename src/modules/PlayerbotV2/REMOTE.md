@@ -43,6 +43,7 @@ Created by Tempritscher (OxideGer).
 | `Playerbot.Remote.GoLoot.Enable` | 0 | Go Loot, once or until the player logs out. With group loot rules the corpses on the asking player's turn are released to the bots; another player's stay his. |
 | `Playerbot.Remote.Wardrobe.Enable` | 0 | A fixed look per companion and slot. |
 | `Playerbot.Remote.Wardrobe.AltBots.Enable` | 0 | The same for own alts logged in as bots. Shown over their own transmog outfits, which are never changed. Off: `LOOK_GET` and `LOOK_SET` answer `own` for them. |
+| `Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed` | 1 | 1: played by the player, the character wears its own outfit again. 0: the look chosen for the bot stays, until the player puts on or changes an outfit. |
 | `Playerbot.GuildOrders.Enable` | 0 | Guild orders, by whisper and through `ORDER_*`. |
 | `Playerbot.GuildOrders.MaxCount` | 100 | Most pieces per guild order. |
 

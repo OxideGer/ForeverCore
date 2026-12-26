@@ -178,7 +178,8 @@ void ApplyOver(Player* bot, Looks const& looks)
     }
     for (uint8 slot : wr::kSlots)
         bot->SetVisibleItemSlot(slot, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
-    TC_LOG_INFO("playerbot.v2", "[wardrobe] alt bot {} shows the look of {} item(s) over its own outfit", bot->GetName(), shown);
+    TC_LOG_INFO("playerbot.v2", "[wardrobe] {} {} shows the look of {} item(s) over its own outfit",
+        bot->GetSession()->IsBot() ? "alt bot" : "played character", bot->GetName(), shown);
 }
 
 // Writes the whole look: chosen slots show their item, all others the worn gear.
@@ -414,6 +415,15 @@ void OnBotLogin(Player* bot)
     LoadOnce();
     if (auto it = g_looks.find(bot->GetGUID().GetCounter()); it != g_looks.end())
         Apply(bot, it->second);
+}
+
+void OnPlayerLogin(Player* player)
+{
+    if (!player || !On() || !Services::Config().remote_wardrobe_altbots() || Services::Config().remote_wardrobe_own_outfit())
+        return;
+    LoadOnce();
+    if (auto it = g_looks.find(player->GetGUID().GetCounter()); it != g_looks.end())
+        ApplyOver(player, it->second);
 }
 
 } // namespace Playerbot::V2::BotWardrobe
