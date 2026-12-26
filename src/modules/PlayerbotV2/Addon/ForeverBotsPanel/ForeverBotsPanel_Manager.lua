@@ -917,6 +917,7 @@ pages.details = {
                 if b then StaticPopup_Show("FBPANEL_MGR_DELETE", T("Delete %s for good? The character and its gear are gone."):format(b.name), nil, b.name) end
             end),
         }
+        UI.MarkAsk(p.b.delete)
         p.bw = w3
         p.hint = UI.NewText(p, 9, UI.THEME.muted)
         p.hint:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
@@ -1006,12 +1007,68 @@ local function QualityColor(q)
     return nil
 end
 local function LinkToChat(item)
-    if item and IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
-        local _, link = GetItemInfo(item.link)
-        if link then ChatEdit_InsertLink(link) end
+    if item and IsModifiedClick and IsModifiedClick("CHATLINK") then
+        local _, link
+        if item.link or item.entry then _, link = GetItemInfo(item.link or ItemString(item.entry, item.ench, item.bonus)) end
+        if link then M.Kit.InsertLink(link) end
         return true
     end
     return false
+end
+
+-- Item links from a shift-click. This client's own frames call ChatFrameUtil.InsertLink, older ones ChatEdit_InsertLink; with no
+-- chat line open neither does anything, so the item click itself is heard too. A field made with Kit.LinkField takes the item while
+-- it is on screen and no chat line is open (or it has the focus itself); an item dragged onto it works as well.
+local linkFields = {}
+local function ChatOpen()
+    local get = ChatFrameUtil and ChatFrameUtil.GetActiveWindow or ChatEdit_GetActiveWindow
+    return get ~= nil and get() ~= nil
+end
+local function OfferLink(link)
+    if type(link) ~= "string" or not link:find("item:", 1, true) then return false end
+    for _, eb in ipairs(linkFields) do
+        if eb:IsVisible() and (eb:HasFocus() or not ChatOpen()) then
+            eb:SetText(link)
+            if eb.SetCursorPosition then eb:SetCursorPosition(0) end
+            return true
+        end
+    end
+    return false
+end
+local function HookLinks()
+    if not hooksecurefunc then return end
+    if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", OfferLink) end
+    if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", OfferLink) end
+    if HandleModifiedItemClick then
+        hooksecurefunc("HandleModifiedItemClick", function(link)
+            if IsModifiedClick and IsModifiedClick("CHATLINK") and OfferLink(link) then
+                -- the same click on a stack in the bags would now ask how to split it
+                After(0, function() if StackSplitFrame and StackSplitFrame:IsShown() then StackSplitFrame:Hide() end end)
+            end
+        end)
+    end
+end
+function M.Kit.LinkField(eb)
+    if #linkFields == 0 then HookLinks() end
+    linkFields[#linkFields + 1] = eb
+    local function Drop()
+        if not GetCursorInfo then return end
+        local kind, id, link = GetCursorInfo()
+        if kind ~= "item" then return end
+        eb:SetText(link or tostring(id))
+        if ClearCursor then ClearCursor() end
+        eb:ClearFocus()
+    end
+    eb:SetScript("OnReceiveDrag", Drop)
+    eb:HookScript("OnMouseDown", Drop)
+end
+-- a link into the open chat line, or into a new one
+function M.Kit.InsertLink(link)
+    if OfferLink(link) then return end
+    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
+    if ChatOpen() and insert then insert(link) return end
+    local open = ChatFrameUtil and ChatFrameUtil.OpenChat or ChatFrame_OpenChat
+    if open then open(link) end
 end
 
 local function SetSlot(btn, item, emptyArt)
@@ -1154,9 +1211,9 @@ pages.quests = {
             row:SetScript("OnClick", function(self)
                 if not self.line then return end
                 local q = self.line.quest
-                if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink and GetQuestLink then
+                if IsModifiedClick and IsModifiedClick("CHATLINK") and GetQuestLink then
                     local ok, link = pcall(GetQuestLink, q.id)
-                    if ok and link then ChatEdit_InsertLink(link) return end
+                    if ok and link then M.Kit.InsertLink(link) return end
                 end
                 quests.picked = (quests.picked ~= q.id) and q.id or nil
                 RefreshTab()
@@ -1187,6 +1244,7 @@ pages.quests = {
             local q, bot = PickedQuest(), SelectedBot()
             if q and bot then StaticPopup_Show("FBPANEL_MGR_DROPQUEST", T("Have %s drop \"%s\"?"):format(bot.name, q.title), nil, q.id) end
         end)
+        UI.MarkAsk(p.drop)
         for i, b in ipairs({ p.accept, p.turnin, p.share, p.drop }) do b:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", (i - 1) * (bw + 4), 0) end
     end,
     refresh = function(bot)
@@ -2032,6 +2090,7 @@ sections.gquests = {
         for i, t in ipairs(tools) do
             local b = IconButton(p, bw, 28, t[1], t[2], t[3], t[4], t[5])
             b:SetPoint("TOPLEFT", p, "TOPLEFT", (i - 1) * (bw + 4), -40)
+            if t[1] == "Abandon All" then UI.MarkAsk(b) end
             p.tools[i] = b
         end
         -- use an object near the bots: crates, flowers, braziers ("use <name>" as a group order)
@@ -2505,10 +2564,11 @@ local function Build()
     sline:SetPoint("TOPLEFT", side, "TOPRIGHT", 0, 0)
     sline:SetPoint("BOTTOMLEFT", side, "BOTTOMRIGHT", 0, 0)
     f.nav = {}
+    local pitch = math.min(42, math.floor((H - HEAD_H - FOOT_H - 66) / #NAV))   -- all of them above the New Bot button
     for i, def in ipairs(NAV) do
         local n = CreateFrame("Button", nil, side)
-        n:SetSize(SIDE_W - 13, 38)
-        n:SetPoint("TOPLEFT", side, "TOPLEFT", 6, -10 - (i - 1) * 42)
+        n:SetSize(SIDE_W - 13, pitch - 4)
+        n:SetPoint("TOPLEFT", side, "TOPLEFT", 6, -10 - (i - 1) * pitch)
         n.key = def.key
         n.bg = UI.Tex(n, "BACKGROUND", th.btn)
         n.bg:SetAllPoints()
@@ -2835,6 +2895,20 @@ end
 
 -- the window is open (the creator asks for the roster again after a new bot)
 function M.IsShown() return win ~= nil and win:IsShown() end
+
+function M.OpenInventory(checkOnly)
+    if not (pages.inventory and ns.InventoryPage and ns.Remote and ns.Remote.Inventory
+        and ns.Net and ns.Net.Ready()) then
+        return false
+    end
+    if checkOnly then return true end
+    if not win then Build() end
+    ShowSection("bots")
+    if not win:IsShown() then win:Show() end
+    ShowTab("inventory")
+    if win.Raise then win:Raise() end
+    return true
+end
 
 -- opens the window on one section (the panel's Group Quests button)
 function M.OpenSection(key)

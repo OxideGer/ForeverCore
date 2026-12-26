@@ -19,7 +19,8 @@ local function After(sec, fn) if C_Timer and C_Timer.After then C_Timer.After(se
 -- the answers the server sends for these requests (anything else under PBC is not taken by Net)
 for _, m in ipairs({ "INV_RESP", "INV_ACT_RESP", "EQUIP_RESP", "EQUIP_CMP_RESP", "PROF_RESP", "MAT_RESP", "CRAFT_PLAN_RESP",
                      "CRAFT_ORDER_RESP", "CAMP_RESP", "CAMP_ACT_RESP", "SUPPLY_RESP", "SUPPLY_RUN_RESP", "SUPPLY_CANCEL_RESP",
-                     "PREP_RESP", "PREP_RUN_RESP", "PREP_CANCEL_RESP" }) do
+                     "PREP_RESP", "PREP_RUN_RESP", "PREP_CANCEL_RESP", "GROUP_CAPS_RESP", "GROUP_INV_RESP", "GROUP_PLAN_RESP",
+                     "GROUP_RUN_RESP", "GROUP_STATUS_RESP", "GROUP_CANCEL_RESP", "GROUP_LOOT_RESP" }) do
     ns.Net.ANSWERS[m] = true
 end
 
@@ -44,6 +45,21 @@ R.ANSWER = {
     far = "Too far away for a trade.",
     target = "The other bot must be online and in your group.",
     timeout = "No answer from the server.",
+    toomany = "Too many different items: at most 32 at once.",
+    empty = "Nothing to do.",
+    nogroup = "You are not in a group with your bots.",
+    expired = "The preview is too old: make a new one.",
+    used = "This preview has already run.",
+    unknown = "The server does not know this preview any more.",
+    noaction = "The server does not offer this action.",
+    full = "Too many orders at once: wait until one is done.",
+    combat = "Someone in the group is still fighting.",
+    nothing = "No corpse near you has anything for your bots.",
+    noname = "There is no character of that name.",
+    faction = "That character belongs to the other faction.",
+    tooffline = "That player is not online.",
+    notmine = "That bot is not yours or not in your group.",
+    notnear = "For a trade the player must be in your group or near you. Mail works everywhere.",
 }
 function R.AnswerText(code, detail)
     local key = R.ANSWER[code or ""]
@@ -473,15 +489,161 @@ function R.PrepRun(bot, supply, cb)
     end)
 end
 
+---------------------------------------------------------------------------------------------------- All Bots (group orders)
+-- GROUP_CAPS_REQ  ->  cb({ version, state, bots, actions = { [action] = true }, questLoot, maxIds }) or cb(nil, why)
+R.GROUP_MAX_IDS = 32
+R.caps = nil             -- the last GROUP_CAPS answer (the Inventory page shows Sell only when SELL_ONE is offered)
+local capsAsking = false
+function R.EnsureCaps(cb)
+    if R.caps or capsAsking then return end
+    capsAsking = true
+    R.GroupCaps(function(c) capsAsking = false; if cb then cb(c) end end)
+end
+function R.GroupCaps(cb)
+    ns.Net.Request("GROUP_CAPS_REQ", {}, function(f, why)
+        if not f then return cb(nil, why or "timeout") end
+        local caps = { version = N(f[1]) or 0, state = f[2] or "bad", bots = N(f[3]) or 0, actions = {}, questLoot = f[5] == "1",
+                       maxIds = N(f[6]) or R.GROUP_MAX_IDS }
+        for a in (f[4] or ""):gmatch("[^,]+") do caps.actions[a] = true end
+        R.caps = caps
+        cb(caps)
+    end)
+end
+
+-- GROUP_INV_REQ <page>  ->  { bots = { {bot, name, class, level, free} }, items = { {entry, quality, ilvl, total, holders, sellable,
+--   reasons = { r = true }, perBot = { {bot, count, sellable} }} } }
+function R.GroupInventory(cb)
+    R.FetchPaged("GROUP_INV_REQ", function(page) return { tostring(page) } end,
+        { stateAt = 1, ok = { ok = true }, pageAt = 2, after = 1 },
+        function(res, why)
+            if not res then return cb(nil, why) end
+            local out = { bots = {}, items = {}, count = N(res.after[1]) or 0 }
+            for _, rec in ipairs(res.recs) do
+                local f = Split(rec)
+                if f[1] == "B" then
+                    out.bots[#out.bots + 1] = { bot = N(f[2]), name = f[3], class = R.ClassToken(f[4]), level = N(f[5]) or 0,
+                                                free = N(f[6]) or 0 }
+                    if N(f[2]) and f[3] then R.names[N(f[2])] = f[3] end
+                elseif f[1] == "I" then
+                    local it = { entry = N(f[2]), quality = N(f[3]) or 1, ilvl = N(f[4]) or 0, total = N(f[5]) or 0,
+                                 holders = N(f[6]) or 0, sellable = N(f[7]) or 0, givable = N(f[10]) or 0,
+                                 reasons = {}, perBot = {} }
+                    for r in (f[8] or ""):gmatch("[^:]+") do it.reasons[r] = true end
+                    for b, c, sl in (f[9] or ""):gmatch("(%d+):(%d+):(%d+)") do
+                        it.perBot[#it.perBot + 1] = { bot = N(b), count = N(c), sellable = N(sl) }
+                    end
+                    if it.entry then out.items[#out.items + 1] = it end
+                end
+            end
+            cb(out)
+        end)
+end
+
+-- GROUP_PLAN <request id>|<action>|<page>|<args...>  ->  { request, action, id, validMs, bots, lines = { {line, bot, item, entry,
+--   count, stack, container, slot, target, value, flags, run, reason, variant} } }. The same request id reads the same plan.
+local planN = 0
+function R.GroupPlan(action, args, cb)
+    planN = planN + 1
+    local request = R.Token() .. tostring(planN)
+    R.FetchPaged("GROUP_PLAN", function(page)
+        local f = { request, action, tostring(page) }
+        for _, a in ipairs(args or {}) do f[#f + 1] = tostring(a) end
+        return f
+    end, { stateAt = 2, ok = { ok = true }, pageAt = 7, after = 0 },
+        function(res, why)
+            if not res then return cb(nil, why) end
+            local out = { request = res.head[1], action = res.head[3], id = N(res.head[4]) or 0, validMs = N(res.head[5]) or 0,
+                          bots = N(res.head[6]) or 0, lines = {} }
+            for _, rec in ipairs(res.recs) do
+                local f = Split(rec)
+                if f[1] == "L" then
+                    out.lines[#out.lines + 1] = { line = N(f[2]), bot = N(f[3]), item = f[4], entry = N(f[5]), count = N(f[6]) or 0,
+                        stack = N(f[7]) or 0, container = N(f[8]), slot = N(f[9]), target = N(f[10]) or 0, value = N(f[11]) or 0,
+                        flags = N(f[12]) or 0, run = f[13] == "1", reason = f[14] or "", variant = f[15] or "" }
+                end
+            end
+            cb(out)
+        end)
+end
+
+-- GROUP_RUN <token>|<plan id>  ->  cb(answer, tasks)
+function R.GroupRun(planId, cb)
+    ns.Net.Request("GROUP_RUN", { R.Token(), tostring(planId) }, function(f, why)
+        if not f then return cb and cb("timeout", 0) end
+        if cb then cb(f[2], N(f[4]) or 0) end
+    end)
+end
+
+-- GROUP_STATUS <plan id, 0 = latest>|<page>  ->  { id, action, job, tasks = { {task, bot, partner, state, entry, planned, done,
+--   copper, reason} } }
+function R.GroupStatus(planId, cb)
+    R.FetchPaged("GROUP_STATUS", function(page) return { tostring(planId or 0), tostring(page) } end,
+        { stateAt = 1, ok = { ok = true }, pageAt = 5, after = 0 },
+        function(res, why)
+            if not res then return cb(nil, why) end
+            local out = { id = N(res.head[2]) or 0, action = res.head[3], job = res.head[4], tasks = {} }
+            for _, rec in ipairs(res.recs) do
+                local f = Split(rec)
+                if f[1] == "T" then
+                    out.tasks[#out.tasks + 1] = { task = N(f[2]), bot = N(f[3]), partner = N(f[4]) or 0, state = f[5] or "?",
+                        entry = N(f[6]) or 0, planned = N(f[7]) or 0, done = N(f[8]) or 0, copper = N(f[9]) or 0, reason = f[10] or "" }
+                end
+            end
+            cb(out)
+        end)
+end
+
+-- GROUP_CANCEL <token>|<plan id, 0 = all yours>  ->  cb(answer, stopped)
+function R.GroupCancel(planId, cb)
+    ns.Net.Request("GROUP_CANCEL", { R.Token(), tostring(planId or 0) }, function(f, why)
+        if not f then return cb and cb("timeout", 0) end
+        if cb then cb(f[2], N(f[3]) or 0) end
+    end)
+end
+
+-- GROUP_LOOT <token>|<once/on/off/state>  ->  cb(answer, { on, running, corpses }). R.goLoot is the last known state.
+R.goLoot = { on = false, running = 0, corpses = 0 }
+function R.GroupLoot(what, cb)
+    ns.Net.Request("GROUP_LOOT", { R.Token(), what }, function(f, why)
+        if not f then return cb and cb(why or "timeout", R.goLoot) end
+        R.goLoot = { on = f[3] == "1", running = N(f[4]) or 0, corpses = N(f[5]) or 0 }
+        if cb then cb(f[2], R.goLoot) end
+    end)
+end
+-- the buttons of the panel, the mini bar and /fbp goloot: says in the chat what came of it
+function R.GoLoot(what)
+    if not (ns.Net and ns.Net.Ready()) then return end
+    if what == "toggle" then what = R.goLoot.on and "off" or "on" end
+    R.GroupLoot(what, function(answer, st)
+        local text
+        if answer ~= "ok" and not (answer == "nothing" and st.on) then text = R.LOOT_ANSWER[answer] and T(R.LOOT_ANSWER[answer]) or R.AnswerText(answer)
+        elseif what == "on" then text = T("Go Loot stays on: your bots loot every corpse around you until you log out.")
+        elseif what == "off" then text = T("Go Loot is off.")
+        else text = T("Your bots go looting: %d on their way."):format(st.running) end
+        if ns.Print then ns.Print(text) end
+        if ns.AllBots then ns.AllBots.Refresh() end
+    end)
+end
+R.LOOT_ANSWER = { off = "Go Loot is not enabled on this realm." }
+
 ---------------------------------------------------------------------------------------------------- progress pushes
 -- EVENT_PUSH info|<bot>|camp|supply|prep|<step>: kept for the camp pages; true = handled here.
 R.events = {}
 R.onEvent = nil          -- set by the camp pages: fn(event) after one came in
-local PUSH = { camp = true, supply = true, prep = true }
+local PUSH = { camp = true, supply = true, prep = true, group = true, order = true }
+R.onGroupEvent = nil     -- set by the All Bots section: fn(event) for the group orders' progress
 function R.OnPush(fields)
     local kind = fields and fields[3]
     if not PUSH[kind or ""] then return false end
     local e = { severity = fields[1], bot = N(fields[2]), kind = kind, step = fields[4] or "", at = GetTime and GetTime() or 0 }
+    if kind == "order" then   -- a new line of the guild orders' log (ForeverBotsPanel_Orders.lua)
+        if R.onOrderEvent then pcall(R.onOrderEvent, e) end
+        return true
+    end
+    if kind == "group" then   -- the group orders' progress: not in the camp pages' list
+        if R.onGroupEvent then pcall(R.onGroupEvent, e) end
+        return true
+    end
     table.insert(R.events, 1, e)
     while #R.events > 40 do table.remove(R.events) end
     if R.onEvent then pcall(R.onEvent, e) end

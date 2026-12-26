@@ -1,6 +1,6 @@
 ForeverBots Panel — Guia do usuário
 ====================================
-Versão 2.11.0 · WoW Forever / PlayerbotV2
+Versão 2.12.0-beta7 · WoW Forever / PlayerbotV2
 
 ABRIR E CONFIGURAR
 ------------------
@@ -58,7 +58,8 @@ Há até doze favoritos. Clicar fora fecha o menu; clicar em uma ordem a executa
 direito na alça ou /fbp minilayout muda a orientação. Os atalhos ficam em Teclas de atalho → AddOns.
 
 A barra de marcadores aplica um dos oito ícones ao alvo. Clique novamente no ícone ou use botão direito para limpar; X remove
-o marcador do alvo. Em raide, somente líder e assistentes podem marcar. Configure em Opções ou com /fbp marks off|mini|always.
+o marcador do alvo. Em raide, somente líder e assistentes podem marcar. Configure em Opções ou com /fbp marks off|mini|always|group.
+/fbp marks group oculta a barra enquanto você está sozinho.
 
 Comandos úteis: /fbp, /fbp bots, /fbp settings, /fbp mini, /fbp full, /fbp lock, /fbp unlock, /fbp scale 0.6-1.5,
 /fbp miniscale 0.6-2.0, /fbp minimap, /fbp echo on|off, /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw,
@@ -98,3 +99,25 @@ ferramentas, acampamento): verde está ok, amarelo o bot busca sozinho, vermelho
 cada bot com marca amarela aos vendedores de reparo e comércio deste mapa e de volta; Com as compras do plano inclui as
 compras do seu último plano de suprimentos. A última resposta e o progresso aparecem abaixo das abas; passos concluídos
 também saem no chat.
+
+INVENTÁRIO DE RAIDE (barra lateral, abaixo de Meus bots) — precisa dos módulos ForeverBots no servidor. Mostra o que
+seus bots conectados carregam no seu grupo ou raide, um espaço por item; à esquerda, todos os bots ou um só. Clique nos
+itens para escolhê-los (até 32), clique direito para tirá-los, Shift-clique para um link. Negociar: os bots vão ao
+destinatário um após o outro. Enviar: pelo correio, 30 de cobre por pilha, pagos pelo bot. O destinatário é você (campo
+vazio), outro jogador ou um dos seus bots; para negociar, o jogador deve estar no seu grupo ou perto de você. Aqui
+também ficam Vender, Distribuir equipamento e Compartilhar itens de missão. Cada ordem mostra antes uma prévia:
+Confirmar executa, Descartar cancela, Parar interrompe uma ordem em andamento.
+
+SAQUEAR JÁ — manda cada bot a um cadáver próprio perto de você, uma vez; Saque sim/não repete depois de cada combate.
+Valem as regras de saque do grupo. Comandos: /fbp goloot, /fbp goloot on, /fbp goloot off.
+
+TRANSMOG (aba em Meus bots e botão no Creator) — dá a um bot uma aparência fixa: escolha um espaço, digite parte do nome
+de um item e clique em um resultado. Ctrl-clique experimenta em você, clique direito no espaço tira. Equipamento e
+atributos não mudam.
+
+PEDIDOS (barra lateral) — escolha um bot da sua guilda ou grupo, um item (Shift-clique, arraste ou digite o nome) e a
+quantidade. O bot tira das bolsas, coleta, caça ou cria e envia a você pelo correio. Um bot do seu grupo sai dele para
+isso e volta quando termina, se você cancelar ou se ele morrer. O Registro mostra o que aconteceu. Acolher traz para a
+sua guilda um bot de outra; um mestre de guilda recusa. Também: /fbp orders.
+Se o servidor permitir, o bot também consegue todos os materiais de uma receita que conhece, fabrica primeiro as partes e só em
+último caso compra o que falta na casa de leilões. O registro mostra cada etapa.

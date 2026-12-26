@@ -32,6 +32,7 @@ local I = "Interface\\Icons\\"
 ---------------------------------------------------------------------------------------------------- layout
 local SIZE, STEP = 32, 35                 -- a favourite and its step
 local CAT, CSTEP = 30, 33                 -- a category icon and its step
+local FULL = 28                           -- the button back to the full panel
 local GRIP, EDGE = 16, 5                  -- the left end, the bar's inner margin
 local MAX = 12
 local FLY_COLS, FLY_W, FLY_H, FLY_HEAD, FLY_FOOT = 3, 168, 30, 32, 24
@@ -52,7 +53,7 @@ local CATEGORIES = {
         "g:tactics: adds first", "g:tactics: boss first", "g:tactics: any order", "g:tactics: tank here", "g:tactics: no aoe",
         "g:tactics: aoe ok", "g:tactics: clear", "g:main tank" } },
     { key = "quests", label = "Quests & Loot", icon = I .. "INV_Misc_Book_08", items = {
-        "f:Group Quests", "g:accept", "g:accept all", "g:turn in", "g:share", "f:Abandon All", "g:loot", "g:loot all",
+        "f:Group Quests", "g:accept", "g:accept all", "g:turn in", "g:share", "f:Abandon All", "g:loot", "g:loot all", "f:Go Loot", "f:Go Loot On/Off",
         "g:repair", "g:sell junk", "g:equip upgrades", "g:use altar", "g:use brazier", "g:use lever", "g:use orb" } },
     { key = "team", label = "Team", icon = I .. "INV_Misc_GroupNeedMore", items = {
         "f:Bot Window", "f:Call Saved", "f:Quick Party", "f:Raid Ready", "f:Save Group", "f:Dismiss All", "f:Regear All",
@@ -80,6 +81,7 @@ local ICONS = {
     ["g:tactics: clear"] = "Spell_Holy_DispelMagic", ["g:main tank"] = "Ability_Warrior_DefensiveStance",
     ["f:Group Quests"] = "INV_Misc_Book_08", ["g:accept"] = "INV_Misc_Note_02", ["g:accept all"] = "INV_Scroll_03",
     ["g:turn in"] = "INV_Misc_Gift_02", ["g:share"] = "INV_Letter_15", ["f:Abandon All"] = "Spell_Shadow_DeathScream",
+    ["f:Go Loot"] = "INV_Misc_Bag_09", ["f:Go Loot On/Off"] = "INV_Misc_Bag_11",
     ["g:loot"] = "INV_Misc_Bag_10", ["g:loot all"] = "INV_Misc_Bag_08", ["g:repair"] = "Trade_BlackSmithing",
     ["g:sell junk"] = "INV_Misc_Coin_01", ["g:equip upgrades"] = "INV_Chest_Chain", ["g:use altar"] = "Spell_Holy_SummonChampion",
     ["g:use brazier"] = "Spell_Fire_Fire", ["g:use lever"] = "INV_Misc_Wrench_01", ["g:use orb"] = "Spell_Nature_AstralRecal",
@@ -626,7 +628,7 @@ function Mini.Layout()
     end
     bar.full:ClearAllPoints()
     if v then bar.full:SetPoint("TOP", bar, "TOP", 0, -(pos + 2)) else bar.full:SetPoint("LEFT", bar, "LEFT", pos + 2, 0) end
-    pos = pos + 2 + 22 + EDGE
+    pos = pos + 2 + FULL + EDGE
     if v then bar:SetSize(cross, pos) else bar:SetSize(pos, cross) end
     LayoutFavourites()
     DockFavourites()
@@ -709,9 +711,9 @@ local DOCK_ANCHOR = {
     left   = { "TOPRIGHT", "TOPLEFT", -3, 0 },
     right  = { "TOPLEFT", "TOPRIGHT", 3, 0 },
 }
-local MARK_SIZE, MARK_STEP, MARK_N = 26, 29, 8
+local MARK_SIZE, MARK_STEP, MARK_N = 26, 29, 8           -- the same as in ForeverBotsPanel.lua
 local function LayoutMarks(m, upright)
-    local long = 18 + MARK_N * MARK_STEP + 26
+    local long = 18 + MARK_N * MARK_STEP + 34
     local thick = MARK_SIZE + 8
     if upright then m:SetSize(thick, long) else m:SetSize(long, thick) end
     if m.grip then
@@ -730,6 +732,11 @@ local function LayoutMarks(m, upright)
     if m.clear then
         m.clear:ClearAllPoints()
         if upright then m.clear:SetPoint("BOTTOM", m, "BOTTOM", 0, 2) else m.clear:SetPoint("RIGHT", m, "RIGHT", -2, 0) end
+    end
+    if m.sep and m.clear then
+        m.sep:ClearAllPoints()
+        if upright then m.sep:SetSize(MARK_SIZE - 6, 1); m.sep:SetPoint("BOTTOM", m.clear, "TOP", 0, 3)
+        else m.sep:SetSize(1, MARK_SIZE - 6); m.sep:SetPoint("RIGHT", m.clear, "LEFT", -3, 0) end
     end
 end
 
@@ -1097,12 +1104,19 @@ function Mini.Build()
     end
 
     -- the right (bottom) end: the full panel
-    local full = UI.MakeIconButton(f, 22)
-    local fo = UI.Tex(full, "ARTWORK", TH.muted)
-    fo:SetSize(12, 9)
+    local full = UI.MakeIconButton(f, FULL)
+    -- framed in gold: the way back must be seen at a glance
+    full.hl:SetDrawLayer("OVERLAY")
+    local fb = UI.Tex(full, "BACKGROUND", TH.gold, 0.8)
+    fb:SetAllPoints()
+    local ff = UI.Tex(full, "BORDER", TH.btn)
+    ff:SetPoint("TOPLEFT", 1, -1)
+    ff:SetPoint("BOTTOMRIGHT", -1, 1)
+    local fo = UI.Tex(full, "ARTWORK", TH.gold)
+    fo:SetSize(16, 13)
     fo:SetPoint("CENTER")
     local fi = UI.Tex(full, "OVERLAY", TH.bg)
-    fi:SetSize(10, 5)
+    fi:SetSize(14, 8)
     fi:SetPoint("CENTER", 0, -1)
     full:SetScript("OnClick", function() Mini.Open(nil); ns.SetMode("full") end)
     full.tipFn = function(self) UI.ShowTip(self, T("Full Panel"), T("Back to the full panel. Command: /fbp full."), TH.gold) end
