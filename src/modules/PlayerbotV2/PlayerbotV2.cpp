@@ -36,6 +36,7 @@
 #include "Fleet/BotCoordinationBus.h"
 #include "Fleet/CraftOrderBoard.h"
 #include "Fleet/PlayerCraftOrders.h"
+#include "Fleet/ProfessionTrainer.h"
 #include "Fleet/GoLoot.h"
 #include "Session/BotWardrobe.h"
 #include "Fleet/GuildOrders.h"
@@ -3053,6 +3054,7 @@ void Module::OnWorldUpdate(std::chrono::milliseconds diff)
         if (Services::Initialized())
         {
             ::Playerbot::V2::PlayerCraftOrders::Tick(GameTime::GetGameTimeMS());
+            ::Playerbot::V2::ProfessionTrainer::Tick();                      // recipes and ranks without a trainer
             ::Playerbot::V2::GuildOrders::Tick(GameTime::GetGameTimeMS());   // "order <item> x20" from a guild member
             ::Playerbot::V2::GoLoot::Tick(GameTime::GetGameTimeMS());        // "Go Loot": the group's bots to the corpses
             BotCommandParser::TickVendorRuns(GameTime::GetGameTimeMS());   // "sell junk": sells on arrival
