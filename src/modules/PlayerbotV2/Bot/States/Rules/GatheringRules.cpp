@@ -359,7 +359,8 @@ bool QuestStartItemFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView c
 // vendor rules. It pauses for a fight, low health or mana (the eat/drink rules run) and nearly full bags (the vendor rules run).
 bool GuildOrderGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&, uint32)
 {
-    if (s.has_owner_character() || s.in_group() || s.is_in_instance() || s.in_battleground())
+    // A companion too: it left its player's group for the order (GuildOrders takes no order from anybody it should not).
+    if (s.in_group() || s.is_in_instance() || s.in_battleground())
         return false;
     float x, y, z;
     if (!V2::GuildOrders::FarmSpot(s.guid().GetCounter(), s.map_id(), x, y, z))
@@ -382,6 +383,21 @@ bool GuildOrderFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const
     if (!V2::GuildOrders::FarmSpot(s.guid().GetCounter(), s.map_id(), sx, sy, sz))
         return false;
     float bx, by, bz; s.position(bx, by, bz);
+
+    // The order's present step is done standing somewhere (a vendor, a forge, the auctioneer, a mailbox): go there and wait. Fleet/
+    // GuildOrders buys, casts and takes the mail from the world thread as soon as the bot stands there.
+    if (float const reach = V2::GuildOrders::StandWithin(s.guid().GetCounter()); reach > 0.0f)
+    {
+        if (CastingOnNode(s) || OpenGatherLoot(s))
+            return false;
+        float const dist = std::sqrt((sx - bx) * (sx - bx) + (sy - by) * (sy - by) + (sz - bz) * (sz - bz));
+        if (dist > 250.0f)
+            return States::ChunkedWalkToward(s, ai, emit, sx, sy, sz, "idle:guild_order_walk", now_ms);
+        if (dist > reach)
+            emit.move_to(sx, sy, sz, /*run*/ true);
+        ai.set_last_rule_fired(dist > reach ? "idle:guild_order_walk" : "idle:guild_order_stand");
+        return true;
+    }
 
     // A node in reach, a cast on one, or its loot open: the gather rule's own fire picks it.
     if (GatherGate(s, ai, g, now_ms) && GatherFire(s, ai, g, emit, now_ms))

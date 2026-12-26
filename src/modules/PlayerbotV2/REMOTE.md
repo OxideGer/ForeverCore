@@ -24,7 +24,7 @@ Created by Tempritscher (OxideGer).
 
 ## 1. Install and configure
 
-- No database change. Re-run CMake once (new `.cpp` files are collected by glob), build `worldserver` (and `tests`), restart.
+- Database: `sql/playerbot_v2/0085_bot_look_and_guild_orders.sql` (looks, orders, order log). Re-run CMake once (new `.cpp` files are collected by glob), build `worldserver` (and `tests`), restart.
 - Vendor, repair and gather indexes are built once on first use from what the server already loaded (spawns, vendor lists,
   world loot tables; read only).
 
@@ -52,7 +52,12 @@ Created by Tempritscher (OxideGer).
 =======
 | `Playerbot.Remote.Wardrobe.Enable` | 0 | A fixed look per companion and slot. |
 | `Playerbot.Remote.Wardrobe.AltBots.Enable` | 0 | The same for own alts logged in as bots. Shown over their own transmog outfits, which are never changed. Off: `LOOK_GET` and `LOOK_SET` answer `own` for them. |
+<<<<<<< HEAD
 >>>>>>> 5bcc51f140 (Transmog: a fixed look for a bot, slot by slot)
+=======
+| `Playerbot.GuildOrders.Enable` | 0 | Guild orders, by whisper and through `ORDER_*`. |
+| `Playerbot.GuildOrders.MaxCount` | 100 | Most pieces per guild order. |
+>>>>>>> 29d793e463 (Guild orders: from the panel, for group bots too, and with the parts made first)
 
 ## 2. The wire format (for add-on authors)
 
@@ -99,7 +104,11 @@ The full record layout of every answer is in the header comment of the file name
 | Supply runs | `SUPPLY_RUN <token>\|<plan id>\|<gather 0/1>`, `SUPPLY_CANCEL <token>\|<bot or 0>` | `Session/RemoteSupply.h` |
 | Prepare for Adventure | `PREP_REQ <page>` → `PREP_RESP` (camp status, per bot marks `B`, supplies `H`, repair `R`, tools `T`, jobs `J`) | `Session/RemotePrep.h` |
 | Prepare runs | `PREP_RUN <token>\|<bot or 0>\|<supply 0/1>`, `PREP_CANCEL <token>\|<bot or 0>` | `Session/RemotePrep.h` |
-| Progress | `EVENT_PUSH info\|<bot>\|<camp, supply or prep>\|<step>` (server → add-on, unasked) | each header above |
+| All Bots: list, sale, sharing, Get Items | `GROUP_CAPS_REQ`, `GROUP_INV_REQ <page>`, `GROUP_PLAN <request>\|<action>\|<page>\|<args>`, `GROUP_RUN <token>\|<plan id>`, `GROUP_STATUS`, `GROUP_CANCEL` (a preview first, then the run). Args: `GET_ITEMS <entry[:count],...>\|<trade or mail>\|<receiver, empty = you>\|<only this bot, 0 = all>`, `SELL_ALL <entries>\|<only this bot, 0 = all>`; receiver and bot when `SEND_ITEMS` is among the actions | `Session/GroupOrders.h` |
+| Go Loot | `GROUP_LOOT <token>\|<once, on, off or state>` → `GROUP_LOOT_RESP <token>\|<answer>\|<on 0/1>\|<running>\|<corpses>` | `Session/GroupOrders.h` |
+| Fixed look | `LOOK_CAPS_REQ`, `LOOK_FIND_REQ <class>\|<slot>\|<page>\|<text>`, `LOOK_GET_REQ <bot>`, `LOOK_SET <bot>\|<token>\|<slot:entry;...>` (entry 0 clears) | `Session/BotWardrobe.h` |
+| Guild orders | `ORDER_CAPS_REQ`, `ORDER_LIST_REQ <page>`, `ORDER_NEW <token>\|<bot>\|<item, 0 = by name>\|<count>\|<name>`, `ORDER_CANCEL <token>\|<bot>`, `ORDER_LOG_REQ <page>`, `ORDER_RECRUIT <token>\|<name>` | `Session/GuildOrderDesk.h` |
+| Progress | `EVENT_PUSH info\|<bot>\|<camp, supply, prep, group or order>\|<step>` (server → add-on, unasked) | each header above |
 
 A typical trip: `CAMP_REQ` → `SUPPLY_PLAN` → `INV_ACT give` for the hand-overs → `SUPPLY_RUN` → `PREP_REQ` → `PREP_RUN` (with
 `supply 1` the plan's buys ride along) → at the camp spot `CAMP_ACT place` per feature → `PREP_REQ` shows `equipped`.
@@ -222,6 +231,7 @@ New (under `src/modules/PlayerbotV2` unless noted):
 | `Api/RemoteSupplyRules.h`, `Session/RemoteSupply.h/.cpp` | supply planner, vendor / repair / gather index, vendor runs, path cache (2 min) |
 | `Api/RemotePrepRules.h`, `Session/RemotePrep.h/.cpp` | Prepare for Adventure checks, buy amounts, central camp status |
 | `Session/BotWardrobe.h/.cpp` | fixed looks: item search, storage, applied at bot login |
+| `Session/GuildOrderDesk.h/.cpp`, `Fleet/GuildOrders.h/.cpp`, `Bot/GuildOrder.h` | guild orders: add-on messages, the orders themselves, their rules |
 | `tests/game/ClassicRemote{Inventory,Equip,Profession,Camp,Supply,Prep,Scenarios}.cpp` | unit tests |
 
 Changed:

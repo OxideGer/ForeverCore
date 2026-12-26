@@ -7,6 +7,7 @@
 #include "RemotePrep.h"
 #include "BotWardrobe.h"
 #include "GroupOrders.h"
+#include "GuildOrderDesk.h"
 #include "RemoteSupply.h"
 
 #include "Api/BotItemScorer.h"
@@ -1076,7 +1077,8 @@ bool Handles(std::string const& mtype)
 {
     return mtype == kInvReq || mtype == kInvAct || mtype == kEquipReq || mtype == kEquipCmp ||
         mtype == kProfReq || mtype == kMatFind || mtype == kCraftPlan || mtype == kCraftOrder || RemoteCamp::Handles(mtype) ||
-        RemoteSupply::Handles(mtype) || RemotePrep::Handles(mtype) || GroupOrders::Handles(mtype);
+        RemoteSupply::Handles(mtype) || RemotePrep::Handles(mtype) || GroupOrders::Handles(mtype) || BotWardrobe::Handles(mtype) ||
+        GuildOrderDesk::Handles(mtype);
 }
 
 void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vector<std::string> const& fields, Wire const& wire)
@@ -1107,6 +1109,8 @@ void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vec
         GroupOrders::Dispatch(sess, seq, mtype, fields, wire);
     else if (BotWardrobe::Handles(mtype))
         BotWardrobe::Dispatch(sess, seq, mtype, fields, wire);
+    else if (GuildOrderDesk::Handles(mtype))
+        GuildOrderDesk::Dispatch(sess, seq, mtype, fields, wire);
     else if (RemotePrep::Handles(mtype))
         RemotePrep::Dispatch(sess, seq, mtype, fields, wire);
 }
@@ -1121,6 +1125,7 @@ void OnSessionLogout(uint32 account)
     RemotePrep::OnSessionLogout(account);
     GroupOrders::OnSessionLogout(account);
     BotWardrobe::OnSessionLogout(account);
+    GuildOrderDesk::OnSessionLogout(account);
 }
 
 } // namespace Playerbot::V2::AddonRemote

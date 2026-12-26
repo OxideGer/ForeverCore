@@ -91,6 +91,14 @@ TEST_CASE("GuildOrder: who may order", "[guildorder]")
     grouped.bot_in_group = true;
     CHECK(std::string_view(Refusal(grouped)) == "in_group");
 
+    Who own_group = grouped;
+    own_group.same_group = true;
+    CHECK(Refusal(own_group) == nullptr);                    // a bot of the player's group may go off for it
+    own_group.player_guild = 0;
+    CHECK(Refusal(own_group) == nullptr);                    // guild or not
+    own_group.bot_owned = true;
+    CHECK(std::string_view(Refusal(own_group)) == "owned");  // another player's companion in the same group
+
     Who busy = w;
     busy.busy_for_other = true;
     CHECK(std::string_view(Refusal(busy)) == "busy");
@@ -180,6 +188,19 @@ TEST_CASE("GuildOrder: next step", "[guildorder]")
         s.now_ms = 1000 + kOrderMaxMs;
         CHECK(Next(s) == Step::EndTimeout);
     }
+    SECTION("a bot that left the group for it has no time limit and goes round its spots")
+    {
+        s.patient = true;
+        s.now_ms = 1000 + kOrderMaxMs * 5;
+        s.last_gain_ms = s.now_ms - 1000;
+        CHECK(Next(s) == Step::Farm);
+        s.spot = s.spots - 1;
+        s.last_gain_ms = s.now_ms - kNoGainEndMs;
+        CHECK(Next(s) == Step::NextSpot);
+        CHECK(SpotAfter(s.spot, s.spots) == 0);
+        CHECK(SpotAfter(0, 3) == 1);
+        CHECK(SpotAfter(0, 1) == 0);
+    }
     SECTION("offline: kept a while, then dropped")
     {
         s.online = false;
@@ -200,4 +221,29 @@ TEST_CASE("GuildOrder: pauses", "[guildorder]")
     Pause m = p; m.mana_pct = 30;      CHECK(Paused(m));
     Pause b = p; b.free_slots = 1;     CHECK(Paused(b));
     Pause d = p; d.dead = true;        CHECK(Paused(d));
+}
+
+TEST_CASE("GuildOrder: progress in quarters", "[guildorder]")
+{
+    CHECK(Quarter(0, 20) == 0);
+    CHECK(Quarter(4, 20) == 0);
+    CHECK(Quarter(5, 20) == 1);
+    CHECK(Quarter(19, 20) == 3);
+    CHECK(Quarter(20, 20) == 4);
+    CHECK(Quarter(0, 0) == 4);
+}
+
+TEST_CASE("GuildOrder: taking a bot of another guild", "[guildorder]")
+{
+    Recruit r;
+    r.is_bot = r.has_guild = r.may_invite = true;
+    CHECK(RecruitRefusal(r) == nullptr);
+    auto why = [](Recruit const& x) { return std::string_view(RecruitRefusal(x)); };
+    Recruit x = r; x.guild_master = true;  CHECK(why(x) == "master");
+    x = r; x.may_invite = false;           CHECK(why(x) == "rank");
+    x = r; x.has_guild = false;            CHECK(why(x) == "noguild");
+    x = r; x.same_guild = true;            CHECK(why(x) == "member");
+    x = r; x.same_faction = false;         CHECK(why(x) == "faction");
+    x = r; x.others_bot = true;            CHECK(why(x) == "owned");
+    x = r; x.is_bot = false;               CHECK(why(x) == "nobot");
 }

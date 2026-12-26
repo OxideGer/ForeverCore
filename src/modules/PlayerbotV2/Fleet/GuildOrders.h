@@ -1,6 +1,7 @@
-// GuildOrders - "order <item> [x20]" whispered by a player to a world bot of their own guild: the bot gets the item (its bags, herb and
+// GuildOrders - "order <item> [x20]" whispered by a player to a world bot of their own guild or group: the bot gets the item (its bags, herb and
 // ore nodes it can pick on its continent, a recipe it can make with what it carries, or the creatures that drop it) and mails the count
-// to the player. "order list"
+// to the player. With Playerbot.GuildOrders.CraftParts = 1 it also gets and makes the parts of a recipe (Bot/CraftPlan.h), and as the
+// last resort buys them at the auction house (Playerbot.GuildOrders.AuctionMaxGold). "order list"
 // and "order cancel" too. Pure rules: Bot/GuildOrder.h. Off unless Playerbot.GuildOrders.Enable = 1.
 //
 // Threads: Submit() may be called from a chat handler on a map thread: it only queues the text. Tick() runs on the world thread and does
@@ -14,6 +15,8 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+class Player;
 
 namespace Playerbot::V2::GuildOrders {
 
@@ -31,6 +34,9 @@ bool Holds(std::uint64_t bot_low, std::uint32_t item_entry);
 // The spot the bot farms for its order on map `map_id`. False when it has no farm order there. Any thread.
 bool FarmSpot(std::uint64_t bot_low, std::uint32_t map_id, float& x, float& y, float& z);
 
+// The present step of the order is done standing at its spot (buying, making, taking mail): how close, 0 = it roams there. Any thread.
+float StandWithin(std::uint64_t bot_low);
+
 // The node entries (gameobject template ids) that give the bot's order item. Any thread; empty when none.
 bool IsOrderNode(std::uint64_t bot_low, std::uint32_t go_entry);
 
@@ -38,6 +44,50 @@ bool IsOrderNode(std::uint64_t bot_low, std::uint32_t go_entry);
 bool IsOrderMob(std::uint64_t bot_low, std::uint32_t creature_entry);
 
 std::uint32_t Pending();
+
+// The bot left the player's group for an order, or is on its way back from one: it is not let go like a companion that was
+// removed from the group. Any thread.
+bool IsAway(std::uint64_t bot_low);
+
+// ---- For the panel (Session/GuildOrderDesk), world thread only -------------------------------------------------------------------
+bool Enabled();
+std::uint32_t MaxCount();
+
+struct View
+{
+    std::uint64_t bot = 0;
+    std::string bot_name;
+    std::uint32_t item = 0, have = 0, want = 0;
+    char const* state = "";          // work, mail, wait (bot or player offline), back
+    bool away = false;
+    std::uint32_t spot = 0, spots = 0, seconds = 0;
+    std::string zone;
+};
+std::vector<View> OrdersOf(ObjectGuid player);
+
+// Ends the player's order of that bot; a bot that went off for it comes back. False when there is none.
+bool Cancel(ObjectGuid player, std::uint64_t bot_low);
+
+// One line of the order log: taken, left, spot, fetch, buy, make, auction, pickup (the steps of a recipe: item and counts are the
+// part's), progress, died, mailed, failed, cancelled, called, returned, lost, joined.
+struct LogRow
+{
+    std::uint64_t at = 0;            // unix time
+    std::uint64_t bot = 0;
+    std::string bot_name, event;
+    std::uint32_t item = 0, have = 0, want = 0;
+    std::string detail;
+};
+std::vector<LogRow> LogOf(ObjectGuid player);   // newest first
+void AddLog(ObjectGuid player, std::uint64_t bot, std::string const& bot_name, std::string const& event, std::uint32_t item,
+            std::uint32_t have, std::uint32_t want, std::string const& detail);
+// Called for every new log line of a player who is online.
+void OnLog(void (*sink)(ObjectGuid player, LogRow const& row));
+
+// Takes a bot into the player's guild; one in another guild leaves that first. nullptr = done or on its way, else the reason word
+// (GuildOrder::RecruitRefusal); a guild master says so by whisper. `answer_invite`: the game's own invite follows (guild invite by
+// name), the bot only leaves its guild now and accepts it when it is there.
+char const* TakeIntoGuild(Player* player, Player* bot, bool answer_invite);
 
 // Test helpers for the dev commands (.playerbot orderfor / orders / orderpick), world thread only.
 std::string Describe(std::uint64_t bot_low);           // one line on the bot's order, "no order" when none

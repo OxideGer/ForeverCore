@@ -17,6 +17,7 @@
 // See ITEM_VENDOR_SYSTEM_PLAN.md §"Level 0" / Phase 2 for the rationale.
 
 #include "Bot/WorldMountPace.h"
+#include "Fleet/GuildOrders.h"
 #include "Bot/IdleRule.h"
 #include "Group/GroupSnapshot.h"
 #include "Bot/BotAI.h"
@@ -947,7 +948,8 @@ bool BagHearthGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&
 {
     constexpr uint8 kVvBagFull = 1u << 1;
     if ((s.vendor_visit_phases_pending() & kVvBagFull) == 0) return false;
-    if (s.in_combat() || s.is_casting() || s.raw().movement.is_mounted || s.has_owner_character()) return false;
+    if (s.in_combat() || s.is_casting() || s.raw().movement.is_mounted) return false;
+    if (s.has_owner_character() && !V2::GuildOrders::IsAway(s.guid().GetCounter())) return false;   // off for an order it goes on its own
     if (s.in_group() || s.is_in_dungeon() || s.in_battleground() || s.is_in_instance() || s.on_transport()) return false;
     if (ai.bag_hearth_used() || ai.bag_recovery_backoff_until() == 0) return false;   // only once local recovery has proved futile
     if (!s.can_hearth() || s.homebind_map_id() != s.map_id()) return false;
