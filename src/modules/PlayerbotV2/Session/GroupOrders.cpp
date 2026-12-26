@@ -6,17 +6,21 @@
 #include "AddonRemoteAccess.h"
 #include "Api/BotItemScorer.h"
 #include "Api/BotTradeShop.h"
+#include "Api/RemoteGetRules.h"
 #include "Api/RemoteInventoryRules.h"
+#include "Api/RemoteProfessionRules.h"
 #include "Bot/BotAI.h"
 #include "Bot/BotIntent.h"
 #include "Bot/BotIntentEmitter.h"
 #include "Bot/BotRegistry.h"
+#include "Fleet/GoLoot.h"
 #include "Services.h"
 #include "Session/BotSessionMgr.h"
 #include "Threading/IntentQueue.h"
 #include "Util/ConfigReader.h"
 
 #include "Bag.h"
+#include "CharacterCache.h"
 #include "Creature.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -44,10 +48,14 @@ namespace Playerbot::V2::GroupOrders {
 namespace {
 
 namespace RI = ::Playerbot::V2::RemoteInventory;
+namespace RG = ::Playerbot::V2::RemoteGet;
+namespace RP = ::Playerbot::V2::RemoteProfession;
 using AddonRemote::Access;
 
 constexpr char const* kCapsReq    = "GROUP_CAPS_REQ";
 constexpr char const* kCapsResp   = "GROUP_CAPS_RESP";
+constexpr char const* kLoot       = "GROUP_LOOT";
+constexpr char const* kLootResp   = "GROUP_LOOT_RESP";
 constexpr char const* kInvReq     = "GROUP_INV_REQ";
 constexpr char const* kInvResp    = "GROUP_INV_RESP";
 constexpr char const* kPlan       = "GROUP_PLAN";
@@ -64,6 +72,11 @@ constexpr uint32 kMaxIds        = 32;
 constexpr uint32 kPlanValidMs   = 60000;
 constexpr uint32 kTaskTimeoutMs = 120000;   // one bot's walk and work
 constexpr uint32 kTradeWaitMs   = 15000;    // a hand-over trade
+constexpr uint32 kOwnerTradeMs  = 60000;    // you have this long to accept a Get Items trade
+constexpr float  kOutsiderYd    = 60.0f;    // a trade with a player outside the group: only this close to you
+constexpr uint32 kMailWaitMs    = 5000;     // for the mail intents to go through
+constexpr uint64 kPostage       = 30;       // API::mail_send_item: 30 copper for each item, paid by the bot
+constexpr uint32 kMaxMails      = 50;       // stacks mailed by one plan (the inbox shows 100)
 constexpr uint32 kSellWaitMs    = 2500;     // for the sale intents to go through
 constexpr uint32 kMoveRepeatMs  = 2500;
 constexpr float  kVendorSearch  = 200.0f;   // as the whisper "sell": same map, the nearest friendly vendor within 200 yards
@@ -84,6 +97,7 @@ bool SellOneOn() { return On() && Services::Config().remote_sales_enable() && Se
 bool SellAllOn() { return On() && Services::Config().remote_sales_enable() && Services::Config().remote_sales_all(); }
 bool GearOn() { return On() && Services::Config().remote_gearshare_enable(); }
 bool QuestShareOn() { return On() && Services::Config().remote_questshare_enable(); }
+bool GetOn() { return On() && Services::Config().remote_getitems_enable(); }
 bool QuestLootOn() { return On() && Services::Config().remote_questloot_enable(); }
 
 bool ActionOn(std::string const& a)
@@ -92,6 +106,9 @@ bool ActionOn(std::string const& a)
     if (a == "SELL_ALL") return SellAllOn();
     if (a == "GEAR_SHARE") return GearOn();
     if (a == "QUEST_SHARE") return QuestShareOn();
+    if (a == "GO_LOOT")   return On() && GoLoot::Enabled();
+    if (a == "GET_ITEMS") return GetOn();
+    if (a == "SEND_ITEMS") return GetOn();   // GET_ITEMS takes a receiver and a single bot, SELL_ALL a single bot (the panel asks)
     return false;
 }
 
@@ -128,7 +145,9 @@ Player* BotByLow(uint64 low)
 }
 
 // ---- who "All Bots" are --------------------------------------------------------------------------------------------------
-std::vector<Player*> GroupBots(WorldSession* sess)
+// `alts`: your own characters played as bots count too (what you see and order by hand: the list, Get Items, Sell All). Distribute
+// Gear and Share Quest Items, which also run by themselves, leave your characters' things alone.
+std::vector<Player*> GroupBots(WorldSession* sess, bool alts = false)
 {
     std::vector<Player*> out;
     Player* me = sess->GetPlayer();
@@ -136,7 +155,7 @@ std::vector<Player*> GroupBots(WorldSession* sess)
     if (!g)
         return out;
     for (Access const& a : AddonRemote::OwnOnlineBots(sess))
-        if (a.bot && !a.alt && a.bot != me && g->IsMember(a.bot->GetGUID()))
+        if (a.bot && (alts || !a.alt) && a.bot != me && g->IsMember(a.bot->GetGUID()))
             out.push_back(a.bot);
     std::sort(out.begin(), out.end(), [](Player* x, Player* y) { return x->GetGUID().GetCounter() < y->GetGUID().GetCounter(); });
     return out;
@@ -324,6 +343,10 @@ struct Plan
     uint32 created_ms = 0;
     bool used = false;
     uint32 bots = 0;
+    bool mail = false;   // GET_ITEMS by mail, else by trade
+    ObjectGuid to;       // GET_ITEMS: who gets the things (the owner himself unless he named somebody)
+    std::string to_name;
+    bool to_bot = false; // ... one of his own bots in the group: the bots trade it over among themselves
     std::vector<Line> lines;
 };
 
@@ -423,13 +446,16 @@ char const* PlanSellAll(WorldSession* sess, std::vector<std::string> const& f, P
         return "empty";
     if (ids.size() > kMaxIds)
         return "toomany";
-    std::vector<Player*> const group = GroupBots(sess);
+    std::vector<Player*> const group = GroupBots(sess, true);
     if (group.empty())
         return "nogroup";
     plan.bots = uint32(group.size());
+    uint64 const only = ParseU64(f, 4);   // just this bot's things (0 = all bots)
     for (Player* bot : group)
         for (uint32 entry : ids)
         {
+            if (only && bot->GetGUID().GetCounter() != only)
+                continue;
             std::vector<Item*> stacks;
             ForEachBagItem(bot, [&](Item* it) { if (it->GetEntry() == entry) stacks.push_back(it); });
             if (stacks.empty())
@@ -622,8 +648,169 @@ char const* PlanQuestShare(WorldSession* sess, Plan& plan)
     return plan.lines.empty() ? "empty" : nullptr;
 }
 
+// Why a stack cannot be handed to its owner ("" = it can).
+std::string GetBlock(Player* bot, Item* it, bool mail)
+{
+    if (it->IsInTrade())
+        return "trade";
+    if (it->IsNotEmptyBag())
+        return "container";
+    if (!Tradeable(it))
+        return "bound";
+    if (mail && (it->GetTemplate()->HasFlag(ITEM_FLAG_CONJURED) || *it->m_itemData->Expiration))
+        return "nomail";
+    if (Busy(bot->GetGUID().GetCounter()))
+        return "reserved";
+    return "";
+}
+
+// Who gets the things of a GET_ITEMS order: `name` as the player typed it. By mail any character of your faction; by trade a player of your
+// group, one who stands near you, or one of your own bots in the group.
+char const* FindReceiver(WorldSession* sess, std::string name, bool mail, Plan& plan)
+{
+    Player* me = sess->GetPlayer();
+    if (!normalizePlayerName(name))
+        return "noname";
+    CharacterCacheEntry const* info = sCharacterCache->GetCharacterCacheByName(name);
+    if (!info)
+        return "noname";
+    plan.to = info->Guid;
+    plan.to_name = name;
+    if (plan.to == me->GetGUID())
+        return nullptr;
+    if (me->GetTeam() != Player::TeamForRace(info->Race))
+        return "faction";
+    if (mail)
+        return nullptr;
+    Player* p = ObjectAccessor::FindConnectedPlayer(plan.to);
+    if (!p || !p->IsInWorld())
+        return "tooffline";
+    if (Services::SessionMgr().IsHeadless(plan.to))
+    {
+        std::vector<Player*> const mine = GroupBots(sess, true);
+        plan.to_bot = true;
+        return std::find(mine.begin(), mine.end(), p) != mine.end() ? nullptr : "notmine";
+    }
+    Group const* g = me->GetGroup();
+    if (!(g && g->IsMember(plan.to)) && !(p->GetMap() == me->GetMap() && me->IsWithinDistInMap(p, kOutsiderYd)))
+        return "notnear";
+    return nullptr;
+}
+
+// GET_ITEMS <entry[:count],...>|<trade/mail>|<name, empty = the asking player>|<only this bot's, 0 = all>: the picked items go to that player. What a bot's own quests need stays with it;
+// of a wanted count the bot with the most gives first (the fewest trades).
+char const* PlanGet(WorldSession* sess, std::vector<std::string> const& f, Plan& plan)
+{
+    if (!GetOn())
+        return "noaction";
+    std::optional<std::vector<RG::Want>> const wants = RG::ParseWants(f.size() > 3 ? f[3] : std::string());
+    std::optional<RG::Mode> const mode = RG::ParseMode(f.size() > 4 ? f[4] : std::string());
+    if (!wants || !mode)
+        return RI::Answer::BadArgs;
+    if (wants->empty())
+        return "empty";
+    if (wants->size() > kMaxIds)
+        return "toomany";
+    std::vector<Player*> const group = GroupBots(sess, true);
+    if (group.empty())
+        return "nogroup";
+    plan.bots = uint32(group.size());
+    plan.mail = *mode == RG::Mode::Mail;
+    plan.to = sess->GetPlayer()->GetGUID();
+    plan.to_name = sess->GetPlayer()->GetName();
+    if (f.size() > 5 && !f[5].empty())
+        if (char const* why = FindReceiver(sess, f[5].substr(0, 48), plan.mail, plan))
+            return why;
+    uint64 const only = ParseU64(f, 6);
+    uint64 const to = plan.to.GetCounter();
+    uint32 mails = 0;
+    std::map<uint64, uint64> postage;   // bot -> what its planned mails cost
+    for (RG::Want const& want : *wants)
+    {
+        struct Held { Player* bot = nullptr; std::vector<Item*> stacks; };
+        std::map<uint64, Held> held;
+        std::vector<RP::Holder> holders;
+        uint64 all = 0;
+        for (Player* bot : group)
+        {
+            uint64 const low = bot->GetGUID().GetCounter();
+            if (low == to || (only && low != only))
+                continue;   // what the receiver itself carries stays there
+            uint32 in_bags = 0, free = 0;
+            std::vector<Item*> stacks;
+            ForEachBagItem(bot, [&](Item* it)
+            {
+                if (it->GetEntry() != want.entry)
+                    return;
+                in_bags += it->GetCount();
+                if (std::string const why = GetBlock(bot, it, plan.mail); why.empty())
+                {
+                    free += it->GetCount();
+                    stacks.push_back(it);
+                }
+                else
+                {
+                    Line l = MakeLine(bot, it, it->GetCount());
+                    l.reason = why;
+                    plan.lines.push_back(std::move(l));
+                }
+            });
+            uint32 const give = RG::Givable(in_bags, free, QuestNeed(bot, want.entry));
+            if (give < free)
+            {
+                Line l = MakeLine(bot, stacks.front(), free - give);
+                l.reason = "need";
+                plan.lines.push_back(std::move(l));
+            }
+            if (!give)
+                continue;
+            all += give;
+            holders.push_back(RP::Holder{ low, give });
+            held[low] = { bot, std::move(stacks) };
+        }
+        for (RP::Take const& take : RP::Allocate(want.count ? want.count : all, holders).takes)
+        {
+            Held const& h = held[take.bot];
+            std::vector<uint32> counts;
+            for (Item const* it : h.stacks)
+                counts.push_back(it->GetCount());
+            std::vector<uint32> const picked = RG::PickStacks(uint32(take.count), counts);
+            for (size_t i = 0; i < picked.size(); ++i)
+            {
+                if (!picked[i])
+                    continue;
+                Line l = MakeLine(h.bot, h.stacks[i], picked[i]);
+                l.target = to;
+                l.reason = plan.mail ? "mail" : "trade";
+                l.run = true;
+                if (plan.mail)
+                {
+                    uint64& cost = postage[take.bot];
+                    if (mails >= kMaxMails)
+                    {
+                        l.run = false;
+                        l.reason = "mails";
+                    }
+                    else if (!h.bot->HasEnoughMoney(cost + kPostage))
+                    {
+                        l.run = false;
+                        l.reason = "postage";
+                    }
+                    else
+                    {
+                        cost += kPostage;
+                        ++mails;
+                    }
+                }
+                plan.lines.push_back(std::move(l));
+            }
+        }
+    }
+    return plan.lines.empty() ? "empty" : nullptr;
+}
+
 // ---- runs ----------------------------------------------------------------------------------------------------------------
-enum class Kind : uint8 { Sell, Give };
+enum class Kind : uint8 { Sell, Give, Hand, Mail };   // Hand and Mail: GET_ITEMS, to a player (the owner or whom he named)
 
 struct Task
 {
@@ -639,6 +826,7 @@ struct Task
     std::string reason;
     std::vector<Line> lines;
     bool equip = false;
+    bool plain = false;      // Give: the player's own wish (GET_ITEMS to a bot), whether the taker needs it or not
     uint32 started_ms = 0;
     uint32 wait_until = 0;
     uint32 last_move = 0;
@@ -654,6 +842,8 @@ struct Job
     uint32 plan = 0;
     uint32 account = 0;
     ObjectGuid owner;
+    ObjectGuid to;             // GET_ITEMS: who gets the things
+    std::string to_name;
     std::string action;
     std::vector<Task> tasks;
     bool told_end = false;
@@ -697,7 +887,12 @@ void Finish(Job& job, Task& t, char const* state, std::string reason)
             g->TradeCancel(true);
         Release(t.partner);
     }
-    Release(t.bot);
+    if (t.kind == Kind::Hand && t.state != "skipped")
+        if (Player* b = BotByLow(t.bot); b && b->GetTradeData() && b->GetTradeData()->GetTrader() &&
+            b->GetTradeData()->GetTrader()->GetGUID() == job.to)
+            b->TradeCancel(true);
+    if (t.kind != Kind::Mail)   // a mail never held the bot
+        Release(t.bot);
     Tell(job.owner, t.bot, fmt::format("{}:{}:{}:{}:{}", job.plan, t.id, t.state, t.done, t.reason));
     TC_LOG_INFO("playerbot.v2", "[group_orders] plan {} task {} bot {} -> {} {} ({}/{})", job.plan, t.id, t.bot, t.state, t.reason, t.done,
         t.planned);
@@ -810,6 +1005,42 @@ void StepSell(Job& job, Task& t, Player* bot, uint32 now)
     }
 }
 
+// Splits exactly `count` of a stack into an empty bag slot of its owner; the new stack, or null and why ("room", "mismatch").
+Item* SplitOff(Player* bot, Item* it, uint32 count, char const*& why)
+{
+    uint32 const entry = it->GetEntry();
+    uint16 dst = 0;
+    bool found = false;
+    uint8 const pack = bot->GetInventorySlotCount();
+    for (uint8 s = 0; s < pack && !found; ++s)
+        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, uint8(INVENTORY_SLOT_ITEM_START + s)))
+        {
+            dst = uint16((INVENTORY_SLOT_BAG_0 << 8) | (INVENTORY_SLOT_ITEM_START + s));
+            found = true;
+        }
+    for (uint8 b = INVENTORY_SLOT_BAG_START; b < INVENTORY_SLOT_BAG_END && !found; ++b)
+        if (Bag* bag = bot->GetBagByPos(b))
+            for (uint32 s = 0; s < bag->GetBagSize() && !found; ++s)
+                if (!bag->GetItemByPos(uint8(s)))
+                {
+                    dst = uint16((uint16(b) << 8) | s);
+                    found = true;
+                }
+    if (!found)
+    {
+        why = "room";
+        return nullptr;
+    }
+    bot->SplitItem(it->GetPos(), dst, count);
+    Item* part = bot->GetItemByPos(dst);
+    if (!part || part->GetEntry() != entry || part->GetCount() != count)
+    {
+        why = "mismatch";
+        return nullptr;
+    }
+    return part;
+}
+
 void StepGive(Job& job, Task& t, Player* giver, uint32 now)
 {
     Player* taker = BotByLow(t.partner);
@@ -826,9 +1057,9 @@ void StepGive(Job& job, Task& t, Player* giver, uint32 now)
         if (!it || !Tradeable(it))
             return Finish(job, t, "skipped", it ? "bound" : "changed");
         // still wanted?
-        if (t.equip ? UpgradeGain(taker, it) <= 0 : QuestMissing(taker, l.entry) == 0)
+        if (!t.plain && (t.equip ? UpgradeGain(taker, it) <= 0 : QuestMissing(taker, l.entry) == 0))
             return Finish(job, t, "skipped", t.equip ? "noupgrade" : "nothing");
-        if (t.equip ? false : UpgradeGain(giver, it) > 0)
+        if (!t.plain && !t.equip && UpgradeGain(giver, it) > 0)
             return Finish(job, t, "skipped", "own");
         t.started_ms = now;
         Hold(t.bot, now);
@@ -861,32 +1092,10 @@ void StepGive(Job& job, Task& t, Player* giver, uint32 now)
         }
         if (count < it->GetCount())
         {
-            // split exactly `count` into an empty bag slot of the giver; that new stack is what changes hands
-            uint16 dst = 0;
-            ItemPosCountVec dest;
-            bool found = false;
-            uint8 const pack = giver->GetInventorySlotCount();
-            for (uint8 s = 0; s < pack && !found; ++s)
-                if (!giver->GetItemByPos(INVENTORY_SLOT_BAG_0, uint8(INVENTORY_SLOT_ITEM_START + s)))
-                {
-                    dst = uint16((INVENTORY_SLOT_BAG_0 << 8) | (INVENTORY_SLOT_ITEM_START + s));
-                    found = true;
-                }
-            for (uint8 b = INVENTORY_SLOT_BAG_START; b < INVENTORY_SLOT_BAG_END && !found; ++b)
-                if (Bag* bag = giver->GetBagByPos(b))
-                    for (uint32 s = 0; s < bag->GetBagSize() && !found; ++s)
-                        if (!bag->GetItemByPos(uint8(s)))
-                        {
-                            dst = uint16((uint16(b) << 8) | s);
-                            found = true;
-                        }
-            if (!found)
-                return Finish(job, t, "skipped", "room");
-            giver->SplitItem(it->GetPos(), dst, count);
-            Item* part = giver->GetItemByPos(dst);
-            if (!part || part->GetEntry() != l.entry || part->GetCount() != count)
-                return Finish(job, t, "failed", "mismatch");
-            it = part;
+            char const* why = nullptr;
+            it = SplitOff(giver, it, count, why);
+            if (!it)
+                return Finish(job, t, std::string(why) == "room" ? "skipped" : "failed", why);
         }
         t.handed = it->GetGUID().GetCounter();
         t.count_before = taker->GetItemCount(l.entry, false);
@@ -942,6 +1151,124 @@ void StepGive(Job& job, Task& t, Player* giver, uint32 now)
     }
 }
 
+// How many of the task's items the bot carries in its bags now.
+uint32 CountOf(Player* bot, Task const& t)
+{
+    std::set<uint32> entries;
+    for (Line const& l : t.lines)
+        entries.insert(l.entry);
+    uint32 n = 0;
+    for (uint32 e : entries)
+        n += bot->GetItemCount(e, false);
+    return n;
+}
+
+void FinishGet(Job& job, Task& t, uint32 now_count, char const* nothing)
+{
+    t.done = std::min(t.planned, t.count_before > now_count ? t.count_before - now_count : 0u);
+    if (!t.done)
+        return Finish(job, t, "failed", nothing);
+    Finish(job, t, "done", t.done < t.planned ? fmt::format("partial:{}:changed", t.done) : std::string());
+}
+
+// The bot brings up to six stacks to its owner, or the player he named, and opens a trade; nothing changes hands until he accepts.
+void StepHand(Job& job, Task& t, Player* bot, uint32 now)
+{
+    if (!ObjectAccessor::FindConnectedPlayer(job.owner))
+        return Finish(job, t, "cancelled", "logout");
+    bool const mine = job.to == job.owner;
+    Player* me = ObjectAccessor::FindConnectedPlayer(job.to);   // who gets it
+    if (!me || !me->IsInWorld())
+        return Finish(job, t, t.state == "planned" ? "skipped" : "failed", "tooffline");
+    if (t.state == "planned")
+    {
+        if (BotInJobs(t.bot))
+            return;
+        t.started_ms = now;
+        Hold(t.bot, now);
+        SetState(job, t, "moving");
+    }
+    if (t.state == "moving")
+    {
+        if (bot->GetMap() != me->GetMap())
+            return Finish(job, t, "skipped", "far");
+        if (!bot->IsWithinDistInMap(me, TRADE_DISTANCE - 2.0f))
+        {
+            if (now - t.last_move >= kMoveRepeatMs)
+            {
+                t.last_move = now;
+                Push(bot, MoveToIntent{ me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), /*run=*/true });
+            }
+            return;
+        }
+        if (bot->GetTradeData() || me->GetTradeData() || StateBlock(me))
+            return;   // when you are free again (the timeout covers the rest)
+        std::vector<ObjectGuid> gift;
+        char const* why = "changed";
+        for (Line const& l : t.lines)
+        {
+            Item* it = LineItem(bot, l);
+            if (!it || !Tradeable(it))
+                continue;
+            ItemPosCountVec dest;
+            if (me->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, l.entry, l.count) != EQUIP_ERR_OK)
+            {
+                why = mine ? "yourroom" : "room";
+                continue;
+            }
+            if (l.count < it->GetCount())
+                it = SplitOff(bot, it, l.count, why);
+            if (it)
+                gift.push_back(it->GetGUID());
+        }
+        if (gift.empty())
+            return Finish(job, t, "skipped", why);
+        t.count_before = CountOf(bot, t);
+        TradeShop::StoreGift(bot, me->GetGUID(), std::move(gift));
+        WorldPacket packet(CMSG_INITIATE_TRADE);
+        WorldPackets::Trade::InitiateTrade init(std::move(packet));
+        init.Guid = me->GetGUID();
+        bot->GetSession()->HandleInitiateTradeOpcode(init);
+        if (!bot->GetTradeData())
+            return Finish(job, t, "failed", "refused");
+        t.wait_until = now + kOwnerTradeMs;
+        SetState(job, t, "working");
+        return;
+    }
+    if (t.state == "working")
+    {
+        if (bot->GetTradeData() && now < t.wait_until)
+            return;   // the window is still open
+        FinishGet(job, t, CountOf(bot, t), mine ? "declined" : "notaccepted");
+    }
+}
+
+// The bot mails each stack to its owner, or the character he named, from where it stands, as a guild order does, and pays the postage.
+void StepMail(Job& job, Task& t, Player* bot, uint32 now)
+{
+    if (t.state == "planned")
+    {
+        if (!ObjectAccessor::FindConnectedPlayer(job.owner))
+            return Finish(job, t, "cancelled", "logout");
+        t.started_ms = now;
+        t.count_before = CountOf(bot, t);
+        uint32 queued = 0;
+        for (Line const& l : t.lines)
+            if (Item* it = LineItem(bot, l); it && Tradeable(it))
+                if (Push(bot, MailSendItemIntent{ job.to_name, it->GetGUID(), l.count < it->GetCount() ? l.count : 0, 0, 0,
+                        "Your items", "From the raid inventory." }))
+                    ++queued;
+        if (!queued)
+            return Finish(job, t, "skipped", "changed");
+        t.wait_until = now + kMailWaitMs;
+        SetState(job, t, "working");
+        return;
+    }
+    uint32 const left = CountOf(bot, t);
+    if (now >= t.wait_until || t.count_before >= left + t.planned)
+        FinishGet(job, t, left, "refused");
+}
+
 void StepJob(Job& job, uint32 now)
 {
     bool const enabled = ActionOn(job.action);
@@ -970,10 +1297,14 @@ void StepJob(Job& job, uint32 now)
             Finish(job, t, "failed", "timeout");
             continue;
         }
-        if (t.state == "planned" && t.kind == Kind::Sell && BotInJobs(t.bot))
+        if (t.state == "planned" && (t.kind == Kind::Sell || t.kind == Kind::Mail) && BotInJobs(t.bot))
             continue;   // its earlier task first
         if (t.kind == Kind::Sell)
             StepSell(job, t, bot, now);
+        else if (t.kind == Kind::Hand)
+            StepHand(job, t, bot, now);
+        else if (t.kind == Kind::Mail)
+            StepMail(job, t, bot, now);
         else
             StepGive(job, t, bot, now);
         if (job.sequential && !t.over())
@@ -992,11 +1323,15 @@ uint32 StartJob(Plan& plan, bool automatic)
     job.plan = plan.id;
     job.account = plan.account;
     job.owner = plan.owner;
+    job.to = plan.to;
+    job.to_name = plan.to_name;
     job.action = plan.action;
     job.automatic = automatic;
-    job.sequential = plan.action == "GEAR_SHARE" || plan.action == "QUEST_SHARE";
+    bool const get = plan.action == "GET_ITEMS";
+    bool const hand = get && !plan.mail && !plan.to_bot;   // one trade window after the other, up to six stacks in each
+    job.sequential = plan.action == "GEAR_SHARE" || plan.action == "QUEST_SHARE" || (get && !plan.mail);
     uint32 next = 1;
-    if (!job.sequential)
+    if (!job.sequential || hand)
     {
         std::map<uint64, size_t> by_bot;
         for (Line const& l : plan.lines)
@@ -1004,11 +1339,11 @@ uint32 StartJob(Plan& plan, bool automatic)
             if (!l.run)
                 continue;
             auto it = by_bot.find(l.bot);
-            if (it == by_bot.end())
+            if (it == by_bot.end() || (hand && job.tasks[it->second].lines.size() >= RG::kTradeSlots))
             {
                 Task t;
                 t.id = next++;
-                t.kind = Kind::Sell;
+                t.kind = !get ? Kind::Sell : hand ? Kind::Hand : Kind::Mail;
                 t.bot = l.bot;
                 t.entry = l.entry;
                 by_bot[l.bot] = job.tasks.size();
@@ -1033,6 +1368,7 @@ uint32 StartJob(Plan& plan, bool automatic)
             t.entry = l.entry;
             t.planned = l.count;
             t.equip = plan.action == "GEAR_SHARE";
+            t.plain = get;
             t.lines.push_back(l);
             job.tasks.push_back(std::move(t));
         }
@@ -1053,11 +1389,33 @@ void HandleCaps(WorldSession* sess, uint32 seq, AddonRemote::Wire const& wire)
     if (!On())
         return reply(RI::Answer::Off, 0, "");
     std::string actions;
-    for (char const* a : { "SELL_ONE", "SELL_ALL", "GEAR_SHARE", "QUEST_SHARE" })
+    for (char const* a : { "SELL_ONE", "SELL_ALL", "GEAR_SHARE", "QUEST_SHARE", "GET_ITEMS", "SEND_ITEMS", "GO_LOOT" })
         if (ActionOn(a))
             actions += (actions.empty() ? "" : ",") + std::string(a);
-    std::vector<Player*> const group = GroupBots(sess);
+    std::vector<Player*> const group = GroupBots(sess, true);
     reply(group.empty() ? "nogroup" : RI::Answer::Ok, uint32(group.size()), actions);
+}
+
+// GROUP_LOOT <token>|<once/on/off/state>
+void HandleLoot(WorldSession* sess, uint32 seq, std::vector<std::string> const& f, AddonRemote::Wire const& wire)
+{
+    std::string const token = !f.empty() ? f[0].substr(0, 32) : std::string();
+    std::string const what = f.size() > 1 ? f[1] : std::string();
+    Player* me = sess->GetPlayer();
+    char const* answer = RI::Answer::Ok;
+    if (!On() || !GoLoot::Enabled())
+        answer = RI::Answer::Off;
+    else if (!me || !me->IsInWorld() || (what != "once" && what != "on" && what != "off" && what != "state"))
+        answer = RI::Answer::BadArgs;
+    else if (!g_act_gate.Allow(sess->GetAccountId(), GameTime::GetGameTimeMS()))
+        answer = RI::Answer::Busy;
+    else if (what == "off")
+        GoLoot::Stop(me->GetGUID());
+    else if (what != "state")
+        if (char const* why = GoLoot::Start(me, what == "on"); why && *why)
+            answer = why;
+    GoLoot::Info const i = me ? GoLoot::Get(me->GetGUID()) : GoLoot::Info{};
+    wire.send(sess, seq, kLootResp, { wire.escape(token), answer, i.on ? "1" : "0", std::to_string(i.running), std::to_string(i.corpses) });
 }
 
 void HandleInv(WorldSession* sess, uint32 seq, std::vector<std::string> const& f, AddonRemote::Wire const& wire)
@@ -1067,12 +1425,12 @@ void HandleInv(WorldSession* sess, uint32 seq, std::vector<std::string> const& f
         return wire.send(sess, seq, kInvResp, { RI::Answer::Busy });
     if (!On())
         return wire.send(sess, seq, kInvResp, { RI::Answer::Off });
-    std::vector<Player*> const group = GroupBots(sess);
+    std::vector<Player*> const group = GroupBots(sess, true);
     if (group.empty())
         return wire.send(sess, seq, kInvResp, { "nogroup" });
     struct Agg
     {
-        uint32 quality = 0, ilvl = 0, total = 0, sellable = 0;
+        uint32 quality = 0, ilvl = 0, total = 0, sellable = 0, givable = 0;
         std::set<std::string> reasons;
         std::map<uint64, std::pair<uint32, uint32>> per;   // bot -> count, sellable
     };
@@ -1084,12 +1442,17 @@ void HandleInv(WorldSession* sess, uint32 seq, std::vector<std::string> const& f
         recs.push_back(wire.escape(fmt::format("B,{},{},{},{},{}", low, bot->GetName(), bot->GetClass(), bot->GetLevel(),
             bot->GetFreeInventorySlotCount(ItemSearchLocation::Inventory))));
         std::map<uint32, uint32> kept;
+        std::map<uint32, std::pair<uint32, uint32>> mine;   // entry -> in the bags, of it tradeable
         ForEachBagItem(bot, [&](Item* it)
         {
             Agg& a = items[it->GetEntry()];
             a.quality = it->GetQuality();
             a.ilvl = std::max(a.ilvl, it->GetItemLevel(bot));
             a.total += it->GetCount();
+            auto& own = mine[it->GetEntry()];
+            own.first += it->GetCount();
+            if (Tradeable(it))
+                own.second += it->GetCount();
             auto& per = a.per[low];
             per.first += it->GetCount();
             std::string const why = SaleBlock(bot, it, group, true);
@@ -1110,6 +1473,8 @@ void HandleInv(WorldSession* sess, uint32 seq, std::vector<std::string> const& f
             per.second += sell;
             a.sellable += sell;
         });
+        for (auto const& [entry, own] : mine)
+            items[entry].givable += RG::Givable(own.first, own.second, QuestNeed(bot, entry));
     }
     for (auto const& [entry, a] : items)
     {
@@ -1118,8 +1483,8 @@ void HandleInv(WorldSession* sess, uint32 seq, std::vector<std::string> const& f
             reasons += (reasons.empty() ? "" : ":") + r;
         for (auto const& [b, cs] : a.per)
             per += fmt::format("{}{}:{}:{}", per.empty() ? "" : ";", b, cs.first, cs.second);
-        recs.push_back(wire.escape(fmt::format("I,{},{},{},{},{},{},{},{}", entry, a.quality, a.ilvl, a.total, a.per.size(), a.sellable,
-            reasons, per)));
+        recs.push_back(wire.escape(fmt::format("I,{},{},{},{},{},{},{},{},{}", entry, a.quality, a.ilvl, a.total, a.per.size(), a.sellable,
+            reasons, per, a.givable)));
     }
     AddonRemote::SendPaged(sess, seq, wire, kInvResp, { RI::Answer::Ok }, { std::to_string(group.size()) }, page, recs);
 }
@@ -1169,6 +1534,8 @@ void HandlePlan(WorldSession* sess, uint32 seq, std::vector<std::string> const& 
         why = PlanGear(sess, plan);
     else if (action == "QUEST_SHARE")
         why = PlanQuestShare(sess, plan);
+    else if (action == "GET_ITEMS")
+        why = PlanGet(sess, f, plan);
     else
         why = "noaction";
     if (why)
@@ -1353,7 +1720,7 @@ bool Busy(uint64 bot_low)
 
 bool Handles(std::string const& mtype)
 {
-    return mtype == kCapsReq || mtype == kInvReq || mtype == kPlan || mtype == kRun || mtype == kStatus || mtype == kCancel;
+    return mtype == kCapsReq || mtype == kLoot || mtype == kInvReq || mtype == kPlan || mtype == kRun || mtype == kStatus || mtype == kCancel;
 }
 
 void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vector<std::string> const& fields,
@@ -1364,6 +1731,8 @@ void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vec
     g_wire = wire;
     if (mtype == kCapsReq)
         HandleCaps(sess, seq, wire);
+    else if (mtype == kLoot)
+        HandleLoot(sess, seq, fields, wire);
     else if (mtype == kInvReq)
         HandleInv(sess, seq, fields, wire);
     else if (mtype == kPlan)
