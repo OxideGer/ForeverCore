@@ -21,8 +21,10 @@
 // what happened; the world thread applies it in OnBeforeMapsUpdate, before the maps update, where touching any player
 // is safe.
 
+#include "Chat.h"
 #include "Config.h"
 #include "CreatureData.h"
+#include "DisableMgr.h"
 #include "GameObjectData.h"
 #include "Group.h"
 #include "GroupMgr.h"
@@ -32,9 +34,13 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PrerequisitePlan.h"
+#include "QuestPackets.h"
+#include "QuestPools.h"
 #include "QuestDef.h"
 #include "ScriptMgr.h"
 #include "StringFormat.h"
+#include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <map>
@@ -54,6 +60,7 @@ namespace
         bool BotChat = true;
         bool DropTrashWhenFull = false;
         bool ShareTradableItems = false;
+        bool CompletePrevious = false;
     } s_cfg;
 
     enum class EventKind : uint8 { Progress, Accepted, Completed, LeaderLevelUp };
@@ -122,6 +129,90 @@ namespace
         if (!member->SatisfyQuestClass(quest, false) || !member->SatisfyQuestSkill(quest, false))
             return false;
         return member->CanTakeQuest(quest, false) && member->CanAddQuest(quest, false);
+    }
+
+    // ---- Earlier quests (ProgressTogether.CompletePreviousQuests) ------------------------------------------------
+
+    // Everything CanTakeQuest asks for except the earlier quests: when one of these fails, finishing earlier quests would not help
+    // and the member keeps them.
+    bool FitsApartFromPrevious(Player const* member, Quest const* quest)
+    {
+        return !DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, quest->GetQuestId(), member)
+            && member->SatisfyQuestStatus(quest, false) && member->SatisfyQuestExclusiveGroup(quest, false)
+            && member->SatisfyQuestClass(quest, false) && member->SatisfyQuestRace(quest, false)
+            && member->SatisfyQuestLevel(quest, false) && member->SatisfyQuestSkill(quest, false)
+            && member->SatisfyQuestReputation(quest, false) && member->SatisfyQuestTimed(quest, false)
+            && member->SatisfyQuestDay(quest, false) && member->SatisfyQuestWeek(quest, false)
+            && member->SatisfyQuestMonth(quest, false) && member->SatisfyQuestSeasonal(quest, false)
+            && member->SatisfyQuestConditions(quest, false) && member->SatisfyQuestExpansion(quest, false)
+            && member->CanAddQuest(quest, false);
+    }
+
+    ProgressTogether::PrerequisitePlan PlanFor(Player const* member, Player const* leader, Quest const* quest)
+    {
+        ProgressTogether::QuestFacts facts;
+        facts.Links = [](uint32 id)
+        {
+            ProgressTogether::QuestLinks links;
+            if (Quest const* q = sObjectMgr->GetQuestTemplate(id))
+            {
+                links.Previous = q->GetPrevQuestId();
+                links.AnyOf = q->DependentPreviousQuests;
+                if (q->GetExclusiveGroup() < 0)
+                {
+                    auto bounds = sObjectMgr->GetExclusiveQuestGroupBounds(q->GetExclusiveGroup());
+                    for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                        if (itr->second != id)
+                            links.AllOfGroup.push_back(itr->second);
+                }
+            }
+            return links;
+        };
+        facts.Rewarded = [member](uint32 id) { return member->IsQuestRewarded(id); };
+        facts.Running = [member](uint32 id) { return member->GetQuestStatus(id) == QUEST_STATUS_INCOMPLETE; };
+        facts.InLog = [member](uint32 id)
+        {
+            QuestStatus const status = member->GetQuestStatus(id);
+            return status != QUEST_STATUS_NONE && status != QUEST_STATUS_REWARDED;
+        };
+        facts.LeaderRewarded = [leader](uint32 id) { return leader && leader->IsQuestRewarded(id); };
+        facts.Fits = [member](uint32 id)
+        {
+            Quest const* q = sObjectMgr->GetQuestTemplate(id);
+            return q && member->SatisfyQuestClass(q, false) && member->SatisfyQuestRace(q, false) && member->SatisfyQuestSkill(q, false)
+                && member->SatisfyQuestExclusiveGroup(q, false);
+        };
+        return ProgressTogether::PlanPrerequisites(quest->GetQuestId(), facts);
+    }
+
+    // Brings a member to the leader's place in the quest line: the earlier quests count as turned in (without their rewards), then it may
+    // take the quest like everybody else.
+    void CatchUp(Player* member, Player const* leader, Quest const* quest)
+    {
+        if (!member->IsInWorld() || !FitsApartFromPrevious(member, quest))
+            return;
+        ProgressTogether::PrerequisitePlan const plan = PlanFor(member, leader, quest);
+        if (!plan.Possible || (plan.Finish.empty() && plan.Start.empty()))
+            return;
+        for (uint32 id : plan.Start)
+            if (Quest const* parent = sObjectMgr->GetQuestTemplate(id); !parent || !FitsApartFromPrevious(member, parent))
+                return;
+
+        if (!plan.Finish.empty())
+        {
+            member->SkipQuests(plan.Finish);
+            TC_LOG_INFO("scripts", "Progress Together: {} earlier quests of {} count as done for quest {}", plan.Finish.size(), member->GetName(), quest->GetQuestId());
+            if (!IsBot(member))
+            {
+                bool const german = member->GetSession()->GetSessionDbLocaleIndex() == LOCALE_deDE;
+                ChatHandler(member->GetSession()).SendSysMessage(german
+                    ? Trinity::StringFormat("Gemeinsam voran: {} Vorquest(s) gelten als abgeschlossen, damit du mit der Gruppe weitermachen kannst.", plan.Finish.size())
+                    : Trinity::StringFormat("Progress Together: {} earlier quest(s) count as done, so you can go on with the group.", plan.Finish.size()));
+            }
+        }
+        for (uint32 id : plan.Start)
+            if (Quest const* parent = sObjectMgr->GetQuestTemplate(id); parent && MayShareQuest(member, parent))
+                member->AddQuestAndCheckCompletion(parent, nullptr);
     }
 
     // ---- Bot chat ------------------------------------------------------------------------------------------------
@@ -327,6 +418,8 @@ namespace
             Player* member = ref.GetSource();
             if (!member || member->GetGUID() == ev.Player || member->GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_NONE)
                 continue;
+            if (s_cfg.CompletePrevious && !member->SatisfyQuestDependentQuests(quest, false))
+                CatchUp(member, ObjectAccessor::FindConnectedPlayer(ev.Player), quest);
             if (MayShareQuest(member, quest))
                 member->AddQuestAndCheckCompletion(quest, nullptr);
         }
@@ -400,6 +493,7 @@ public:
         s_cfg.BotChat = sConfigMgr->GetBoolDefault("ProgressTogether.BotChat", true);
         s_cfg.DropTrashWhenFull = sConfigMgr->GetBoolDefault("ProgressTogether.DropTrashWhenFull", false);
         s_cfg.ShareTradableItems = sConfigMgr->GetBoolDefault("ProgressTogether.ShareTradableItems", false);
+        s_cfg.CompletePrevious = sConfigMgr->GetBoolDefault("ProgressTogether.CompletePreviousQuests", false);
     }
 
     void OnBeforeMapsUpdate(uint32 /*diff*/) override
@@ -425,6 +519,43 @@ public:
             }
         }
         ApplyProgress(progress);
+        s_applying = false;
+    }
+};
+
+// The leader shares a quest from the quest log. The core refuses every member that misses an earlier quest, so those members catch up
+// right before it looks; then it offers the quest as always. World thread: the opcode is not handled on map threads.
+class progress_together_server : public ServerScript
+{
+public:
+    progress_together_server() : ServerScript("progress_together_server") { }
+
+    void OnPacketReceive(WorldSession* session, WorldPacket& packet) override
+    {
+        if (packet.GetOpcode() != CMSG_PUSH_QUEST_TO_PARTY || !s_cfg.Enable || !s_cfg.CompletePrevious || !session || !session->GetPlayer())
+            return;
+
+        Player* leader = session->GetPlayer();
+        Group* group = GetOwnGroup(leader);
+        if (!group || !group->IsLeader(leader->GetGUID()))
+            return;
+
+        WorldPackets::Quest::PushQuestToParty push{ WorldPacket(packet) };
+        push.Read();
+        Quest const* quest = sObjectMgr->GetQuestTemplate(push.QuestID);
+        if (!quest || !leader->CanShareQuest(quest->GetQuestId()) || !sQuestPoolMgr->IsQuestActive(quest->GetQuestId()))
+            return;
+
+        s_applying = true;
+        for (GroupReference const& ref : group->GetMembers())
+        {
+            Player* member = ref.GetSource();
+            // dead or busy with another offer: the core refuses them, so they keep their quests
+            if (!member || member == leader || !member->IsAlive() || !member->GetPlayerSharingQuest().IsEmpty())
+                continue;
+            if (!member->SatisfyQuestDependentQuests(quest, false))
+                CatchUp(member, leader, quest);
+        }
         s_applying = false;
     }
 };
@@ -501,6 +632,7 @@ public:
 void AddSC_progress_together()
 {
     new progress_together_world();
+    new progress_together_server();
     new progress_together_quest();
     new progress_together_player();
 }

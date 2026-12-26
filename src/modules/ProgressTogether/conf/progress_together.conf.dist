@@ -17,6 +17,19 @@ ProgressTogether.Enable = 0
 
 ProgressTogether.ShareAcceptedQuests = 1
 
+#    ProgressTogether.CompletePreviousQuests
+#        Description: A member (player, bot or alt bot) that misses earlier quests of the line gets
+#                     them marked as turned in, without their experience, money or items, and then
+#                     the quest the leader accepted, or shares with the button in the quest log
+#                     (a player still has to accept the shared quest). An earlier quest still in the log is taken out
+#                     of it. Class, race, level, profession and reputation still count: a member
+#                     that fails one of these keeps its quests and does not get the new one.
+#                     Members skip whole quest lines this way, attunements included.
+#                     On accepting, it needs ProgressTogether.ShareAcceptedQuests = 1.
+#        Default:     0
+
+ProgressTogether.CompletePreviousQuests = 0
+
 #    ProgressTogether.ShareProgress
 #        Description: Kills, looted quest items, used objects and talks of one member count for
 #                     all members that have the quest, at any distance.
