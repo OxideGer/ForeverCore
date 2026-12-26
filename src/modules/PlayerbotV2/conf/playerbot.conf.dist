@@ -1041,6 +1041,8 @@ Playerbot.Remote.Prep.MinFreeSlots = 4
 #   Playerbot.Remote.QuestShare.Enable       Share Quest Items: extra quest items go to bots that still need them. Default 0.
 #   Playerbot.Remote.QuestShare.Auto.Enable  also by itself when the group is calm. Default 0.
 #   Playerbot.Remote.QuestLoot.Enable        bots also loot ordinary drops an open quest of theirs still needs. Default 0.
+#   Playerbot.Remote.GetItems.Enable         Get Items: picked items of all group bots come to you, by trade or by mail (the bot
+#                                            pays 30 copper postage per stack). Quest items a bot needs stay with it. Default 0.
 Playerbot.Remote.Sales.Enable = 0
 Playerbot.Remote.Sales.Single.Enable = 1
 Playerbot.Remote.Sales.All.Enable = 1
@@ -1049,6 +1051,38 @@ Playerbot.Remote.GearShare.Auto.Enable = 0
 Playerbot.Remote.QuestShare.Enable = 0
 Playerbot.Remote.QuestShare.Auto.Enable = 0
 Playerbot.Remote.QuestLoot.Enable = 0
+<<<<<<< HEAD
+=======
+Playerbot.Remote.GetItems.Enable = 0
+
+#   Playerbot.Remote.GoLoot.Enable       "Go Loot" in the panel: the bots of the group run to the corpses around the player, each to its
+#                                        own, once or until the player logs out. The group's loot rules hold. Default 0.
+Playerbot.Remote.GoLoot.Enable = 0
+
+#   Playerbot.AltBots.ClassQuestKit.Enable  a player's own character played as a bot (alt bot) also gets the class quest
+#                                           abilities (Voidwalker, Bear Form, stances, Tame Beast...) and, as a hunter from
+#                                           level 10, a starter pet, as pool and hired bots do. Default 0.
+#   Playerbot.ClassQuests.MarkDone.Enable   the class quests whose abilities a bot got this way are marked turned in (with
+#                                           the quests before them in the chain), so quest givers stop offering them and the
+#                                           quest log drops them. Applies to bots and, with ClassQuestKit, alt bots. Default 0.
+Playerbot.AltBots.ClassQuestKit.Enable = 0
+Playerbot.ClassQuests.MarkDone.Enable = 0
+
+#   Playerbot.HunterPet.Region.Enable    a hunter companion (hired bot, or alt bot with ClassQuestKit) without any pet gets a beast
+#                                        that lives in the zone it stands in, at its own level, instead of its race's starter
+#                                        beast: the best one below level 60, a random one from 60 on. In a city or a zone without
+#                                        beasts: the nearest zone that has some. No rares or elites. A pet it has is never replaced.
+#                                        A warlock companion from 60 on has one of its demons at random (stable per bot) outside
+#                                        instances; below 60 and in instances its usual choice.
+#                                        Default 0.
+#   Playerbot.HunterPet.Region.Families  zone:family wishes for hunters below 60, comma separated; a zone not listed gives its best
+#                                        beast. Default "12:4,40:1" = Elwynn Forest a bear, Westfall a wolf (coyote).
+#                                        Families: 1 wolf, 2 cat, 3 spider, 4 bear, 5 boar, 6 crocolisk, 7 carrion bird, 8 crab,
+#                                        9 gorilla, 11 raptor, 12 tallstrider, 20 scorpid, 21 turtle, 24 bat, 25 hyena, 26 owl,
+#                                        27 wind serpent.
+Playerbot.HunterPet.Region.Enable = 0
+Playerbot.HunterPet.Region.Families = "12:4,40:1"
+>>>>>>> ce9a94defb (Raid Inventory: picked items of all group bots go to a player by trade or mail)
 
 #   Playerbot.Gear.MaxTier       the best raid tier RaidGear may pick, as an effective item level ceiling (approximate
 #                                Classic boundaries): 0 = pre-raid / dungeon gear only (item level 63: Dire Maul, BRS,

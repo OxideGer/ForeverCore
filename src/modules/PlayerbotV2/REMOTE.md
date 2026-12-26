@@ -38,6 +38,12 @@ Created by Tempritscher (OxideGer).
 | `Playerbot.Remote.Supply.VendorYards` | 1000 | How far a vendor may be (same map only). Also used by Prepare and repair. |
 | `Playerbot.Remote.Prep.MinDurability` | 50 | Prepare: repair when the worst worn piece is below this percentage. |
 | `Playerbot.Remote.Prep.MinFreeSlots` | 4 | Prepare: free bag slots a bot should have before an adventure. |
+<<<<<<< HEAD
+=======
+| `Playerbot.Remote.Prep.PotionDelivery` | 0 | Prepare: potions no vendor in reach sells are delivered; the bot pays the vendor price. |
+| `Playerbot.Remote.GetItems.Enable` | 0 | All Bots: Give to Me and Mail to Me. |
+| `Playerbot.Remote.GoLoot.Enable` | 0 | Go Loot, once or until the player logs out. With group loot rules the corpses on the asking player's turn are released to the bots; another player's stay his. |
+>>>>>>> ce9a94defb (Raid Inventory: picked items of all group bots go to a player by trade or mail)
 
 ## 2. The wire format (for add-on authors)
 

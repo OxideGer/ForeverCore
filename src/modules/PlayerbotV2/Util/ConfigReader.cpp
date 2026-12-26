@@ -252,6 +252,15 @@ void ConfigReader::apply_from_loaded_config()
     remote_questshare_enable_ = c.GetBoolDefault("Playerbot.Remote.QuestShare.Enable", false, true);
     remote_questshare_auto_   = c.GetBoolDefault("Playerbot.Remote.QuestShare.Auto.Enable", false, true);
     remote_questloot_enable_  = c.GetBoolDefault("Playerbot.Remote.QuestLoot.Enable", false, true);
+<<<<<<< HEAD
+=======
+    remote_getitems_enable_   = c.GetBoolDefault("Playerbot.Remote.GetItems.Enable", false, true);
+    remote_goloot_enable_     = c.GetBoolDefault("Playerbot.Remote.GoLoot.Enable", false, true);
+    altbots_class_kit_        = c.GetBoolDefault("Playerbot.AltBots.ClassQuestKit.Enable", false, true);
+    class_quests_mark_done_   = c.GetBoolDefault("Playerbot.ClassQuests.MarkDone.Enable", false, true);
+    region_pet_enable_        = c.GetBoolDefault("Playerbot.HunterPet.Region.Enable", false, true);
+    region_pet_families_      = c.GetStringDefault("Playerbot.HunterPet.Region.Families", "12:4,40:1", true);
+>>>>>>> ce9a94defb (Raid Inventory: picked items of all group bots go to a player by trade or mail)
     bhv_formation_            = c.GetBoolDefault("Playerbot.Behavior.Formation", true, true);
     bhv_distance_order_       = c.GetBoolDefault("Playerbot.Behavior.DistanceOrder", true, true);
     bhv_owner_main_tank_      = c.GetBoolDefault("Playerbot.Behavior.OwnerMainTank", true, true);
