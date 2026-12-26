@@ -262,6 +262,77 @@ StaticPopupDialogs.FBPANEL_INV_SPLIT = {
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
 
+---------------------------------------------------------------------------------------------------- selling one stack (ForeverBotSales)
+-- The amount (1 .. stack, "Full Stack"), then the server's preview (GROUP_PLAN SELL_ONE), then a confirmation; the bot walks to a
+-- vendor and sells exactly that. Only when the server offers SELL_ONE (R.caps); only bag items of a bot logged in as a bot.
+local function SellPreview(bot, it, n)
+    R.GroupPlan("SELL_ONE", { bot.id, it.guid, it.container, it.slot, n }, function(plan, why)
+        if not plan then Say(R.AnswerText(why), UI().THEME.bad); Redraw(); return end
+        local l = plan.lines[1]
+        if not (l and l.run) then
+            Say(T("Not sold: %s"):format(ns.GroupReason and ns.GroupReason(l and l.reason or "?") or (l and l.reason or "?")), UI().THEME.bad)
+            Redraw()
+            return
+        end
+        local name = ItemName(it.entry) or T("Item %s"):format(tostring(it.entry))
+        StaticPopup_Show("FBPANEL_INV_SELL_OK", T("Sell %d x %s for %s?"):format(l.count, name, K.Money(l.value)), nil, { plan = plan.id })
+    end)
+end
+
+StaticPopupDialogs.FBPANEL_INV_SELL = {
+    text = "%s", button1 = "", button2 = CANCEL or "Cancel", button3 = "",
+    hasEditBox = 1, maxLetters = 4,
+    OnShow = function(self, data)
+        local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
+        if eb and data then eb:SetText(tostring(data.it.count or 1)); eb:SetFocus(); eb:HighlightText() end
+        local b1 = self.button1 or (self.GetButton1 and self:GetButton1())
+        local b3 = self.button3 or (self.GetButton3 and self:GetButton3())
+        if b1 then b1:SetText(T("Sell")) end
+        if b3 then b3:SetText(T("Full Stack")) end
+    end,
+    OnAccept = function(self, data)
+        local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
+        local n = eb and tonumber(strtrim(eb:GetText() or ""))
+        local max = data and data.it.count or 1
+        if not (data and n and n >= 1 and n <= max) then
+            Say(T("Type a number from 1 to %d."):format(max), UI().THEME.bad)
+            return
+        end
+        SellPreview(data.bot, data.it, math.floor(n))
+    end,
+    OnAlt = function(self, data)
+        if data then SellPreview(data.bot, data.it, data.it.count or 1) end
+    end,
+    EditBoxOnEnterPressed = function(eb)
+        local parent = eb:GetParent()
+        local b1 = parent.button1 or (parent.GetButton1 and parent:GetButton1())
+        if b1 then b1:Click() end
+    end,
+    EditBoxOnEscapePressed = function(eb) eb:GetParent():Hide() end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+StaticPopupDialogs.FBPANEL_INV_SELL_OK = {
+    text = "%s", button1 = OKAY or "OK", button2 = CANCEL or "Cancel",
+    OnAccept = function(self, data)
+        if not data then return end
+        R.GroupRun(data.plan, function(answer)
+            if R.IsOk(answer) then
+                Say(T("The bot walks to a vendor and sells it."), UI().THEME.ok)
+                K.After(4.0, function() local b = Bot(); if b then Request(b) end end)
+            else
+                Say(R.AnswerText(answer), UI().THEME.bad)
+            end
+            Redraw()
+        end)
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
+local function CanSell(bot, d, it)
+    return R.caps and R.caps.actions.SELL_ONE and bot and bot.online and d and d.state == "live" and not d.alt and it
+        and it.container ~= nil and it.container >= 0 and it.container <= 4
+end
+
 -- Give: to you, or to a bot of your group (both must be in your group: a bot-to-bot trade)
 local function GiveMenu(owner)
     local bot, it = Bot(), inv.sel
@@ -432,6 +503,14 @@ local function Build(p)
     p.selLine:SetWidth(W)
     p.selLine:SetJustifyH("LEFT")
     p.selLine:SetWordWrap(false)
+    p.sell = K.IconButton(p, 96, 22, "Sell", th.gold, I .. "INV_Misc_Coin_02",
+        "Sells the picked stack, or part of it, at a vendor: the bot walks there. A preview first; nothing is sold without your OK.",
+        function()
+            local bot, it = Bot(), inv.sel
+            if bot and it then StaticPopup_Show("FBPANEL_INV_SELL", T("How many of %d to sell?"):format(it.count or 1), nil, { bot = bot, it = it }) end
+        end)
+    p.sell:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 46)
+    p.sell:Hide()
     p.msgLine = UI().NewText(p, 9, th.muted)
     p.msgLine:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 35)
     p.msgLine:SetWidth(W)
@@ -559,13 +638,17 @@ function Refresh(bot)
     K.Enable(p.btns.enchant, live and it and FilterOf(it.entry) == "gear")
     K.Enable(p.btns.clear, it ~= nil)
     for _, b in ipairs(p.errands) do K.Enable(b, ErrandsAllowed(bot, d)) end
+    local sell = CanSell(bot, d, it) and true or false
+    p.sell:SetShown(sell)
+    p.selLine:SetWidth(sell and (K.PANE_W - 100) or K.PANE_W)
+    if not R.caps then R.EnsureCaps(function() Redraw() end) end
 
     -- nothing of this bot here yet (the other copy of the page showed another one meanwhile): ask now, not at the next tick
     if bot and not d and not inv.fail and not inv.asking then Request(bot) end
 end
 
 -- for the add-on's own checks (tools/check_remote.lua)
-ns.InventoryPage = { state = inv, Cells = Cells, FilterOf = FilterOf, RequiredSlots = REQUIRED_SLOTS }
+ns.InventoryPage = { state = inv, Cells = Cells, FilterOf = FilterOf, FILTERS = FILTERS, FILTER_LABEL = FILTER_LABEL, RequiredSlots = REQUIRED_SLOTS }
 
 -- The equipment overview temporarily hosts the roster's inventory controls.
 function ns.InventoryPage.Host(frame)

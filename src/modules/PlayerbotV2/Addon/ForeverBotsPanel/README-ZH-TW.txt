@@ -1,6 +1,6 @@
 ForeverBots Panel — 說明
 ========================
-版本 2.11.0 · WoW Forever / PlayerbotV2
+版本 2.12.0-beta7 · WoW Forever / PlayerbotV2
 作者：Tempritscher · Discord：https://discord.gg/QJBM6tR3E4
 
 功能簡介
@@ -8,7 +8,7 @@ ForeverBots Panel — 說明
 ForeverBots Panel 為 PlayerbotV2 隊伍提供完整控制面板與迷你列，包含隊伍指令、個別機器人控制、團隊戰術與標記、
 任務進度、機器人裝備與背包、已儲存的機器人及分身。它使用伺服器原有的 ForeverBots 指令，不會取代伺服器模組。
 
-FOREVERBOTS REMOTE（2.11.0 新增）
+FOREVERBOTS REMOTE（2.12.0-beta7 新增）
 ---------------------------------
 伺服器執行 ForeverBots Remote 時，機器人視窗新增「物品欄」分頁，側欄新增三個區域：裝備（你的所有機器人，包括分身，顯示
 裝等、耐久度和背包）、專業（配方、機器人現在能製作什麼、誰有材料、製作訂單）和營地（營地設施、補給和冒險準備）。每個操

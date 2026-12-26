@@ -1,4 +1,49 @@
-🏕️ **ForeverBots Panel v2.11.0 – ForeverBots Remote**
+# 🎒 ForeverBots Panel 2.12.0-beta7
+
+👗 **Transmog for your alts**: your own characters can now get a fixed look while they play as bots.
+🔒 **Your outfits are safe**: log in yourself and the character wears its own outfit again.
+
+Needs a server that has this feature switched on.
+
+# 🎒 ForeverBots Panel 2.12.0-beta6
+
+🔨 **Guild Orders from scratch**: the bot gathers the ore, smelts the bars and crafts the item. All from one order.
+🏦 **Auction house as a last resort**: only for parts it can get in no other way.
+📜 **Order log**: see every step, part by part.
+
+Needs a server that has this feature switched on.
+
+# 🎒 ForeverBots Panel 2.12.0-beta5
+
+🎒 **Raid Inventory**: "All Bots" has a new name and now looks like a real bag. Show all bots at once or just one.
+🤝 **Send it to anyone**: trade or mail picked items to another player or one of your bots, not only to yourself.
+📜 **Guild Orders**: shift-click works again. Drag an item in or just type its name, and the log tells you why a bot refuses.
+🌍 **Translations**: reviewed in all nine languages, now with dungeon names.
+
+Needs the matching server version for sending to others.
+
+# 🎒 ForeverBots Panel 2.12.0-beta4
+
+💀 **Go Loot**: every bot runs to its own corpse. Once, or after every fight until you log out.
+👗 **Transmog**: give a bot a fixed look, slot by slot. Right in the Creator too. Its real gear and stats stay.
+📜 **Guild Orders**: "Bring me 20 Copper Ore." A bot of your guild or group sets off, gets it and mails it to you. The log shows how it is going.
+🏰 **Take In**: bots of other guilds can join yours.
+
+Needs a server that has these features switched on.
+
+# 🎒 ForeverBots Panel 2.12.0-beta3
+
+**One inventory for all your bots**
+Everything your group or raid bots carry, in one searchable list. Hover an item to see which bot has it.
+
+🤝 **Give to Me**: the bots walk up one after the other and trade you what you picked.
+📬 **Mail to Me**: they send it by mail instead, wherever they are.
+💰 **Sell All**: pick items and let the bots sell them at a vendor.
+👀 Every order shows a preview first. Quest items a bot still needs stay with it.
+
+Needs a server that has these features switched on.
+
+🏕️ **ForeverBots Panel v2.12.0-beta – ForeverBots Remote**
 
 Manage your bots' bags, gear, crafts and camp right from the panel. ⚔️
 Needs a server that runs **ForeverBots Remote**. The server checks every action.
@@ -29,7 +74,13 @@ Needs a server that runs **ForeverBots Remote**. The server checks every action.
 • Mini bar: the raid marker bar snaps to **all four edges**, flat or upright, and turns with the bar.
 • Inventory: **Let Go** is now **Deselect**, **Worn** is now **Equipped**.
 
+**👥 All Bots** (sidebar)
+• Everything your group bots carry, in one list.
+• **Sell All**, **Distribute Gear** and **Share Quest Items**: always a preview first, then **Confirm**.
+• **Sell** a single stack (or part of it) from the Inventory tab.
+• Needs the matching modules on the server.
+
 **🌍 All languages**: every new text is translated.
 
 📦 Replace the `ForeverBotsPanel` folder in `Interface\AddOns`, then `/reload`.
-Feedback is welcome! 💬
+Beta: report issues in 🐛・beta-bug-reports.

@@ -1,6 +1,6 @@
 ForeverBots Panel — Guide d’utilisation
 ========================================
-Version 2.11.0 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta7 · WoW Forever / PlayerbotV2
 
 OUVRIR ET CONFIGURER
 --------------------
@@ -62,7 +62,8 @@ Raccourcis clavier → AddOns.
 
 La barre de raid attribue l’un des huit marqueurs à votre cible. Recliquez sur le marqueur ou faites un clic droit pour
 l’effacer ; X supprime le marqueur de la cible. En raid, seuls le chef et les assistants peuvent marquer. Réglez la barre
-dans les options ou avec /fbp marks off|mini|always.
+dans les options ou avec /fbp marks off|mini|always|group.
+/fbp marks group masque la barre tant que tu es seul.
 
 Commandes utiles : /fbp, /fbp bots, /fbp settings, /fbp mini, /fbp full, /fbp lock, /fbp unlock, /fbp scale 0.6-1.5,
 /fbp miniscale 0.6-2.0, /fbp minimap, /fbp echo on|off, /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw, /fbp reset,
@@ -102,3 +103,26 @@ bandages, place dans les sacs, outils, camp) : vert va bien, jaune le bot va le 
 régler. Préparer l’aventure envoie chaque bot marqué en jaune chez les marchands de réparation et de commerce de cette
 carte, puis le ramène ; Avec les achats du plan ajoute les achats de votre dernier plan de provisions. La dernière
 réponse et la progression s’affichent sous les onglets ; les étapes terminées apparaissent aussi dans la discussion.
+
+INVENTAIRE DE RAID (barre latérale, sous Mes bots) — demande les modules ForeverBots sur le serveur. Montre ce que
+portent vos bots connectés dans votre groupe ou raid, une case par objet ; à gauche, tous les bots ou un seul. Cliquez
+sur les objets pour les choisir (jusqu'à 32), clic droit pour les retirer, Maj-clic pour un lien. Échanger : les bots
+vont voir le destinataire l'un après l'autre. Envoyer : par courrier, 30 pièces de cuivre par pile, payées par le bot.
+Le destinataire, c'est vous (champ vide), un autre joueur ou un de vos bots ; pour un échange, le joueur doit être dans
+votre groupe ou près de vous. Vendre, Répartir l'équipement et Partager les objets de quête s'y trouvent aussi. Chaque
+ordre montre d'abord un aperçu : Confirmer l'exécute, Abandonner l'annule, Stop arrête un ordre en cours.
+
+ALLEZ PILLER — envoie chaque bot vers son propre cadavre près de vous, une fois ; Pillage oui/non le répète après chaque
+combat. Les règles de butin du groupe s'appliquent. Commandes : /fbp goloot, /fbp goloot on, /fbp goloot off.
+
+TRANSMO (onglet de Mes bots et bouton du Creator) — donne à un bot une apparence fixe : choisissez un emplacement, tapez
+une partie du nom d'un objet et cliquez sur un résultat. Ctrl-clic l'essaie sur vous, clic droit sur l'emplacement
+l'enlève. Équipement et stats ne changent pas.
+
+COMMANDES (barre latérale) — choisissez un bot de votre guilde ou groupe, un objet (Maj-clic, glisser ou taper son nom)
+et la quantité. Le bot le prend dans ses sacs, le récolte, le chasse ou le fabrique, puis vous l'envoie par courrier. Un
+bot de votre groupe le quitte pour cela et revient quand il a fini, si vous annulez ou s'il meurt. Le Journal montre ce
+qui s'est passé. Accueillir fait entrer un bot d'une autre guilde dans la vôtre ; un maître de guilde refuse. Aussi :
+/fbp orders.
+Si le serveur le permet, le bot réunit aussi tous les composants d'une recette qu'il connaît, fabrique d'abord les pièces et,
+en dernier recours, achète ce qui manque à l'hôtel des ventes. Le journal montre chaque étape.

@@ -1,6 +1,6 @@
 ForeverBots Panel — Guida utente
 ================================
-Versione 2.11.0 · WoW Forever / PlayerbotV2
+Versione 2.12.0-beta7 · WoW Forever / PlayerbotV2
 
 APERTURA E IMPOSTAZIONI
 -----------------------
@@ -60,7 +60,8 @@ sono in Associazione tasti → AddOns.
 
 La barra marker assegna uno degli otto simboli al bersaglio. Clicca di nuovo il simbolo o fai clic destro per rimuoverlo;
 X cancella il marker. Nei raid possono assegnarli solo il leader e gli assistenti. Configurala nelle opzioni o con
-/fbp marks off|mini|always.
+/fbp marks off|mini|always|group.
+/fbp marks group nasconde la barra quando sei da solo.
 
 Comandi utili: /fbp, /fbp bots, /fbp settings, /fbp mini, /fbp full, /fbp lock, /fbp unlock, /fbp scale 0.6-1.5,
 /fbp miniscale 0.6-2.0, /fbp minimap, /fbp echo on|off, /fbp lang en|gb|de|es|mx|fr|it|br|ru|ko|cn|tw,
@@ -100,3 +101,25 @@ strumenti, accampamento): verde va bene, giallo lo prende il bot, rosso puoi ris
 manda ogni bot con segno giallo dai mercanti di riparazione e commercio di questa mappa e ritorno; Con gli acquisti del
 piano aggiunge gli acquisti del tuo ultimo piano scorte. L’ultima risposta e i progressi compaiono sotto le schede; i
 passi conclusi appaiono anche in chat.
+
+INVENTARIO INCURSIONE (barra laterale, sotto I miei bot) — richiede i moduli ForeverBots sul server. Mostra ciò che
+portano i tuoi bot collegati nel gruppo o nell'incursione, una casella per oggetto; a sinistra tutti i bot o uno solo.
+Clicca gli oggetti per sceglierli (fino a 32), clic destro per toglierli, Maiusc-clic per un link. Scambia: i bot vanno
+dal destinatario uno dopo l'altro. Spedisci: per posta, 30 monete di rame a pila, pagate dal bot. Il destinatario sei tu
+(campo vuoto), un altro giocatore o uno dei tuoi bot; per uno scambio il giocatore deve essere nel tuo gruppo o vicino a
+te. Qui trovi anche Vendi, Distribuisci equipaggiamento e Condividi oggetti di missione. Ogni ordine mostra prima
+un'anteprima: Conferma lo esegue, Scarta lo annulla, Stop ferma un ordine in corso.
+
+BOTTINO — manda ogni bot a un proprio cadavere vicino a te, una volta; Bottino sì/no lo ripete dopo ogni combattimento.
+Valgono le regole di bottino del gruppo. Comandi: /fbp goloot, /fbp goloot on, /fbp goloot off.
+
+TRASMOG. (scheda in I miei bot e pulsante nel Creator) — dà a un bot un aspetto fisso: scegli uno slot, scrivi parte del
+nome di un oggetto e clicca un risultato. Ctrl-clic lo prova su di te, clic destro sullo slot lo toglie. Equipaggiamento
+e statistiche non cambiano.
+
+ORDINI DI GILDA (barra laterale) — scegli un bot della tua gilda o del gruppo, un oggetto (Maiusc-clic, trascina o
+scrivi il nome) e la quantità. Il bot lo prende dalle borse, lo raccoglie, lo caccia o lo crea e te lo spedisce. Un bot
+del tuo gruppo lo lascia per questo e torna quando ha finito, se annulli o se muore. Il Registro ordini mostra cosa è
+successo. Accogli porta nella tua gilda un bot di un'altra; un capogilda rifiuta. Anche: /fbp orders.
+Se il server lo consente, il bot si procura anche tutti i materiali di una ricetta che conosce, crea prima le parti e solo come
+ultima risorsa compra ciò che manca alla casa d'aste. Il registro mostra ogni passo.

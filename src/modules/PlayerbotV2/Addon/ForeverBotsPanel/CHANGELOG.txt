@@ -1,7 +1,81 @@
 ForeverBots Panel — Changelog
 =============================
 
-v2.11.0
+v2.12.0-beta7
+-------
+ENGLISH
+
+  * Transmog: also for your own characters while they play as bots, when the server allows it. The look only shows while the
+    character is a bot; the outfits you made for it are not changed.
+  * A clear message when the server has this switched off.
+  * Needs the matching server version with Playerbot.Remote.Wardrobe.AltBots.Enable = 1.
+
+v2.12.0-beta6
+-------
+ENGLISH
+
+  * Guild Orders: when the server allows it, a bot now gets every material for a recipe it knows, makes the parts first and
+    then the item. The auction house is only used for parts it can get in no other way.
+  * The order log shows each step: which part the bot gets, buys or crafts, and where.
+  * Needs the matching server version with the feature switched on; nothing changes on an older one.
+
+v2.12.0-beta5
+-------
+ENGLISH
+
+  * "All Bots" is now "Raid Inventory" and looks like the Inventory page of My Bots: one square per item, search, filter and
+    tooltips. On the left, show the bags of all bots or of a single one.
+  * Trade or mail the picked items to another player or one of your bots, not only to yourself: type a name or use "Choose".
+    Mail reaches any character of your faction; for a trade the player must be in your group or near you.
+  * A preview takes the place of the bags; "Back to Items" shows them again while the orders go on.
+  * Guild Orders: shift-click on an item works again, items can be dragged into the field, and a typed name is enough (the bot
+    looks it up). "Send Order" says what is still missing, and the log shows when and why a bot refuses.
+  * Shift-click links an item in chat again in My Bots, Professions and the Raid Inventory.
+  * Sending to others and picking a single bot need the matching server version; an older one keeps the old choices.
+  * Translations reviewed: one form of address in French and Russian, consistent terms in German, translated dungeon names
+    (those without a known official name stay English), and the new pages are now in the guides of all languages.
+
+v2.12.0-beta4
+-------
+ENGLISH
+
+  * Go Loot: every bot runs to a corpse of its own around you. Once, or "on" after each fight until you log out. In All Bots,
+    on the UTILITY tab, in the mini bar and as /fbp goloot [on | off].
+  * Transmog: a fixed look for a bot, slot by slot, with an item search. Only what its class can wear, no level needed; gear
+    and stats stay. New tab in My Bots and a button in the ForeverBots Creator, so a new bot arrives dressed.
+  * Guild Orders (sidebar): bots of your guild or group get an item for you and mail it. A group bot leaves the group for it
+    and comes back when it is done or dies. With a list of running orders, a log and "Take In" for bots of other guilds.
+  * The side bar buttons are a little lower, so all sections fit.
+  * Needs a server with Playerbot.Remote.GoLoot.Enable, Playerbot.Remote.Wardrobe.Enable and Playerbot.GuildOrders.Enable = 1.
+
+v2.12.0-beta3
+-------
+ENGLISH
+
+  * All Bots: "Give to Me" and "Mail to Me". Pick items from the shared list of all your group or raid bots and have them
+    brought to you. By trade, the bots come one after the other and you accept each window; by mail, they send the items
+    from where they stand (30 copper per stack, paid by the bot). "Amount" sets how many you want of each item, empty
+    means all. Both show a preview first. Items a bot still needs for its own quests stay with it.
+  * All Bots: search box, and the tooltip shows which bot carries how many.
+  * All Bots: your own characters played as bots are in the list too, for Give to Me, Mail to Me and Sell All. Distribute
+    Gear and Share Quest Items still leave them alone.
+  * Needs a server with Playerbot.Remote.GetItems.Enable = 1; without it the new buttons stay hidden.
+  * Includes everything from 2.11.1 (markers only in a group, warning marks, Creator icons).
+
+v2.11.1
+-------
+ENGLISH
+
+  * Raid marker bar, new setting "Markers only in a group": the bar hides while you are alone. Off by default. Also:
+    /fbp marks group.
+  * Raid marker bar: the button that takes the mark off your target no longer looks like "close". It is a greyed out mark
+    with a red stroke, set apart from the eight icons by a line.
+  * Mini bar: the button back to the full panel is bigger and framed in gold.
+  * A small "!" marks the buttons that ask before they do something: Abandon All, Delete Target, and in the Bot Window
+    Abandon All, Drop and Delete.
+  * Fixed: the profession icons in the ForeverBots Creator (wrong file paths).
+
+v2.12.0-beta
 -------
 DEUTSCH
 
@@ -74,6 +148,14 @@ ENGLISH
     same). "Worn" is now "Equipped". The search box and buttons got more room.
   * Equipment: the sort button is the short "iLvl". Camp: "Buy", "Buy + Gather" and "Stop" are spread anew so every
     text reads in full.
+  * New sidebar "All Bots" (under My Bots): your bots logged in as bots in your party or raid. Left, what they carry,
+    one line per item, with the copies the server keeps back and why. Right, the orders your server offers: "Sell All"
+    (pick up to 32 items with "Select Items"), "Distribute Gear" and "Share Quest Items". Each one shows a preview
+    first (who, what, how many, gold, warnings for better-than-grey, soulbound and bind-on-equip items); "Confirm" runs
+    exactly that preview, "Stop" ends a running order, progress updates live. Needs a server with the matching
+    ForeverBots modules switched on; without them the buttons stay hidden.
+  * Inventory: "Sell" for the picked stack (amount 1 to the stack, or "Full Stack"), with a preview and a confirmation.
+    The bot walks to a vendor and sells exactly that. Shown only when the server offers it.
 
 v2.10.1
 -------

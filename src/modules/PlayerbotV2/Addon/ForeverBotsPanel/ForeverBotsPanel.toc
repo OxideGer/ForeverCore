@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: ForeverBots Panel |cff9fd4ffv2.11.0|r
+## Title: ForeverBots Panel |cff9fd4ffv2.12.0-beta7|r
 ## Notes: Movable bot orders panel for ForeverBots / PlayerbotV2 in 12 languages. |n/fbp — show/hide; minimap button — settings, mini bar.
 ## Notes-deDE: Verschiebbares Befehlspanel für ForeverBots / PlayerbotV2 in 12 Sprachen. |n/fbp – anzeigen/verstecken; Minimap-Button – Einstellungen, Mini-Leiste.
 ## Notes-esES: Panel de órdenes movible para ForeverBots / PlayerbotV2 en 12 idiomas. |n/fbp: mostrar/ocultar; botón del minimapa: ajustes, mini barra.
@@ -14,7 +14,7 @@
 ## Author: Tempritscher
 ## X-Credits: Tempritscher
 ## X-Discord: https://discord.gg/QJBM6tR3E4
-## Version: 2.11.0
+## Version: 2.12.0-beta7
 ## SavedVariables: ForeverBotsPanelDB, FBPanelENDB
 
 ForeverBotsPanel_Locales.lua
@@ -25,8 +25,11 @@ ForeverBotsPanel_Manager.lua
 ForeverBotsPanel_Recruit.lua
 ForeverBotsPanel_Inventory.lua
 ForeverBotsPanel_Equipment.lua
+ForeverBotsPanel_AllBots.lua
 ForeverBotsPanel_Professions.lua
 ForeverBotsPanel_Camp.lua
+ForeverBotsPanel_Orders.lua
+ForeverBotsPanel_Wardrobe.lua
 ForeverBotsPanel_Creator.lua
 ForeverBotsPanel.lua
 ForeverBotsPanel_Shortcuts.lua

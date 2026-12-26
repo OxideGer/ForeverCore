@@ -394,9 +394,9 @@ local function Build(p)
         r.casts:SetPoint("RIGHT", r, "RIGHT", -6, 0)
         r:SetScript("OnClick", function(self)
             if not self.recipe then return end
-            if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
+            if IsModifiedClick and IsModifiedClick("CHATLINK") then
                 local _, link = GetItemInfo(self.recipe.item)
-                if link and ChatEdit_InsertLink(link) then return end
+                if link then K.InsertLink(link) return end
             end
             pf.pick = (pf.pick == self.recipe.spell) and nil or self.recipe.spell
             pf.count, pf.lines = 1, {}

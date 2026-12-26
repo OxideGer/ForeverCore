@@ -49,7 +49,7 @@ local B_X, B_W = 318, 296                  -- class, role, look
 local P_X, P_W = 630, 274                  -- 3D preview
 local LOOK_ROWS, LOOK_ROW_H = 8, 24
 local CLASS_TEX = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
-local VERSION = ns.VERSION or "2.11.0"   -- the panel's version: the creator is part of it
+local VERSION = ns.VERSION or "2.12.0-beta7"   -- the panel's version: the creator is part of it
 
 local RACE_TOKEN = { [1] = "Human", [2] = "Orc", [3] = "Dwarf", [4] = "Night Elf", [5] = "Undead", [6] = "Tauren",
                      [7] = "Gnome", [8] = "Troll", [95] = "Skyborne", [96] = "Skyborne" }
@@ -70,7 +70,7 @@ local PROF = {
     [129] = { "First Aid", "Spell_Holy_SealOfSacrifice" },
 }
 local function ProfName(id) local p = PROF[id or 0]; return p and T(p[1]) or ("#" .. tostring(id)) end
-local function ProfIcon(id) local p = PROF[id or 0]; return p and ("Interface\Icons\\" .. p[2]) or nil end
+local function ProfIcon(id) local p = PROF[id or 0]; return p and ("Interface\\Icons\\" .. p[2]) or nil end
 -- the server's answer codes (Creator/CreatorRules.h ErrorText), in the panel's language
 local ERROR_TEXT = {
     FEATURE_DISABLED = "The bot creator is not enabled on this realm.",
@@ -311,6 +311,7 @@ local S = {
     primaries = {}, secondaries = {}, prof = {},   -- prof[1], prof[2]: the picked primaries (nil = automatic, by class)
     nameState = nil, nameMsg = nil, nameChecked = nil, nameTimer = nil,
     busy = false, loaded = false, failed = nil, result = nil, made = nil,
+    wear = {}, wearCls = nil,                     -- the fixed look: slot -> item (ForeverBotsPanel_Wardrobe.lua)
 }
 CR.S = S
 local win
@@ -620,6 +621,14 @@ local function Create()
         elseif f[2] == "OK" then
             S.result = { ok = true, text = (f[3] == "ready" and T("Your bot %s was created.") or T("Your bot %s is being created. It joins you in a moment.")):format(name) }
             S.made = name
+            local wear, bot = S.wear, tonumber(f[4])
+            if bot and bot > 0 and wear and next(wear) and ns.Wardrobe then
+                ns.Wardrobe.SetLater(bot, wear, function(answer)
+                    if answer ~= "ok" and ns.Print then
+                        ns.Print(T("The look of %s could not be set: %s"):format(name, ns.Remote.AnswerText(answer)))
+                    end
+                end)
+            end
             if ns.Manager and ns.Manager.IsShown and ns.Manager.IsShown() and C_Timer and C_Timer.After then
                 C_Timer.After(2, ns.Manager.RequestRoster)
                 C_Timer.After(6, ns.Manager.RequestRoster)
@@ -636,7 +645,7 @@ local function Reset()
     win.name:SetText("")
     win.surname:SetText("")
     S.race, S.cls, S.role, S.gender, S.made = nil, nil, nil, 0, nil
-    S.prof = {}
+    S.prof, S.wear, S.wearCls = {}, {}, nil
     S.looks, S.lookKey, S.lookVals, S.result, S.display = {}, nil, {}, nil, nil
     S.nameState, S.nameMsg, S.nameChecked = nil, nil, nil
     Refresh()
@@ -771,13 +780,13 @@ local function Build()
         for i, id in ipairs(list) do
             local r = menu.rows[i]
             if not r then
-                r = Button(menu, A_W - 100, 20, nil, "normal", C.green, "Interface\Icons\INV_Misc_QuestionMark")
+                r = Button(menu, A_W - 100, 20, nil, "normal", C.green, "Interface\\Icons\\INV_Misc_QuestionMark")
                 r:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -2 - (i - 1) * 21)
                 menu.rows[i] = r
             end
             r.value = id
             r:SetLabel(id == 0 and T("Automatic (by class)") or ProfName(id))
-            if id == 0 then r.icon:SetTexture("Interface\Icons\INV_Misc_QuestionMark")
+            if id == 0 then r.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
             else r.icon:SetTexture(ProfIcon(id)) end
             r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
             r:SetActive((S.prof[sel.slot] or 0) == id)
@@ -802,7 +811,7 @@ local function Build()
         cap:SetPoint("TOPLEFT", f, "TOPLEFT", A_X + 2, y - 27 - (i - 1) * 30)
         cap:SetWidth(90)
         if cap.SetWordWrap then cap:SetWordWrap(false) end
-        local sel = Button(f, A_W - 96, 26, nil, "normal", C.green, "Interface\Icons\INV_Misc_QuestionMark")
+        local sel = Button(f, A_W - 96, 26, nil, "normal", C.green, "Interface\\Icons\\INV_Misc_QuestionMark")
         sel:SetPoint("TOPLEFT", f, "TOPLEFT", A_X + 96, y - 22 - (i - 1) * 30)
         sel.slot = i
         sel.tipKey = "Automatic: the server picks two professions that fit the class. Professions are learned when the bot is created."
@@ -910,7 +919,14 @@ local function Build()
     f.lookHint:SetPoint("TOPLEFT", list, "TOPLEFT", 8, -8)
     f.lookHint:SetWidth(B_W - 16)
     f.lookHint:SetJustifyV("TOP")
-    f.allRandom = Button(f, B_W, 24, "All random", "normal", C.amber)
+    local halfB = math.floor((B_W - 6) / 2)
+    f.wear = Button(f, B_W - halfB - 6, 24, "Transmog", "normal", C.violet)
+    f.wear:SetPoint("TOPLEFT", list, "BOTTOMLEFT", halfB + 6, -6)
+    f.wear.tipKey = "Gives the new bot a fixed look: search an item for each slot. Only what its class can wear, no level needed. Its real gear and stats stay."
+    f.wear.onClick = function()
+        if S.cls and ns.Wardrobe then ns.Wardrobe.OpenFor(f, S.cls, S.wear, Refresh) end
+    end
+    f.allRandom = Button(f, halfB, 24, "All random", "normal", C.amber)
     f.allRandom:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -6)
     f.allRandom.tipKey = "Click to make every option random."
     f.allRandom.onClick = function() for i = 1, #S.looks do S.lookVals[i] = 0 end; Refresh(); LookChanged() end
@@ -1025,6 +1041,7 @@ local function Build()
     f:SetScript("OnShow", function()
         for _, s in ipairs(statics) do s.fs:SetText(T(s.key)) end   -- the panel's language may have changed
         Load()
+        if ns.Wardrobe then ns.Wardrobe.Caps(function() Refresh() end) end
         if PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_OPEN then pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_OPEN) end
     end)
     f:Hide()
@@ -1132,12 +1149,23 @@ function Refresh()
     elseif n == 0 then f.lookHint:SetText(S.lookKey and T("No look options for this choice: the server picks a look.") or T("Asking the server ..."))
     else f.lookHint:SetText("") end
     f.allRandom:SetDisabled(not ready or n == 0 or S.busy)
+    if S.wearCls ~= S.cls then   -- another class: its looks do not fit any more
+        S.wear, S.wearCls = {}, S.cls
+        if ns.Wardrobe then ns.Wardrobe.Close() end
+    end
+    local worn = 0
+    for _ in pairs(S.wear) do worn = worn + 1 end
+    f.wear:SetShown(ns.Wardrobe ~= nil and ns.Wardrobe.on == true)
+    f.allRandom:SetWidth(f.wear:IsShown() and math.floor((B_W - 6) / 2) or B_W)
+    f.wear:SetLabel(worn > 0 and T("Transmog (%d)"):format(worn) or T("Transmog"))
+    f.wear:SetActive(worn > 0)
+    f.wear:SetDisabled(not ready or not S.cls or S.busy)
 
     local profsOn = ready and #S.primaries > 0
     for _, sel in ipairs(f.profSelects) do
         local id = S.prof[sel.slot]
         sel:SetLabel(id and ProfName(id) or T("Automatic (by class)"))
-        sel.icon:SetTexture(id and ProfIcon(id) or "Interface\Icons\INV_Misc_QuestionMark")
+        sel.icon:SetTexture(id and ProfIcon(id) or "Interface\\Icons\\INV_Misc_QuestionMark")
         sel.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         sel:SetActive(id ~= nil)
         sel:SetDisabled(not profsOn or S.busy)

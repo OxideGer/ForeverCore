@@ -353,12 +353,12 @@ local function Choices(level)
     local list = { { word = "any", name = T("Any for my level") } }
     local seen = {}
     for _, d in ipairs(DungeonsForLevel(level)) do
-        list[#list + 1] = { word = d[1], name = d[2], min = d[3], max = d[4], fits = true }
+        list[#list + 1] = { word = d[1], name = T(d[2]), min = d[3], max = d[4], fits = true }
         seen[d[1]] = true
     end
     for _, d in ipairs(Team.DUNGEONS) do
         if not seen[d[1]] and (not d[5] or level >= 58) then
-            list[#list + 1] = { word = d[1], name = d[2] .. (d[5] and (" (" .. d[5] .. ")") or ""), min = d[3], max = d[4] }
+            list[#list + 1] = { word = d[1], name = T(d[2]) .. (d[5] and (" (" .. d[5] .. ")") or ""), min = d[3], max = d[4] }
         end
     end
     return list
@@ -373,7 +373,7 @@ end
 
 local function StatusText(st)
     if not st then return "|cff9d9d9d" .. T("Asking the server...") .. "|r" end
-    local name = "|cffffd100" .. st.name .. "|r"
+    local name = "|cffffd100" .. T(st.name) .. "|r"
     if st.phase == "forming" then
         return T("Queued for %s: %d of %d in the group, waiting %d s (up to %d)."):format(name, st.members, st.size, st.waited, st.form)
     elseif st.phase == "entering" then
