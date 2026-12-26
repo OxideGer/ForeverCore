@@ -146,17 +146,23 @@ bool Enabled()
     return sConfigMgr->GetBoolDefault("Playerbot.Professions.AutoLearn", false, true);
 }
 
-std::unordered_set<std::uint32_t> TaughtSpells()
+std::unordered_map<std::uint32_t, std::uint32_t> TaughtSpells()
 {
-    std::unordered_set<std::uint32_t> out;
+    std::unordered_map<std::uint32_t, std::uint32_t> out;
+    auto const add = [&out](std::uint32_t spell, std::uint32_t rank)
+    {
+        auto const [it, fresh] = out.try_emplace(spell, rank);
+        if (!fresh)
+            it->second = std::min(it->second, rank);
+    };
     for (auto const& [skill, lessons] : Lessons())
         for (Lesson const& l : lessons)
         {
-            out.insert(l.spell.SpellId);
+            add(l.spell.SpellId, l.spell.ReqSkillRank);
             if (SpellInfo const* si = sSpellMgr->GetSpellInfo(l.spell.SpellId, DIFFICULTY_NONE))
                 for (SpellEffectInfo const& eff : si->GetEffects())
                     if (eff.Effect == SPELL_EFFECT_LEARN_SPELL && eff.TriggerSpell)
-                        out.insert(eff.TriggerSpell);
+                        add(eff.TriggerSpell, l.spell.ReqSkillRank);
         }
     return out;
 }

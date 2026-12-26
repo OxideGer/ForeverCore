@@ -96,7 +96,7 @@ void HandleCaps(WorldSession* sess, uint32 seq, AddonRemote::Wire const& wire)
         if (Guild::Member const* m = guild->GetMember(me->GetGUID()))
             may = guild->HasAnyRankRight(m->GetRankId(), GR_RIGHT_INVITE);
     wire.send(sess, seq, "ORDER_CAPS_RESP", { std::to_string(kProtocol), On() ? RI::Answer::Ok : RI::Answer::Off,
-        std::to_string(GuildOrders::MaxCount()), wire.escape(guild ? guild->GetName() : std::string()), may ? "1" : "0", "1" });   // last: ORDER_ITEMS_REQ is there
+        std::to_string(GuildOrders::MaxCount()), wire.escape(guild ? guild->GetName() : std::string()), may ? "1" : "0", "2" });   // last: version of ORDER_ITEMS_REQ
 }
 
 void HandleList(WorldSession* sess, uint32 seq, uint32 page, AddonRemote::Wire const& wire)
@@ -119,21 +119,21 @@ void HandleLog(WorldSession* sess, uint32 seq, uint32 page, AddonRemote::Wire co
     AddonRemote::SendPaged(sess, seq, wire, "ORDER_LOG_RESP", { RI::Answer::Ok }, {}, page, recs);
 }
 
-// ORDER_ITEMS_REQ <bot, 0 = none>|<skill, 0 = every item by name>|<made/mat>|<page>|<page size>|<text>
-//   -> state|page|pages|found|records "entry,quality,skill,flags,name" (flags: 1 the bot knows the recipe, 2 a trainer teaches it)
+// ORDER_ITEMS_REQ <bot, 0 = none>|<skill, 0 = every item by name>|<made/mat>|<page>|<page size>|<text>|<rank 1..4, 0 = all>
+//   -> state|page|pages|found|records "entry,quality,skill,flags,level,name" (flags: 1 the bot knows the recipe, 2 a trainer teaches it)
 void HandleItems(WorldSession* sess, uint32 seq, std::vector<std::string> const& f, AddonRemote::Wire const& wire)
 {
     uint64 const low = ParseU64(f, 0);
     std::string const text = f.size() > 5 ? f[5].substr(0, 64) : std::string();
     std::vector<OrderCatalog::Row> const rows = OrderCatalog::Find(uint32(ParseU64(f, 1)),
-        f.size() > 2 && f[2] == "mat" ? OrderCatalog::Kind::Material : OrderCatalog::Kind::Made, text, sess->GetSessionDbcLocale(),
+        f.size() > 2 && f[2] == "mat" ? OrderCatalog::Kind::Material : OrderCatalog::Kind::Made, uint32(std::min<uint64>(ParseU64(f, 6), 4)), text, sess->GetSessionDbcLocale(),
         low ? ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(low)) : nullptr);
     GuildOrder::Page const p = GuildOrder::PageOf(uint32(rows.size()), uint32(std::min<uint64>(ParseU64(f, 3), 1000)),
         uint32(std::min<uint64>(ParseU64(f, 4), 1000)));
     std::vector<std::string> out = { RI::Answer::Ok, std::to_string(p.page), std::to_string(p.pages), std::to_string(rows.size()) };
     for (uint32 i = p.from; i < p.to; ++i)
-        out.push_back(wire.escape(fmt::format("{},{},{},{},{}", rows[i].item->GetId(), uint32(rows[i].item->GetQuality()), rows[i].skill,
-            (rows[i].known ? 1 : 0) | (rows[i].trainer ? 2 : 0), rows[i].name)));
+        out.push_back(wire.escape(fmt::format("{},{},{},{},{},{}", rows[i].item->GetId(), uint32(rows[i].item->GetQuality()), rows[i].skill,
+            (rows[i].known ? 1 : 0) | (rows[i].trainer ? 2 : 0), std::max(rows[i].item->GetBaseRequiredLevel(), 0), rows[i].name)));
     wire.send(sess, seq, "ORDER_ITEMS_RESP", out);
 }
 

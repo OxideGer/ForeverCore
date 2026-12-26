@@ -295,3 +295,12 @@ TEST_CASE("GuildOrder: picking an item", "[guildorder]")
     p = PageOf(100, 1, 500);
     CHECK(p.to == kFindPage);
 }
+
+TEST_CASE("GuildOrder: ranks of the item list", "[guildorder]")
+{
+    CHECK(TierOf(0) == 0);
+    CHECK(TierOf(1) == 1); CHECK(TierOf(75) == 1);
+    CHECK(TierOf(76) == 2); CHECK(TierOf(150) == 2);
+    CHECK(TierOf(151) == 3); CHECK(TierOf(225) == 3);
+    CHECK(TierOf(226) == 4); CHECK(TierOf(300) == 4);
+}

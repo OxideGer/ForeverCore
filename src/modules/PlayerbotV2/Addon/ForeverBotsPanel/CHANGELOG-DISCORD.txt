@@ -1,3 +1,10 @@
+# 🎒 ForeverBots Panel 2.12.0-beta11
+
+📈 **Sorted by rank**: Choose Item has a tab for each rank, from Apprentice to Artisan. Finished items on the left, their materials on the right.
+🔢 **Levels**: every item shows the skill its recipe needs and the level needed to use it.
+
+Needs the matching server version.
+
 # 🎒 ForeverBots Panel 2.12.0-beta10
 
 🔎 **Choose Item**: Guild Orders now have an item list. Pick a profession, then a finished item or a material, and one click puts it into the order.
