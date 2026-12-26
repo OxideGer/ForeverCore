@@ -613,7 +613,8 @@ end
 -- the buttons of the panel, the mini bar and /fbp goloot: says in the chat what came of it
 function R.GoLoot(what)
     if not (ns.Net and ns.Net.Ready()) then return end
-    if what == "toggle" then what = R.goLoot.on and "off" or "on" end
+    -- the server knows whether it is on (it stays on over a /reload)
+    if what == "toggle" then return R.GroupLoot("state", function(_, st) R.GoLoot(st.on and "off" or "on") end) end
     R.GroupLoot(what, function(answer, st)
         local text
         if answer ~= "ok" and not (answer == "nothing" and st.on) then text = R.LOOT_ANSWER[answer] and T(R.LOOT_ANSWER[answer]) or R.AnswerText(answer)
@@ -621,7 +622,6 @@ function R.GoLoot(what)
         elseif what == "off" then text = T("Go Loot is off.")
         else text = T("Your bots go looting: %d on their way."):format(st.running) end
         if ns.Print then ns.Print(text) end
-        if ns.AllBots then ns.AllBots.Refresh() end
     end)
 end
 R.LOOT_ANSWER = { off = "Go Loot is not enabled on this realm." }

@@ -1,6 +1,6 @@
 ForeverBots Panel — README
 =========================
-Version 2.12.0-beta8 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta9 · WoW Forever / PlayerbotV2
 Autor: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 WAS DAS ADDON MACHT
@@ -10,7 +10,7 @@ Enthalten sind Gruppenbefehle, Steuerung einzelner Bots, Raid-Taktiken und -Mark
 Ausrüstung und Taschen der Bots, gespeicherte Bots und Twinks. Das Addon nutzt die normalen ForeverBots-Befehle;
 es ersetzt nicht das Servermodul.
 
-FOREVERBOTS REMOTE (NEU IN 2.12.0-beta8)
+FOREVERBOTS REMOTE (NEU IN 2.12.0-beta9)
 ----------------------------------
 Läuft auf dem Server ForeverBots Remote, bekommt das Bot-Fenster den Reiter Inventar und drei neue Bereiche in der
 Seitenleiste: Ausrüstung (alle deine Bots, auch Twinks, mit Itemlevel, Haltbarkeit und ihren Taschen), Berufe (Rezepte,

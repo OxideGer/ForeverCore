@@ -1,6 +1,14 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta9
+-------
+ENGLISH
+
+  * Raid Inventory: the two Go Loot buttons are gone, they are in the UTILITY tab, on the mini bar and in /fbp goloot. The list of
+    bots has more room instead.
+  * Go Loot On/Off asks the server whether it is on, so it also switches off correctly after a /reload.
+
 v2.12.0-beta8
 -------
 ENGLISH
