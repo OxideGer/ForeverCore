@@ -705,6 +705,11 @@ Playerbot.GuildOrders.MaxCount = 100
 Playerbot.GuildOrders.CraftParts = 0
 Playerbot.GuildOrders.AuctionMaxGold = 0
 
+# Bots learn their professions by themselves. 1 = when a bot's skill or level goes up it learns, free of charge and without walking to a
+# trainer, every recipe the profession trainers of the world teach at that skill, and at 75, 150 and 225 the next rank (Journeyman from
+# level 10, Expert from 20, Artisan from 35). Recipes from drops, vendors and quests, and the specialisations, stay out. Applies to every
+# bot, a player's own characters played by the server included. 0 (default) = only at a trainer the bot comes by.
+Playerbot.Professions.AutoLearn = 0
 
 # For unattended test runs only, leave unset in a release: characters, comma-separated, that count as anchors although a bot plays them,
 # so the world fills up around them with nobody logged in. Log one in with `.playerbot login <name>` and move it with `.tele name <name>
