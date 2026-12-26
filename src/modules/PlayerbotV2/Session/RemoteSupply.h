@@ -52,15 +52,20 @@ struct Stop
     uint64 spawn = 0;
     uint32 creature = 0;
     float x = 0, y = 0, z = 0;
+    float yards = 0;                                // the walk there
+    uint32 stock = 0;                               // of the item asked for: how many it has at most (0 = no limit)
     bool repair = false;
     std::vector<std::pair<uint32, uint32>> items;   // item, count
 };
 
-// The nearest vendor of the bot's map selling `item` for gold (not hostile, in Playerbot.Remote.Supply.VendorYards, a path
-// the pathfinder finds); the nearest such repair vendor.
+// The nearest vendor of the bot's map selling `item` for gold (not hostile, there now, not sold out, a walk of at most
+// Playerbot.Remote.Supply.VendorYards); the nearest such repair vendor.
 // `limited_range`: how far one with a limited stock of it may be.
 std::optional<Stop> VendorStop(Player* from, uint32 item, float limited_range);
 std::optional<Stop> RepairStop(Player* from);
+// Every vendor of the bot's map with an unlimited stock of `item` for gold (not hostile, there now), the nearest first as the crow
+// flies, at most `most` of them. For a bot on its own (guild orders): no pathfinding, no limit by the way there.
+std::vector<Stop> SellerSpots(Player* from, uint32 item, size_t most);
 
 // Your last supply plan as PREP_REQ's camp status reads it.
 struct PlanSummary
@@ -82,6 +87,8 @@ std::vector<Stop> PlanStops(uint32 account, uint64 bot_low);
 char const* StartErrand(Player* owner, uint32 account, Player* bot, std::vector<Stop> stops, char const* tag);
 // Ends your runs of that tag (nullptr: all), of one bot or all (0). Returns how many.
 uint32 CancelErrands(uint32 account, uint64 only, char const* tag);
+// The EVENT_PUSH of a run's step, for what is settled without a walk.
+void Report(ObjectGuid owner, uint64 bot_low, std::string const& step, char const* tag);
 // The channel the runs' EVENT_PUSH goes out on (set by any SUPPLY_* / PREP_* request).
 void UseWire(AddonRemote::Wire const& wire);
 

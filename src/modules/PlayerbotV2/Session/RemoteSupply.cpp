@@ -22,6 +22,7 @@
 #include "DB2Stores.h"
 #include "DatabaseEnv.h"
 #include "GameObjectData.h"
+#include "GameEventMgr.h"
 #include "GameTime.h"
 #include "Item.h"
 #include "ItemTemplate.h"
@@ -81,6 +82,7 @@ struct VendorSpot
     uint32 map = 0;
     float x = 0, y = 0, z = 0;
     uint32 faction = 0;
+    float walk = 0;     // the way there in yards (NearestReachable)
     uint32 stock = 0;   // of the item asked for: how many it has at most (0 = no limit)
 };
 
@@ -132,7 +134,51 @@ std::vector<VendorSpot> const& Repairers()
     return index;
 }
 
-// Of `spots`, the one nearest to `from` on its map that is not hostile to it, in range, and that the pathfinder reaches.
+// The game event a spawn belongs to (game_event_creature): > 0 it stands there only while that event runs, < 0 only while it does
+// not, 0 = always. The spawn list knows every spawn, also those of a fair that is not in town: bots walked to the empty place of
+// the Darkmoon Faire's potion seller.
+int32 EventOf(uint64 spawn)
+{
+    static std::unordered_map<uint64, int32> const index = []
+    {
+        std::unordered_map<uint64, int32> out;
+        int32 const events = int32(sGameEventMgr->GetEventMap().size());
+        auto const& lists = sGameEventMgr->mGameEventCreatureGuids;
+        for (size_t i = 0; i < lists.size(); ++i)
+            for (ObjectGuid::LowType g : lists[i])
+                out[g] = int32(i) - events + 1;   // GameEventMgr's internal id: events + event - 1
+        return out;
+    }();
+    auto it = index.find(spawn);
+    return it == index.end() ? 0 : it->second;
+}
+
+// The vendor stands in the world (or will, once somebody comes near) and still has `item` (0 = not asked).
+bool Present(Player* from, VendorSpot const& v, uint32 item)
+{
+    if (int32 const ev = EventOf(v.spawn); ev && sGameEventMgr->IsActiveEvent(uint16(std::abs(ev))) != (ev > 0))
+        return false;
+    Map* map = from->GetMap();
+    if (!map->IsGridLoaded(v.x, v.y))
+        return true;   // nobody is there to look
+    auto const range = map->GetCreatureBySpawnIdStore().equal_range(v.spawn);
+    for (auto it = range.first; it != range.second; ++it)
+    {
+        Creature* c = it->second;
+        if (!c || !c->IsAlive())
+            continue;
+        if (!item || !v.stock)
+            return true;
+        if (VendorItemData const* list = c->GetVendorItems())
+            for (uint32 i = 0; i < list->GetItemCount(); ++i)
+                if (VendorItem const* vi = list->GetItem(i); vi && vi->item == item)
+                    return c->GetVendorItemCurrentCount(vi) > 0;
+        return true;
+    }
+    return false;
+}
+
+// Of `spots`, the one nearest to `from` on its map that is not hostile to it, in range, there, and that the pathfinder reaches.
 // Pathfinder answers, kept a short while (spec 13: no needless pathfinding): a plan, a PREP_REQ and the run after it ask the
 // same question from about the same place. Keyed by the vendor spawn and the asker's map and 30-yard cell.
 constexpr uint32 kPathCacheMs = 120000;
@@ -141,30 +187,35 @@ constexpr size_t kPathCacheMax = 4096;
 
 struct PathAnswer
 {
-    bool ok = false;
+    float yards = -1.0f;   // the walk there, < 0 = no way
     uint32 at_ms = 0;
 };
 std::map<std::tuple<uint64, uint32, int32, int32>, PathAnswer> g_path_cache;
 
-bool Reachable(Player* from, VendorSpot const& v)
+// How far the bot really walks to `v`: a vendor 100 yards away behind a mountain can be kilometres of road. < 0 = no way (or one
+// longer than the pathfinder follows, about 2000 yards).
+float WalkYards(Player* from, VendorSpot const& v)
 {
     uint32 const now = GameTime::GetGameTimeMS();
     auto const key = std::make_tuple(v.spawn, from->GetMapId(), int32(std::floor(from->GetPositionX() / kPathCell)),
         int32(std::floor(from->GetPositionY() / kPathCell)));
     if (auto it = g_path_cache.find(key); it != g_path_cache.end() && now - it->second.at_ms < kPathCacheMs)
-        return it->second.ok;
+        return it->second.yards;
     if (g_path_cache.size() >= kPathCacheMax)
         for (auto it = g_path_cache.begin(); it != g_path_cache.end();)
             it = now - it->second.at_ms >= kPathCacheMs ? g_path_cache.erase(it) : std::next(it);
     if (g_path_cache.size() >= kPathCacheMax)
         g_path_cache.clear();
     PathGenerator path(from);
-    bool const ok = path.CalculatePath(v.x, v.y, v.z) && !(path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE));
-    g_path_cache[key] = PathAnswer{ ok, now };
-    return ok;
+    bool const ok = path.CalculatePath(v.x, v.y, v.z) &&
+        !(path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORT | PATHFIND_SHORTCUT));
+    float const yards = ok ? path.GetPathLength() : -1.0f;
+    g_path_cache[key] = PathAnswer{ yards, now };
+    return yards;
 }
 
-std::optional<VendorSpot> NearestReachable(Player* from, std::vector<VendorSpot> const& spots, float range, float limited_range)
+std::optional<VendorSpot> NearestReachable(Player* from, std::vector<VendorSpot> const& spots, float range, float limited_range,
+                                           uint32 item = 0)
 {
     FactionTemplateEntry const* mine = from->GetFactionTemplateEntry();
     std::vector<std::pair<float, VendorSpot const*>> near;
@@ -180,10 +231,28 @@ std::optional<VendorSpot> NearestReachable(Player* from, std::vector<VendorSpot>
             near.emplace_back(d, &v);
     }
     std::sort(near.begin(), near.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
-    for (size_t i = 0; i < near.size() && i < kVendorCandidates; ++i)
-        if (Reachable(from, *near[i].second))
-            return *near[i].second;
-    return std::nullopt;
+    // the shortest walk of the nearest few, not the first one the crow reaches
+    uint32 tried = 0;
+    float best = 0.0f;
+    VendorSpot const* pick = nullptr;
+    for (auto const& [d, v] : near)
+    {
+        if (tried >= kVendorCandidates || (pick && d >= best))
+            break;
+        if (!Present(from, *v, item))
+            continue;
+        ++tried;
+        float const walk = WalkYards(from, *v);
+        if (walk < 0.0f || walk > RemoteSupply::WalkLimit(range, limited_range, v->stock != 0) || (pick && walk >= best))
+            continue;
+        pick = v;
+        best = walk;
+    }
+    if (!pick)
+        return std::nullopt;
+    VendorSpot out = *pick;
+    out.walk = best;
+    return out;
 }
 
 // The vendor for `item` nearest to `from` (NearestReachable).
@@ -192,7 +261,7 @@ std::optional<VendorSpot> VendorFor(Player* from, uint32 item, float range, floa
     auto it = VendorsByItem().find(item);
     if (it == VendorsByItem().end())
         return std::nullopt;
-    return NearestReachable(from, it->second, range, limited_range);
+    return NearestReachable(from, it->second, range, limited_range, item);
 }
 
 uint64 PriceEach(ItemTemplate const* t)
@@ -749,6 +818,8 @@ Stop StopAt(VendorSpot const& v)
     s.spawn = v.spawn;
     s.creature = v.creature;
     s.x = v.x; s.y = v.y; s.z = v.z;
+    s.yards = v.walk;
+    s.stock = v.stock;
     return s;
 }
 float Range() { return Services::Initialized() ? Services::Config().remote_supply_vendor_yards() : 1000.0f; }
@@ -763,6 +834,37 @@ std::optional<Stop> VendorStop(Player* from, uint32 item, float limited_range)
     return std::nullopt;
 }
 
+std::vector<Stop> SellerSpots(Player* from, uint32 item, size_t most)
+{
+    std::vector<Stop> out;
+    auto const it = VendorsByItem().find(item);
+    if (!from || !from->IsInWorld() || it == VendorsByItem().end())
+        return out;
+    FactionTemplateEntry const* mine = from->GetFactionTemplateEntry();
+    std::vector<std::pair<float, VendorSpot const*>> near;
+    for (VendorSpot const& v : it->second)
+    {
+        if (v.map != from->GetMapId() || v.stock)
+            continue;
+        FactionTemplateEntry const* theirs = sFactionTemplateStore.LookupEntry(v.faction);
+        if (mine && theirs && theirs->IsHostileTo(mine))
+            continue;
+        near.emplace_back(from->GetExactDist(v.x, v.y, v.z), &v);
+    }
+    std::sort(near.begin(), near.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+    for (auto const& [d, v] : near)
+    {
+        if (out.size() >= most)
+            break;
+        if (!Present(from, *v, item))
+            continue;
+        Stop s;
+        s.spawn = v->spawn; s.creature = v->creature; s.x = v->x; s.y = v->y; s.z = v->z; s.yards = d;
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
 std::optional<Stop> RepairStop(Player* from)
 {
     if (!from)
@@ -774,6 +876,11 @@ std::optional<Stop> RepairStop(Player* from)
         return s;
     }
     return std::nullopt;
+}
+
+void Report(ObjectGuid owner, uint64 bot_low, std::string const& step, char const* tag)
+{
+    Tell(owner, bot_low, step, tag);
 }
 
 std::optional<PlanSummary> LastPlan(uint32 account)

@@ -1053,7 +1053,7 @@ Playerbot.Remote.Scope = 3
 #                                        own). Default 3.
 #   Playerbot.Remote.Supply.MaxCopper    the most a supply plan spends at vendors, in copper (0 = no limit). Default 0.
 #   Playerbot.Remote.Supply.MaxStacks    the most stacks a supply plan buys (0 = no limit). Default 0.
-#   Playerbot.Remote.Supply.VendorYards  how far from the bot a vendor may be (same map only; the bot walks there and back with
+#   Playerbot.Remote.Supply.VendorYards  how long the walk to a vendor may be (same map only; the bot walks there and back with
 #                                        a time limit). Default 1000.
 Playerbot.Remote.Supply.Reserve = 3
 Playerbot.Remote.Supply.MaxCopper = 0
@@ -1066,8 +1066,12 @@ Playerbot.Remote.Supply.VendorYards = 1000
 #                                        Food, water, potions and bandages are checked against the amounts of the panel's
 #                                        Buy Food / Buy Pots / Buy Bandages (food and water 20, potions 5, bandages 10; bought
 #                                        when a bot has less than half). Vendor range: Playerbot.Remote.Supply.VendorYards.
+#   Playerbot.Remote.Prep.PotionDelivery 1 = healing and mana potions, and profession tools no vendor near sells, are delivered to the bot's
+#                                        bags: it pays the vendor price and does not walk (vendors only have 1 to 4 potions every 2 hours).
+#                                        0 = potions only from a vendor near with some left, the rest stays your job. Default 0.
 Playerbot.Remote.Prep.MinDurability = 50
 Playerbot.Remote.Prep.MinFreeSlots = 4
+Playerbot.Remote.Prep.PotionDelivery = 0
 
 # All Bots (ForeverBots Panel, Session/GroupOrders.cpp): your own bots in your party or raid.
 #   Playerbot.Remote.Sales.Enable            sell from the panel (Sell on one stack, Sell All for picked items). Default 0.

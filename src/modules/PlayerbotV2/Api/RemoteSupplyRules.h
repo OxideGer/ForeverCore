@@ -219,6 +219,12 @@ inline Plan MakePlan(std::vector<ItemNeed> needs, std::vector<BotState> bots, Li
 }
 
 // ---- one bot's vendor run ------------------------------------------------------------------------------------------------
+// How long the walk to a vendor may be, in yards of road. `range` is Playerbot.Remote.Supply.VendorYards; one with a limited stock
+// (potions) is only worth a short way: at most twice the straight distance it may be away.
+constexpr float WalkLimit(float range, float limited_range, bool limited_stock)
+{
+    return limited_stock ? std::min(range, 2.0f * limited_range) : range;
+}
 constexpr float kVendorYards = 4.5f;              // in reach to buy (INTERACTION_DISTANCE is 5)
 constexpr float kReturnYards = 10.0f;             // back with you
 constexpr std::uint32_t kLegTimeoutMs = 180000;   // one walk (to a vendor or back)

@@ -243,6 +243,7 @@ void ConfigReader::apply_from_loaded_config()
     remote_supply_max_stacks_ = uint32(std::max<int32>(c.GetIntDefault("Playerbot.Remote.Supply.MaxStacks", 0, true), 0));
     remote_supply_vendor_yards_ = std::clamp(c.GetFloatDefault("Playerbot.Remote.Supply.VendorYards", 1000.0f, true), 50.0f, 5000.0f);
     remote_prep_min_durability_ = uint8(std::clamp<int32>(c.GetIntDefault("Playerbot.Remote.Prep.MinDurability", 50, true), 1, 100));
+    remote_prep_potion_delivery_ = c.GetBoolDefault("Playerbot.Remote.Prep.PotionDelivery", false, true);
     remote_prep_min_free_slots_ = uint32(std::clamp<int32>(c.GetIntDefault("Playerbot.Remote.Prep.MinFreeSlots", 4, true), 0, 100));
     remote_sales_enable_      = c.GetBoolDefault("Playerbot.Remote.Sales.Enable", false, true);
     remote_sales_single_      = c.GetBoolDefault("Playerbot.Remote.Sales.Single.Enable", true, true);

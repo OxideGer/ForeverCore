@@ -383,6 +383,7 @@ public:
     float  remote_supply_vendor_yards() const { return remote_supply_vendor_yards_; }
     // Playerbot.Remote.Prep.*: Prepare for Adventure (phase 7): repair below this durability %, bag room wanted.
     uint8  remote_prep_min_durability() const { return remote_prep_min_durability_; }
+    bool   remote_prep_potion_delivery() const { return remote_prep_potion_delivery_; }
     uint32 remote_prep_min_free_slots() const { return remote_prep_min_free_slots_; }
     // Playerbot.Remote.Sales/GearShare/QuestShare/QuestLoot.*: All Bots (Session/GroupOrders.cpp). All off by default.
     bool remote_sales_enable()      const { return remote_sales_enable_; }
@@ -773,6 +774,7 @@ private:
     uint32 remote_supply_max_stacks_ = 0;
     float  remote_supply_vendor_yards_ = 1000.0f;
     uint8  remote_prep_min_durability_ = 50;
+    bool   remote_prep_potion_delivery_ = false;
     uint32 remote_prep_min_free_slots_ = 4;
     bool   remote_sales_enable_ = false, remote_sales_single_ = true, remote_sales_all_ = true;
     bool   remote_gearshare_enable_ = false, remote_gearshare_auto_ = false;

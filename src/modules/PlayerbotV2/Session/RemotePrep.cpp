@@ -70,6 +70,7 @@ struct Buy
 {
     uint32 item = 0;
     uint32 stack = 1;
+    bool delivery = false;   // no vendor in reach: bought without a walk (Playerbot.Remote.Prep.PotionDelivery)
     std::optional<RemoteSupply::Stop> stop;
 };
 
@@ -81,6 +82,7 @@ struct BotRead
     std::array<Buy, kKinds> buy{};
     std::optional<RemoteSupply::Stop> repairer;
     std::vector<ToolOf> tools_missing;
+    std::vector<Buy> tool_buys;   // those of them it can get, one each
 };
 
 // A vendor with a limited stock (healing and mana potions: 1 to 4, back after 2 hours) is only asked when it is this near: eight
@@ -143,6 +145,79 @@ Buy FindBuy(Player* bot, CS::SupplyFamily const& fam)
         }
     }
     return b;
+}
+
+uint64 PriceEach(ItemTemplate const* t)
+{
+    uint32 const per = std::max<uint32>(t->GetBuyCount(), 1);
+    return (uint64(t->GetBuyPrice()) + per - 1) / per;
+}
+
+// A potion no vendor sells without a limit: the best rank its level allows and it can pay, at the vendor price. Vendors carry 1 to 4
+// potions every 2 hours (all of Stormwind 3 healing and 3 mana potions), a player has an alchemist or the auction house for that.
+Buy DeliverPotion(Player* bot, CS::SupplyFamily const& fam)
+{
+    Buy b;
+    for (auto it = fam.ranks.rbegin(); it != fam.ranks.rend(); ++it)
+    {
+        if (it->min_level > bot->GetLevel())
+            continue;
+        ItemTemplate const* t = sObjectMgr->GetItemTemplate(it->item);
+        if (!t || !t->GetBuyPrice() || bot->CanUseItem(t) != EQUIP_ERR_OK || !Affordable(1, PriceEach(t), bot->GetMoney()))
+            continue;
+        b.item = it->item;
+        b.stack = std::max<uint32>(t->GetMaxStackSize(), 1);
+        b.delivery = true;
+        return b;
+    }
+    return b;
+}
+
+// A missing tool: at a vendor in range, else (the Arclight Spanner is only made by engineers) delivered at its price.
+Buy FindTool(Player* bot, uint32 item, bool delivery)
+{
+    Buy b;
+    ItemTemplate const* t = sObjectMgr->GetItemTemplate(item);
+    if (!t)
+        return b;
+    b.stop = RemoteSupply::VendorStop(bot, item, kLimitedStockYards);
+    b.delivery = !b.stop && delivery && t->GetBuyPrice() && Affordable(1, PriceEach(t), bot->GetMoney());
+    if (b.stop || b.delivery)
+        b.item = item;
+    return b;
+}
+
+// Hands out what is delivered: as many as the bot can pay and carry. Returns how many kinds came in.
+uint32 Deliver(Player* bot, BotRead const& r, ObjectGuid owner)
+{
+    std::vector<std::pair<Buy const*, uint32>> orders;
+    for (size_t i = 0; i < kKinds; ++i)
+        orders.emplace_back(&r.buy[i], r.report.order.buy[i]);
+    for (Buy const& b : r.tool_buys)
+        orders.emplace_back(&b, 1);
+    uint32 kinds = 0;
+    for (auto const& [buy, want] : orders)
+    {
+        Buy const& b = *buy;
+        ItemTemplate const* t = b.delivery && want ? sObjectMgr->GetItemTemplate(b.item) : nullptr;
+        if (!t)
+            continue;
+        uint64 const each = PriceEach(t);
+        uint32 n = Affordable(want, each, bot->GetMoney());
+        ItemPosCountVec dest;
+        if (n && bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, b.item, n) != EQUIP_ERR_OK)
+            n = 0;
+        if (n)
+        {
+            bot->ModifyMoney(-int64(each * n));
+            if (Item* item = bot->StoreNewItem(dest, b.item, true))
+                bot->SendNewItem(item, n, true, false);
+            ++kinds;
+        }
+        RemoteSupply::Report(owner, bot->GetGUID().GetCounter(), fmt::format("bought:{}:{}/{}", b.item, n, want), "prep");
+        TC_LOG_INFO("playerbot.v2", "[remote_prep] {} got {} x{} of {} delivered for {} copper", bot->GetName(), b.item, n, want, each * n);
+    }
+    return kinds;
 }
 
 // The best tier of food a vendor in range sells, at the nearest vendor that has any of it.
@@ -225,13 +300,23 @@ BotRead Read(Player* bot, RemoteCamp::Summary const& camp)
         if (CS::SupplyFamily const* fam = CS::FindSupplyFamily(kFamily[i]))
         {
             r.buy[i] = Kind(i) == Kind::Food ? FindFood(bot) : FindBuy(bot, *fam);
-            f.sold[i] = r.buy[i].stop.has_value();
+            // a vendor's three potions do not fill one bot: with the delivery on, only an unlimited stock is worth the walk
+            if (cfg.remote_prep_potion_delivery() && (Kind(i) == Kind::HealPot || Kind(i) == Kind::ManaPot) &&
+                (!r.buy[i].stop || r.buy[i].stop->stock))
+                if (Buy d = DeliverPotion(bot, *fam); d.delivery)
+                    r.buy[i] = std::move(d);
+            f.sold[i] = r.buy[i].stop.has_value() || r.buy[i].delivery;
         }
     }
     for (ToolOf const& t : kTools)
         if (bot->HasSkill(t.skill) && !bot->HasItemCount(t.item, 1, false))
+        {
             r.tools_missing.push_back(t);
+            if (Buy b = FindTool(bot, t.item, cfg.remote_prep_potion_delivery()); b.item)
+                r.tool_buys.push_back(std::move(b));
+        }
     f.tools_missing = uint32(r.tools_missing.size());
+    f.tools_sold = uint32(r.tool_buys.size());
     auto m = camp.missing_by_bot.find(bot->GetGUID().GetCounter());
     f.camp_missing = m != camp.missing_by_bot.end() ? m->second : 0;
     r.report = Assess(f, min_dur, cfg.remote_prep_min_free_slots());
@@ -253,6 +338,13 @@ std::vector<RemoteSupply::Stop> StopsOf(BotRead const& r)
                 s.items.emplace_back(r.buy[i].item, k);
                 left -= k;
             }
+            out.push_back(std::move(s));
+        }
+    for (Buy const& b : r.tool_buys)
+        if (b.stop && out.size() < kMaxStops)
+        {
+            RemoteSupply::Stop s = *b.stop;
+            s.items.emplace_back(b.item, 1);
             out.push_back(std::move(s));
         }
     return out;
@@ -312,11 +404,10 @@ void HandleReq(WorldSession* sess, uint32 seq, std::vector<std::string> const& f
             Buy const& b = r.buy[i];
             bot_recs.push_back(fmt::format("H,{},{},{},{},{},{},{},{},{:.0f}", low, KindWord(Kind(i)), fa.have[i], kWants[i].low,
                 kWants[i].stock, b.item, r.report.order.buy[i], b.stop ? b.stop->creature : 0,
-                b.stop ? bot->GetExactDist(b.stop->x, b.stop->y, b.stop->z) : 0.0f));
+                b.stop ? b.stop->yards : 0.0f));
         }
         if (r.repairer)
-            bot_recs.push_back(fmt::format("R,{},{},{:.0f}", low, r.repairer->creature,
-                bot->GetExactDist(r.repairer->x, r.repairer->y, r.repairer->z)));
+            bot_recs.push_back(fmt::format("R,{},{},{:.0f}", low, r.repairer->creature, r.repairer->yards));
         for (ToolOf const& t : r.tools_missing)
             bot_recs.push_back(fmt::format("T,{},{},{}", low, t.skill, t.item));
     }
@@ -369,6 +460,7 @@ void HandleRun(WorldSession* sess, uint32 seq, std::vector<std::string> const& f
 
     RemoteCamp::Summary const camp;   // the camp check only reports (y), it orders nothing: not scanned for a run
     uint32 started = 0;
+    std::map<std::pair<uint64, uint32>, uint32> claimed;   // of a limited stock: what the bots before this one go for
     std::string skipped;
     auto skip = [&](uint64 low, char const* why) { skipped += fmt::format("{}{}:{}", skipped.empty() ? "" : ";", low, why); };
     for (Access const& a : bots)
@@ -389,17 +481,39 @@ void HandleRun(WorldSession* sess, uint32 seq, std::vector<std::string> const& f
         std::array<uint32, kKinds> stacks{};
         for (size_t i = 0; i < kKinds; ++i)
             stacks[i] = r.buy[i].stack;
-        if (!stops.empty() && SlotsFor(r.report.order, stacks) > r.facts.free_slots)
+        bool delivered = false;
+        if (SlotsFor(r.report.order, stacks) > r.facts.free_slots)
         {
             // nothing is bought into a full bag; the repair alone still goes
             stops.erase(std::remove_if(stops.begin(), stops.end(), [](RemoteSupply::Stop const& s) { return !s.repair; }), stops.end());
             skip(low, "room");
         }
+        else
+            delivered = Deliver(a.bot, r, me->GetGUID()) != 0;
+        // eight bots do not walk for the three potions of one vendor
+        std::erase_if(stops, [&](RemoteSupply::Stop const& s)
+        {
+            if (!s.stock || s.items.empty())
+                return false;
+            uint32& taken = claimed[{ s.spawn, s.items.front().first }];
+            if (taken >= s.stock)
+                return true;
+            for (auto const& it : s.items)
+                taken += it.second;
+            return false;
+        });
         if (supply)
             for (RemoteSupply::Stop& s : RemoteSupply::PlanStops(account, low))
                 stops.push_back(std::move(s));
         if (stops.empty())
+        {
+            if (delivered)   // all of it came without a walk
+            {
+                ++started;
+                RemoteSupply::Report(me->GetGUID(), low, "done", "prep");
+            }
             continue;   // nothing it can fetch (its y marks stay in PREP_REQ)
+        }
         if (char const* why = RemoteSupply::StartErrand(me, account, a.bot, std::move(stops), "prep"))
         {
             skip(low, why);

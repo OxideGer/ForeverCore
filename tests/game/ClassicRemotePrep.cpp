@@ -171,3 +171,34 @@ TEST_CASE("RemotePrep: words", "[remoteprep]")
     REQUIRE(MarkChar(Mark::Fetch) == 'f');
     REQUIRE(MarkChar(Mark::Skip) == '-');
 }
+
+TEST_CASE("RemotePrep: a delivery is what the bot can pay", "[remoteprep]")
+{
+    CHECK(Affordable(5, 100, 1000) == 5);
+    CHECK(Affordable(5, 100, 250) == 2);
+    CHECK(Affordable(5, 100, 0) == 0);
+    CHECK(Affordable(5, 0, 0) == 5);
+}
+
+TEST_CASE("RemotePrep: missing tools are bought when they can be had", "[remoteprep]")
+{
+    Facts f;
+    f.have = { 20, 20, 5, 5, 10 };
+    f.free_slots = 10;
+    f.tools_missing = 2;
+    Report r = Assess(f);
+    CHECK(r.marks[std::size_t(Check::Tools)] == Mark::You);   // nobody sells them
+    CHECK_FALSE(HasOrder(r.order));
+
+    f.tools_sold = 1;
+    r = Assess(f);
+    CHECK(r.marks[std::size_t(Check::Tools)] == Mark::Fetch);
+    CHECK(r.order.tools == 1);
+    CHECK(HasOrder(r.order));
+    CHECK(SlotsFor(r.order, { 20, 20, 5, 5, 20 }) == 1);
+
+    f.tools_missing = 0;
+    r = Assess(f);
+    CHECK(r.marks[std::size_t(Check::Tools)] == Mark::Ok);
+    CHECK(r.order.tools == 0);
+}

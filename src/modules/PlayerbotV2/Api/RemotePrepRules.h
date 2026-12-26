@@ -3,7 +3,7 @@
 //
 // No game types: the world-thread glue (Session/RemotePrep.cpp) reads a bot into Facts, these rules say what it lacks, what of
 // that the bots can fetch themselves (repair, buy at a vendor of this map) and what stays for you (bag room, tools, materials
-// nobody sells). The thresholds and the amounts bought are the panel's existing Repair / Buy Food / Buy Pots / Buy Bandages
+// nobody sells). A missing profession tool is bought like the rest when one can be had. The thresholds and the amounts bought are the panel's existing Repair / Buy Food / Buy Pots / Buy Bandages
 // (buyfood 20, buypot 5, buybandage 10): a kind is bought up to that amount once the bot has less than half of it.
 
 #pragma once
@@ -59,6 +59,7 @@ struct Facts
     std::uint32_t free_slots = 0;
     std::uint64_t copper = 0;
     std::uint32_t tools_missing = 0;              // tools of its own professions it does not carry
+    std::uint32_t tools_sold = 0;                 // of those: how many it can buy (a vendor in range, or delivered)
     std::uint32_t camp_missing = 0;               // camp features it is responsible for and cannot place (camp status missing)
 };
 
@@ -104,6 +105,7 @@ struct Order
 {
     bool repair = false;
     std::array<std::uint32_t, kKinds> buy{};     // how many of each kind to buy
+    std::uint32_t tools = 0;                     // how many missing tools to buy, one of each
 };
 
 struct Report
@@ -168,9 +170,17 @@ inline Report Assess(Facts const& f, std::uint8_t min_dur_pct = kMinDurabilityPc
         r.order.buy[i] = kWants[i].stock - f.have[i];
     }
     r.marks[std::size_t(Check::BagRoom)] = f.free_slots >= min_free ? Mark::Ok : Mark::You;
-    r.marks[std::size_t(Check::Tools)] = f.tools_missing == 0 ? Mark::Ok : Mark::You;
+    // tools: what can be bought is bought; the rest stays yours once that is done
+    r.order.tools = std::min(f.tools_sold, f.tools_missing);
+    r.marks[std::size_t(Check::Tools)] = f.tools_missing == 0 ? Mark::Ok : r.order.tools ? Mark::Fetch : Mark::You;
     r.marks[std::size_t(Check::Camp)] = f.camp_missing == 0 ? Mark::Ok : Mark::You;
     return r;
+}
+
+// How many of `want` the copper pays for.
+constexpr std::uint32_t Affordable(std::uint32_t want, std::uint64_t price_each, std::uint64_t copper)
+{
+    return price_each == 0 ? want : std::uint32_t(std::min<std::uint64_t>(want, copper / price_each));
 }
 
 inline bool Any(Report const& r, Mark m)
@@ -180,14 +190,14 @@ inline bool Any(Report const& r, Mark m)
 
 inline bool HasOrder(Order const& o)
 {
-    return o.repair || std::any_of(o.buy.begin(), o.buy.end(), [](std::uint32_t n) { return n != 0; });
+    return o.repair || o.tools || std::any_of(o.buy.begin(), o.buy.end(), [](std::uint32_t n) { return n != 0; });
 }
 
 // Bag slots the buys take at most (stacks, one kind may need two when its stack is small): the run is refused for a bot with
 // less room than that, so nothing is bought into a full bag.
 inline std::uint32_t SlotsFor(Order const& o, std::array<std::uint32_t, kKinds> const& stack)
 {
-    std::uint32_t slots = 0;
+    std::uint32_t slots = o.tools;   // a tool takes a slot each
     for (std::size_t i = 0; i < kKinds; ++i)
         if (o.buy[i])
         {
@@ -242,6 +252,6 @@ inline CampState Decide(CampFacts const& f)
 }
 
 // ---- the preparation run's stops ------------------------------------------------------------------------------------------
-constexpr std::size_t kMaxStops = 6;   // vendors one bot visits on one run (a kind no stop sells is left out)
+constexpr std::size_t kMaxStops = 10;  // vendors one bot visits on one run (a kind no stop sells is left out)
 
 } // namespace Playerbot::V2::RemotePrep

@@ -239,3 +239,10 @@ TEST_CASE("RemoteSupply: endless fighting gives the run up", "[remotesupply]")
     CHECK(HoldRun(r, 1000, true, true) == HoldStep::Start);
     CHECK(HoldRun(r, 1001 + kHoldMaxMs, true, true) == HoldStep::Over);
 }
+
+TEST_CASE("RemoteSupply: how long a walk to a vendor may be", "[remotesupply]")
+{
+    CHECK(WalkLimit(1000.0f, 120.0f, false) == 1000.0f);
+    CHECK(WalkLimit(1000.0f, 120.0f, true) == 240.0f);    // three potions are no reason to cross the zone
+    CHECK(WalkLimit(100.0f, 120.0f, true) == 100.0f);
+}

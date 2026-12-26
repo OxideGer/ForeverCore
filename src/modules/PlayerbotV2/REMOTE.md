@@ -35,9 +35,10 @@ Created by Tempritscher (OxideGer).
 | `Playerbot.Remote.Supply.Reserve` | 3 | Camp supply: reserve factor 1x to 3x (a request may send its own). |
 | `Playerbot.Remote.Supply.MaxCopper` | 0 | Most copper one supply plan may spend (0 = no limit). |
 | `Playerbot.Remote.Supply.MaxStacks` | 0 | Most stacks one supply plan may buy (0 = no limit). |
-| `Playerbot.Remote.Supply.VendorYards` | 1000 | How far a vendor may be (same map only). Also used by Prepare and repair. |
+| `Playerbot.Remote.Supply.VendorYards` | 1000 | How far the walk to a vendor may be (same map only). Also used by Prepare and repair. |
 | `Playerbot.Remote.Prep.MinDurability` | 50 | Prepare: repair when the worst worn piece is below this percentage. |
 | `Playerbot.Remote.Prep.MinFreeSlots` | 4 | Prepare: free bag slots a bot should have before an adventure. |
+| `Playerbot.Remote.Prep.PotionDelivery` | 0 | Prepare: potions no vendor in reach sells are delivered; the bot pays the vendor price. |
 
 ## 2. The wire format (for add-on authors)
 
@@ -229,5 +230,5 @@ Existing panel features (Repair, Buy Food, Buy Pots, Buy Bandages, talents, spec
   scenarios of `[remotescenario]` cover full / partial / spread / missing materials, near and far vendors, short stock, too
   little gold, no bag room, gathering, multi-reagent recipes, shared materials, reserve changes, cancel, disconnect, the same item
   on several bots, a full camp and missing prerequisites.
-- Known limits: vendors only on the same map; tools are reported, not bought; supplies are bought by item, not by category; an
+- Known limits: vendors only on the same map, none that only an inactive game event brings; Prepare for Adventure buys missing profession tools (one of each), a supply plan only reports them; supplies are bought by item, not by category; an
   alt without an OwnerRegistry entry takes an enchant by trade only inside your group.
