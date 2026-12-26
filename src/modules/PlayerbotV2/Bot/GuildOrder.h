@@ -254,6 +254,38 @@ constexpr char const* RecruitRefusal(Recruit const& r)
     return nullptr;
 }
 
+// ---- Picking the item (Fleet/OrderCatalog) ----------------------------------------------------------------------------------------
+
+constexpr std::size_t kMinSearch = 2;        // letters a search over all items needs
+constexpr std::uint32_t kFindPage = 30;      // most items of one page
+constexpr std::uint32_t kMaxFound = 600;     // pages end here: a longer name finds the rest
+
+// Order of the hits: the exact name, names that start with it, names with a word that starts with it, the rest. Both in lower case.
+inline std::uint32_t NameRank(std::wstring_view name, std::wstring_view want)
+{
+    std::size_t const at = name.find(want);
+    if (at == 0)
+        return name.size() == want.size() ? 0u : 1u;
+    for (std::size_t i = at; i != std::wstring_view::npos; i = name.find(want, i + 1))
+        if (name[i - 1] == L' ' || name[i - 1] == L'-')
+            return 2;
+    return 3;
+}
+
+struct Page { std::uint32_t page = 1, pages = 1, from = 0, to = 0; };   // [from, to) of the hits
+
+constexpr Page PageOf(std::uint32_t found, std::uint32_t page, std::uint32_t size)
+{
+    size = size < 1 ? 1 : size > kFindPage ? kFindPage : size;
+    std::uint32_t const usable = found < kMaxFound ? found : kMaxFound;
+    Page p;
+    p.pages = usable ? (usable + size - 1) / size : 1;
+    p.page = page < 1 ? 1 : page > p.pages ? p.pages : page;
+    p.from = (p.page - 1) * size;
+    p.to = p.from + size < usable ? p.from + size : usable;
+    return p;
+}
+
 // ---- Mailing it --------------------------------------------------------------------------------------------------------------------
 
 // The count is there: the bot walks to a mailbox and mails it there, never from the road.

@@ -146,6 +146,21 @@ bool Enabled()
     return sConfigMgr->GetBoolDefault("Playerbot.Professions.AutoLearn", false, true);
 }
 
+std::unordered_set<std::uint32_t> TaughtSpells()
+{
+    std::unordered_set<std::uint32_t> out;
+    for (auto const& [skill, lessons] : Lessons())
+        for (Lesson const& l : lessons)
+        {
+            out.insert(l.spell.SpellId);
+            if (SpellInfo const* si = sSpellMgr->GetSpellInfo(l.spell.SpellId, DIFFICULTY_NONE))
+                for (SpellEffectInfo const& eff : si->GetEffects())
+                    if (eff.Effect == SPELL_EFFECT_LEARN_SPELL && eff.TriggerSpell)
+                        out.insert(eff.TriggerSpell);
+        }
+    return out;
+}
+
 std::uint32_t Teach(Player* bot)
 {
     if (!bot || !bot->IsInWorld())

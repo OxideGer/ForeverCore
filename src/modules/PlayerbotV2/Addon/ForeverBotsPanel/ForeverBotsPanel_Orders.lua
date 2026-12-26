@@ -2,14 +2,15 @@
 --
 -- "Bring me 20 Copper Ore": a bot of your guild or your group gathers, hunts or makes the item and mails it to you. A bot of your group
 -- leaves it for the order and comes back when the order is over or when it dies. Left: the bots that would take an order. Right: a new
--- order, the running ones and the log of what happened, and a bot of another guild taken into yours.
+-- order, the running ones and the log of what happened, and a bot of another guild taken into yours. "Choose Item" lists what the
+-- professions make and need, and finds every item by name (ORDER_ITEMS_REQ): a click puts it into the new order.
 
 local ADDON, ns = ...
 local K = ns.Manager and ns.Manager.Kit
 if not (K and ns.Remote and ns.Manager.AddSection) then return end
 local R = ns.Remote
 local T, I = K.T, K.I
-for _, m in ipairs({ "ORDER_CAPS_RESP", "ORDER_LIST_RESP", "ORDER_LOG_RESP", "ORDER_NEW_RESP", "ORDER_CANCEL_RESP", "ORDER_RECRUIT_RESP" }) do
+for _, m in ipairs({ "ORDER_CAPS_RESP", "ORDER_LIST_RESP", "ORDER_LOG_RESP", "ORDER_NEW_RESP", "ORDER_CANCEL_RESP", "ORDER_RECRUIT_RESP", "ORDER_ITEMS_RESP" }) do
     ns.Net.ANSWERS[m] = true
 end
 
@@ -36,7 +37,11 @@ local STATE = { work = "working", mail = "mailing", tomail = "on the way to the 
 local BAD = { died = true, failed = true, lost = true, refused = true }
 
 local od = { caps = nil, bots = {}, orders = {}, log = {}, fail = nil, picked = nil, item = nil, itemText = "", count = 20, leftOff = 0, rightOff = 0,
-             view = "orders" }
+             view = "orders",
+             pick = { skill = 164, kind = "made", text = "", page = 1 } }   -- skill 0 = every item by name
+-- the professions a bot can get something with; 0 = the search over all items
+local PICK_SKILLS = { 0, 171, 164, 185, 333, 202, 129, 182, 165, 186, 393, 197 }
+local GATHER = { [182] = true, [393] = true }   -- these make nothing
 local Refresh
 
 local function UI() return K.UI() end
@@ -64,6 +69,59 @@ local function ParseItem(text)
 end
 
 ---------------------------------------------------------------------------------------------------- requests
+-- a page of the item list: what the picked profession makes or needs, or every item by name
+local function RequestItems()
+    local pk = od.pick
+    if not (od.caps and od.caps.items) then return end
+    pk.asked = (pk.asked or 0) + 1
+    local ask = pk.asked
+    pk.fail, pk.short = nil, pk.skill == 0 and #pk.text < 2
+    if pk.short then pk.res, pk.busy = nil, false; return Refresh() end
+    pk.busy = true
+    ns.Net.Request("ORDER_ITEMS_REQ", { tostring(od.picked or 0), tostring(pk.skill), GATHER[pk.skill] and "mat" or pk.kind, tostring(pk.page),
+        tostring(pk.size or 18), pk.text }, function(f, why)
+        if pk.asked ~= ask then return end   -- a newer question is on its way
+        pk.busy = false
+        if not f or f[1] ~= "ok" then
+            pk.res, pk.fail = nil, f and f[1] or why or "timeout"
+            return Refresh()
+        end
+        local res = { page = N(f[2]) or 1, pages = N(f[3]) or 1, found = N(f[4]) or 0, items = {} }
+        for i = 5, #f do
+            if f[i] ~= "" then
+                local r = R.Split(f[i])
+                local flags = N(r[4]) or 0
+                res.items[#res.items + 1] = { entry = N(r[1]) or 0, quality = N(r[2]) or 1, skill = N(r[3]) or 0, known = flags % 2 == 1,
+                                              trainer = math.floor(flags / 2) % 2 == 1, name = table.concat(r, ",", 5) }
+            end
+        end
+        pk.res, pk.page = res, res.page
+        Refresh()
+    end)
+    Refresh()
+end
+local function PickSkill(skill)
+    local pk = od.pick
+    if pk.skill ~= skill then pk.skill, pk.page, pk.res = skill, 1, nil end
+    RequestItems()
+end
+local function PickTurn(d)
+    local pk = od.pick
+    if pk.busy or not pk.res or pk.page + d < 1 or pk.page + d > pk.res.pages then return end
+    pk.page = pk.page + d
+    RequestItems()
+end
+-- a click on an item of the list: it is the item of the new order
+local function PickItem(it)
+    local p = Frame()
+    if not (p and it) then return end
+    od.chosen = { text = it.name, entry = it.entry }   -- the box shows the name; the order goes out with the number
+    od.item, od.itemText = it.entry, it.name
+    p.item.eb:SetText(it.name)
+    p.item.eb:SetCursorPosition(0)
+    Say(T(od.picked and "Set the amount and send the order." or "Pick a bot on the left first."))
+    Refresh()
+end
 local function RequestList()
     if od.asking then return end
     od.asking = true
@@ -108,7 +166,7 @@ local function RequestLog(cb)
 end
 local function Request()
     ns.Net.Request("ORDER_CAPS_REQ", {}, function(f, why)
-        od.caps = f and { state = f[2], max = N(f[3]) or 100, guild = f[4] or "", invite = f[5] == "1" } or { state = why or "timeout", max = 100, guild = "" }
+        od.caps = f and { state = f[2], max = N(f[3]) or 100, guild = f[4] or "", invite = f[5] == "1", items = f[6] == "1" } or { state = why or "timeout", max = 100, guild = "" }
         Refresh()
     end)
     RequestList()
@@ -199,7 +257,10 @@ local function Build(p)
     for i = 1, nLeft do
         local r = MakeRow(left, lw)
         r:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -LIST_TOP - (i - 1) * ROW_H)
-        r:SetScript("OnClick", function(self) od.picked = self.bot; Refresh() end)
+        r:SetScript("OnClick", function(self)
+            od.picked = self.bot
+            if od.view == "pick" then RequestItems() else Refresh() end   -- the list marks what this bot can make
+        end)
         p.bots[i] = r
     end
     left:EnableMouseWheel(true)
@@ -244,7 +305,10 @@ local function Build(p)
     right:SetPoint("TOPLEFT", left, "TOPRIGHT", 12, 0)
     right:SetSize(K.PANE_W, K.FULL_H)
     K.Section(right, 0, "NEW ORDER", th.gold)
-    p.item = Input(right, K.PANE_W - 74 - 124 - 8, 400, "Item: shift-click, drag or name", function(t) od.itemText = t; od.item = ParseItem(t) end)
+    p.item = Input(right, K.PANE_W - 74 - 124 - 8, 400, "Item: shift-click, drag or name", function(t)
+        od.itemText = t
+        if od.chosen and od.chosen.text == t then od.item = od.chosen.entry else od.chosen, od.item = nil, ParseItem(t) end
+    end)
     p.item:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -20)
     p.count = Input(right, 74, 4, "Amount", function(t) od.count = math.floor(tonumber(t) or 0) end)
     p.count:SetPoint("LEFT", p.item, "RIGHT", 4, 0)
@@ -255,7 +319,7 @@ local function Build(p)
             local name = (od.itemText or ""):gsub("|", "")
             name = strtrim(name)
             if not od.picked then Say(T("Pick a bot on the left first."), UI().THEME.bad); Refresh(); return end
-            if not od.item and name == "" then Say(T("Name an item first: shift-click one, drag it here or type its name."), UI().THEME.bad); Refresh(); return end
+            if not od.item and name == "" then Say(T("Name an item first: choose one from the list, shift-click one, drag it here or type its name."), UI().THEME.bad); Refresh(); return end
             local args = { od.picked, od.item or 0, math.max(1, od.count) }
             if not od.item then args[4] = name end   -- the bot looks the name up
             Act("ORDER_NEW", args, "The bot has your order: it whispers you what it does.")
@@ -266,12 +330,15 @@ local function Build(p)
     p.forText:SetWidth(K.PANE_W - 4)
     p.forText:SetJustifyH("LEFT")
     p.forText:SetWordWrap(false)
-    local half = math.floor((K.PANE_W - 4) / 2)
-    p.tabOrders = K.Button(right, half, 22, "Running Orders", th.gold, nil, function() od.view, od.rightOff = "orders", 0; Refresh() end)
-    p.tabOrders:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -66)
-    p.tabLog = K.Button(right, K.PANE_W - half - 4, 22, "Order Log", th.gold, nil, function() od.view, od.rightOff = "log", 0; Refresh() end)
+    local third = math.floor((K.PANE_W - 8) / 3)
+    p.tabPick = K.Button(right, third, 22, "Choose Item", th.gold, "Items by profession, and a search over all items. A click puts one into the order.",
+        function() od.view = "pick"; if od.pick.res then Refresh() else RequestItems() end end)
+    p.tabPick:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -66)
+    p.tabOrders = K.Button(right, third, 22, "Running Orders", th.gold, nil, function() od.view, od.rightOff = "orders", 0; Refresh() end)
+    p.tabOrders:SetPoint("LEFT", p.tabPick, "RIGHT", 4, 0)
+    p.tabLog = K.Button(right, K.PANE_W - 2 * third - 8, 22, "Order Log", th.gold, nil, function() od.view, od.rightOff = "log", 0; Refresh() end)
     p.tabLog:SetPoint("LEFT", p.tabOrders, "RIGHT", 4, 0)
-    p.tabOrders.isSegment, p.tabLog.isSegment = true, true
+    p.tabPick.isSegment, p.tabOrders.isSegment, p.tabLog.isSegment = true, true, true
     p.lines = {}
     local nRight = math.floor((K.FULL_H - 94 - 20) / ROW_H)
     for i = 1, nRight do
@@ -287,7 +354,82 @@ local function Build(p)
         p.lines[i] = r
     end
     right:EnableMouseWheel(true)
-    right:SetScript("OnMouseWheel", function(_, d) od.rightOff = math.max(0, od.rightOff - d); Refresh() end)
+    right:SetScript("OnMouseWheel", function(_, d)
+        if od.view == "pick" then return PickTurn(-d) end
+        od.rightOff = math.max(0, od.rightOff - d)
+        Refresh()
+    end)
+
+    -- Choose Item: the professions as icons, made items or materials, a name to narrow it, the list in two columns
+    local pane = CreateFrame("Frame", nil, right)
+    pane:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -94)
+    pane:SetSize(K.PANE_W, K.FULL_H - 94 - 20)
+    pane:Hide()
+    p.pane, p.skills = pane, {}
+    local step = math.floor(K.PANE_W / #PICK_SKILLS)
+    for i, skill in ipairs(PICK_SKILLS) do
+        local b = K.Slot(pane, 28)
+        b:SetPoint("TOPLEFT", pane, "TOPLEFT", (i - 1) * step, 0)
+        b.skill = skill
+        b.icon:SetTexture(skill == 0 and (I .. "INV_Misc_Spyglass_02") or ns.ProfessionInfo.Icon(skill))
+        b.on = UI().Tex(b, "OVERLAY", th.gold)
+        b.on:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -1)
+        b.on:SetSize(28, 2)
+        b:SetScript("OnEnter", function(self)
+            self.hl:Show()
+            if skill == 0 then UI().ShowTip(self, T("All items"), T("Finds any item by its name or a part of it."), th.gold)
+            else UI().ShowTip(self, ns.ProfessionInfo.Name(skill), T("What this profession makes and the materials it needs."), th.gold) end
+        end)
+        b:SetScript("OnLeave", function(self) self.hl:Hide(); if GameTooltip then GameTooltip:Hide() end end)
+        b:SetScript("OnClick", function() PickSkill(skill) end)
+        p.skills[i] = b
+    end
+    local function Kind(kind) od.pick.kind, od.pick.page, od.pick.res = kind, 1, nil; RequestItems() end
+    p.kMade = K.Button(pane, 112, 24, "Finished Items", UI().TEAL, "What the recipes of this profession make.", function() Kind("made") end)
+    p.kMade:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -36)
+    p.kMat = K.Button(pane, 112, 24, "Materials", UI().TEAL, "What the recipes need. For Herbalism, Mining and Skinning also what they gather.", function() Kind("mat") end)
+    p.kMat:SetPoint("LEFT", p.kMade, "RIGHT", 4, 0)
+    p.kMade.isSegment, p.kMat.isSegment = true, true
+    p.find = Input(pane, K.PANE_W - 232, 40, "Search item", function(t)
+        local pk, text = od.pick, strtrim(t):gsub("|", "")
+        if text == pk.text then return end
+        pk.text, pk.page = text, 1
+        pk.typed = (pk.typed or 0) + 1   -- asks once the typing stops
+        local mine = pk.typed
+        K.After(0.5, function() if pk.typed == mine then RequestItems() end end)
+    end)
+    p.find:SetPoint("TOPRIGHT", pane, "TOPRIGHT", 0, -36)
+    p.hits = {}
+    local cw = math.floor((K.PANE_W - 6) / 2)
+    local nHits = math.floor((K.FULL_H - 94 - 20 - 68 - 26) / ROW_H)
+    od.pick.size = math.min(30, 2 * nHits)
+    for i = 1, od.pick.size do
+        local r = MakeRow(pane, cw)
+        r:SetPoint("TOPLEFT", pane, "TOPLEFT", ((i - 1) % 2) * (cw + 6), -68 - math.floor((i - 1) / 2) * ROW_H)
+        r.name:SetWidth(cw - 34)
+        r.sub:SetWidth(cw - 34)
+        r.right:Hide()
+        r:SetScript("OnEnter", function(self)
+            self.bg:SetAlpha(0.6)
+            if not (self.it and GameTooltip) then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetHyperlink("item:" .. self.it.entry)
+            GameTooltip:AddLine(T("Click: put it into the order."), 0.6, 0.8, 1)
+            GameTooltip:Show()
+        end)
+        r:SetScript("OnClick", function(self) PickItem(self.it) end)
+        p.hits[i] = r
+    end
+    p.prev = K.Button(pane, 40, 20, "<", UI().GREY, nil, function() PickTurn(-1) end)
+    p.prev:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, 2)
+    p.next = K.Button(pane, 40, 20, ">", UI().GREY, nil, function() PickTurn(1) end)
+    p.next:SetPoint("LEFT", p.prev, "RIGHT", 4, 0)
+    p.found = UI().NewText(pane, 9, th.muted)
+    p.found:SetPoint("LEFT", p.next, "RIGHT", 8, 0)
+    p.found:SetWidth(K.PANE_W - 100)
+    p.found:SetJustifyH("LEFT")
+    p.found:SetWordWrap(false)
+
     p.msg = UI().NewText(right, 9, th.muted)
     p.msg:SetPoint("BOTTOMLEFT", right, "BOTTOMLEFT", 2, 4)
     p.msg:SetWidth(K.PANE_W - 4)
@@ -306,6 +448,54 @@ local function Age(at)
     if s < 3600 then return T("%d min ago"):format(math.floor(s / 60)) end
     if s < 86400 then return T("%d h ago"):format(math.floor(s / 3600)) end
     return T("%d days ago"):format(math.floor(s / 86400))
+end
+
+-- the Choose Item view: the picked profession, what the server answered, the page
+local function RefreshPick(p)
+    local th, pk = UI().THEME, od.pick
+    for _, b in ipairs(p.skills) do b.on:SetShown(b.skill == pk.skill) end
+    local gather = GATHER[pk.skill]
+    p.kMade:SetShown(pk.skill ~= 0 and not gather)
+    p.kMat:SetShown(pk.skill ~= 0)
+    p.kMat:ClearAllPoints()
+    p.kMat:SetPoint("TOPLEFT", p.pane, "TOPLEFT", gather and 0 or 116, -36)
+    p.kMade.active, p.kMat.active = pk.kind == "made", pk.kind == "mat" or gather or false
+    UI().Paint(p.kMade)
+    UI().Paint(p.kMat)
+    p.find:SetWidth(pk.skill == 0 and K.PANE_W or gather and K.PANE_W - 116 or K.PANE_W - 232)
+    local items = pk.res and pk.res.items or {}
+    for i, r in ipairs(p.hits) do
+        local it = items[i]
+        r.it = it
+        r:SetShown(it ~= nil)
+        if it then
+            r.on = od.item == it.entry
+            r.bg:SetAlpha(r.on and 1 or 0)
+            r.icon:SetTexture(K.ItemIcon(it.entry))
+            r.name:SetText(it.name)
+            local c = K.QualityColor(it.quality) or th.text
+            r.name:SetTextColor(c[1], c[2], c[3])
+            local sub, sc = it.skill > 0 and T("Skill %d"):format(it.skill) or "", th.muted
+            if pk.skill ~= 0 and not gather and pk.kind == "made" then
+                local how = it.known and "this bot can make it" or it.trainer and "taught by a trainer" or "recipe has to be found"
+                sub = (sub ~= "" and sub .. "  ·  " or "") .. T(how)
+                if it.known then sc = th.ok end
+            end
+            r.sub:SetText(sub)
+            r.sub:SetTextColor(sc[1], sc[2], sc[3])
+        end
+    end
+    local text
+    if pk.short then text = T("Type a name or a part of it.")
+    elseif pk.busy then text = T("Asking the server...")
+    elseif pk.fail then text = R.AnswerText(pk.fail)
+    elseif pk.res then
+        text = #items == 0 and T("Nothing found.") or T("%d items"):format(pk.res.found)
+        if pk.res.pages > 1 then text = pk.res.page .. " / " .. pk.res.pages .. "  ·  " .. text end
+    end
+    p.found:SetText(text or "")
+    K.Enable(p.prev, pk.res ~= nil and pk.res.page > 1)
+    K.Enable(p.next, pk.res ~= nil and pk.res.page < pk.res.pages)
 end
 
 function Refresh()
@@ -347,10 +537,16 @@ function Refresh()
     p.forText:SetText((pickedBot and pickedBot.name or T("no bot picked")) .. "  ·  " .. item ..
         (on and "  ·  " .. T("at most %d"):format(od.caps.max) or ""))
 
-    p.tabOrders.active, p.tabLog.active = od.view == "orders", od.view == "log"
+    if od.view == "pick" and od.caps and not od.caps.items then od.view = "orders" end   -- a server without the lists
+    local pick = od.view == "pick"
+    p.pane:SetShown(pick)
+    p.tabPick.active, p.tabOrders.active, p.tabLog.active = pick, od.view == "orders", od.view == "log"
+    K.Enable(p.tabPick, on and od.caps.items)
+    UI().Paint(p.tabPick)
+    if pick then RefreshPick(p) end
     UI().Paint(p.tabOrders)
     UI().Paint(p.tabLog)
-    local list = od.view == "log" and od.log or od.orders
+    local list = pick and {} or od.view == "log" and od.log or od.orders
     od.rightOff = math.min(od.rightOff, math.max(0, #list - #p.lines))
     for i, r in ipairs(p.lines) do
         local e = list[i + od.rightOff]
@@ -384,7 +580,7 @@ function Refresh()
         end
     end
     local c = od.msgColor or th.muted
-    local text = od.msg or (on and #list == 0 and T(od.view == "log" and "Nothing has happened yet." or "No order is running.")) or ""
+    local text = od.msg or (on and not pick and #list == 0 and T(od.view == "log" and "Nothing has happened yet." or "No order is running.")) or ""
     p.msg:SetText(text)
     p.msg:SetTextColor(c[1], c[2], c[3])
 end

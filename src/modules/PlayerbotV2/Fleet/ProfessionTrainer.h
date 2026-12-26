@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <unordered_set>
 
 class Player;
 
@@ -17,5 +18,8 @@ void Tick();
 
 // Teaches `bot` everything that is due now. Returns how many recipes and ranks it learned.
 std::uint32_t Teach(Player* bot);
+
+// Every recipe spell the profession trainers standing in the world teach.
+std::unordered_set<std::uint32_t> TaughtSpells();
 
 } // namespace Playerbot::V2::ProfessionTrainer

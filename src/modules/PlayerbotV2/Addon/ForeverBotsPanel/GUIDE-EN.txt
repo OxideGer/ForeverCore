@@ -1,6 +1,6 @@
 ForeverBots Panel — User Guide
 ==============================
-Version 2.12.0-beta9 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta10 · WoW Forever / PlayerbotV2
 
 1. OPENING AND MOVING THE PANEL
 ------------------------------
@@ -147,3 +147,5 @@ happened. Take In brings a bot of another guild into yours (so does /ginvite); a
 Without a guild, a game master makes one with: .guild create "Name". Also /fbp orders.
 If the server allows it, the bot also gets every material for a recipe it knows, makes the parts first and buys what is
 still missing at the auction house as a last resort. Order Log shows each step.
+Choose Item lists what every profession makes and the materials it needs; the magnifying glass finds any item by name. A click
+puts it into the order.

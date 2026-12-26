@@ -1,6 +1,6 @@
 ForeverBots Panel — Guide d’utilisation
 ========================================
-Version 2.12.0-beta9 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta10 · WoW Forever / PlayerbotV2
 
 OUVRIR ET CONFIGURER
 --------------------
@@ -126,3 +126,5 @@ qui s'est passé. Accueillir fait entrer un bot d'une autre guilde dans la vôtr
 /fbp orders.
 Si le serveur le permet, le bot réunit aussi tous les composants d'une recette qu'il connaît, fabrique d'abord les pièces et,
 en dernier recours, achète ce qui manque à l'hôtel des ventes. Le journal montre chaque étape.
+« Choisir un objet » montre ce que chaque métier fabrique et ses composants ; la loupe trouve tout objet par son nom.
+Un clic l'ajoute à la commande.

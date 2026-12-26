@@ -6,7 +6,9 @@
 #include "AddonRemoteAccess.h"
 #include "Api/RemoteInventoryRules.h"
 #include "Bot/BotRegistry.h"
+#include "Bot/GuildOrder.h"
 #include "Fleet/GuildOrders.h"
+#include "Fleet/OrderCatalog.h"
 #include "Fleet/OwnerRegistry.h"
 #include "Services.h"
 #include "Util/ConfigReader.h"
@@ -94,7 +96,7 @@ void HandleCaps(WorldSession* sess, uint32 seq, AddonRemote::Wire const& wire)
         if (Guild::Member const* m = guild->GetMember(me->GetGUID()))
             may = guild->HasAnyRankRight(m->GetRankId(), GR_RIGHT_INVITE);
     wire.send(sess, seq, "ORDER_CAPS_RESP", { std::to_string(kProtocol), On() ? RI::Answer::Ok : RI::Answer::Off,
-        std::to_string(GuildOrders::MaxCount()), wire.escape(guild ? guild->GetName() : std::string()), may ? "1" : "0" });
+        std::to_string(GuildOrders::MaxCount()), wire.escape(guild ? guild->GetName() : std::string()), may ? "1" : "0", "1" });   // last: ORDER_ITEMS_REQ is there
 }
 
 void HandleList(WorldSession* sess, uint32 seq, uint32 page, AddonRemote::Wire const& wire)
@@ -115,6 +117,24 @@ void HandleLog(WorldSession* sess, uint32 seq, uint32 page, AddonRemote::Wire co
     for (GuildOrders::LogRow const& r : GuildOrders::LogOf(sess->GetPlayer()->GetGUID()))
         recs.push_back(wire.escape(fmt::format("L,{},{},{},{},{},{},{},{}", r.at, r.bot, r.bot_name, r.event, r.item, r.have, r.want, r.detail)));
     AddonRemote::SendPaged(sess, seq, wire, "ORDER_LOG_RESP", { RI::Answer::Ok }, {}, page, recs);
+}
+
+// ORDER_ITEMS_REQ <bot, 0 = none>|<skill, 0 = every item by name>|<made/mat>|<page>|<page size>|<text>
+//   -> state|page|pages|found|records "entry,quality,skill,flags,name" (flags: 1 the bot knows the recipe, 2 a trainer teaches it)
+void HandleItems(WorldSession* sess, uint32 seq, std::vector<std::string> const& f, AddonRemote::Wire const& wire)
+{
+    uint64 const low = ParseU64(f, 0);
+    std::string const text = f.size() > 5 ? f[5].substr(0, 64) : std::string();
+    std::vector<OrderCatalog::Row> const rows = OrderCatalog::Find(uint32(ParseU64(f, 1)),
+        f.size() > 2 && f[2] == "mat" ? OrderCatalog::Kind::Material : OrderCatalog::Kind::Made, text, sess->GetSessionDbcLocale(),
+        low ? ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(low)) : nullptr);
+    GuildOrder::Page const p = GuildOrder::PageOf(uint32(rows.size()), uint32(std::min<uint64>(ParseU64(f, 3), 1000)),
+        uint32(std::min<uint64>(ParseU64(f, 4), 1000)));
+    std::vector<std::string> out = { RI::Answer::Ok, std::to_string(p.page), std::to_string(p.pages), std::to_string(rows.size()) };
+    for (uint32 i = p.from; i < p.to; ++i)
+        out.push_back(wire.escape(fmt::format("{},{},{},{},{}", rows[i].item->GetId(), uint32(rows[i].item->GetQuality()), rows[i].skill,
+            (rows[i].known ? 1 : 0) | (rows[i].trainer ? 2 : 0), rows[i].name)));
+    wire.send(sess, seq, "ORDER_ITEMS_RESP", out);
 }
 
 char const* New(Player* me, std::vector<std::string> const& f)
@@ -144,7 +164,7 @@ char const* New(Player* me, std::vector<std::string> const& f)
 
 bool Handles(std::string const& mtype)
 {
-    return mtype == "ORDER_CAPS_REQ" || mtype == "ORDER_LIST_REQ" || mtype == "ORDER_LOG_REQ" || mtype == "ORDER_NEW" ||
+    return mtype == "ORDER_CAPS_REQ" || mtype == "ORDER_LIST_REQ" || mtype == "ORDER_LOG_REQ" || mtype == "ORDER_ITEMS_REQ" || mtype == "ORDER_NEW" ||
            mtype == "ORDER_CANCEL" || mtype == "ORDER_RECRUIT";
 }
 
@@ -159,16 +179,18 @@ void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vec
     Player* me = sess->GetPlayer();
     uint32 const account = sess->GetAccountId();
     uint32 const now = GameTime::GetGameTimeMS();
-    if (mtype == "ORDER_LIST_REQ" || mtype == "ORDER_LOG_REQ")
+    if (mtype == "ORDER_LIST_REQ" || mtype == "ORDER_LOG_REQ" || mtype == "ORDER_ITEMS_REQ")
     {
-        bool const list = mtype == "ORDER_LIST_REQ";
-        char const* resp = list ? "ORDER_LIST_RESP" : "ORDER_LOG_RESP";
+        bool const list = mtype == "ORDER_LIST_REQ", items = mtype == "ORDER_ITEMS_REQ";
+        char const* resp = items ? "ORDER_ITEMS_RESP" : list ? "ORDER_LIST_RESP" : "ORDER_LOG_RESP";
         if (!On())
             return wire.send(sess, seq, resp, { RI::Answer::Off });
         if (!me || !me->IsInWorld())
             return wire.send(sess, seq, resp, { RI::Answer::BadArgs });
         if (!g_req_gate.Allow(account, now))
             return wire.send(sess, seq, resp, { RI::Answer::Busy });
+        if (items)
+            return HandleItems(sess, seq, f, wire);
         uint32 const page = std::max<uint32>(1, uint32(ParseU64(f, 0)));
         return list ? HandleList(sess, seq, page, wire) : HandleLog(sess, seq, page, wire);
     }

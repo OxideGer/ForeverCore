@@ -1,6 +1,16 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta10
+-------
+ENGLISH
+
+  * Guild Orders: "Choose Item" lists the items of every profession, finished items and materials, with the skill they need. A click
+    puts one into the order, no shift-click needed.
+  * With a bot picked, the list shows which items it can already make.
+  * The magnifying glass searches all items by name, or by a part of it.
+  * Needs the matching server version; on an older one the button stays grey.
+
 v2.12.0-beta9
 -------
 ENGLISH
