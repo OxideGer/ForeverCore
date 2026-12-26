@@ -123,7 +123,7 @@ struct UseItemByEntryIntent  { uint32 item_entry; ObjectGuid target; };
 struct EquipItemIntent       { uint8 from_bag, from_slot; uint8 to_slot; };
 struct GiveItemIntent        { uint32 item_entry; uint16 count; };                        // conjure-to-bags (profession tool at its station)
 struct LearnSpellIntent      { uint32 spell_id; };                                        // teach a spell (starter recipe at a craft station)
-struct LootIntent            { ObjectGuid corpse_or_object; bool quest_only = false; };   // quest_only: take only this bot's quest drops
+struct LootIntent            { ObjectGuid corpse_or_object; bool quest_only = false; bool go_loot = false; };   // quest_only: take only this bot's quest drops; go_loot: Fleet/GoLoot
 struct ReleaseCorpseIntent   {};
 struct ReviveAtCorpseIntent  {};
 // Corpse-run completion: bot is ghost and has walked back into reclaim

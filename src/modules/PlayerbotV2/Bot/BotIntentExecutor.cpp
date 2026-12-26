@@ -479,7 +479,7 @@ struct IntentVisitor
     Result operator()(TradeDeclineIntent const& i)     { return i.accept ? api.trade_with(i.owner, i.gift, i.from_owner) : api.decline_trade(); }
     Result operator()(UseItemByEntryIntent const& i)   { return api.use_item_by_entry(i.item_entry, i.target); }
     Result operator()(UseItemIntent const& i)          { return api.use_item_by_slot(i.bag, i.slot, i.target); }
-    Result operator()(LootIntent const& i)              { return api.loot_corpse(i.corpse_or_object, i.quest_only); }
+    Result operator()(LootIntent const& i)              { return i.go_loot ? api.go_loot(i.corpse_or_object) : api.loot_corpse(i.corpse_or_object, i.quest_only); }
     Result operator()(InteractWithNpcIntent const& i)  { return api.interact_with_npc(i.npc); }
     Result operator()(GossipSelectIntent const& i)     { return api.gossip_select_by_index(i.npc, i.option); }
     Result operator()(UseObjectIntent const& i)        { return api.use_game_object(i.object); }

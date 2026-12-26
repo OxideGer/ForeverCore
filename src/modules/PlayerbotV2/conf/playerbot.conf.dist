@@ -1052,9 +1052,12 @@ Playerbot.Remote.QuestShare.Enable = 0
 Playerbot.Remote.QuestShare.Auto.Enable = 0
 Playerbot.Remote.QuestLoot.Enable = 0
 <<<<<<< HEAD
+<<<<<<< HEAD
 =======
 Playerbot.Remote.GetItems.Enable = 0
 
+=======
+>>>>>>> 9c004c0053 (Go Loot: every bot of the group runs to a corpse of its own around the player)
 #   Playerbot.Remote.GoLoot.Enable       "Go Loot" in the panel: the bots of the group run to the corpses around the player, each to its
 #                                        own, once or until the player logs out. The group's loot rules hold. Default 0.
 Playerbot.Remote.GoLoot.Enable = 0

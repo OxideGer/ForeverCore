@@ -253,8 +253,11 @@ void ConfigReader::apply_from_loaded_config()
     remote_questshare_auto_   = c.GetBoolDefault("Playerbot.Remote.QuestShare.Auto.Enable", false, true);
     remote_questloot_enable_  = c.GetBoolDefault("Playerbot.Remote.QuestLoot.Enable", false, true);
 <<<<<<< HEAD
+<<<<<<< HEAD
 =======
     remote_getitems_enable_   = c.GetBoolDefault("Playerbot.Remote.GetItems.Enable", false, true);
+=======
+>>>>>>> 9c004c0053 (Go Loot: every bot of the group runs to a corpse of its own around the player)
     remote_goloot_enable_     = c.GetBoolDefault("Playerbot.Remote.GoLoot.Enable", false, true);
     altbots_class_kit_        = c.GetBoolDefault("Playerbot.AltBots.ClassQuestKit.Enable", false, true);
     class_quests_mark_done_   = c.GetBoolDefault("Playerbot.ClassQuests.MarkDone.Enable", false, true);
