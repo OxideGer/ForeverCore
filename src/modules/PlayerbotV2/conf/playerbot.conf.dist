@@ -1090,6 +1090,9 @@ Playerbot.Remote.GearShare.Auto.Enable = 0
 Playerbot.Remote.QuestShare.Enable = 0
 Playerbot.Remote.QuestShare.Auto.Enable = 0
 Playerbot.Remote.QuestLoot.Enable = 0
+#   Playerbot.Remote.GoLoot.Enable       "Go Loot" in the panel: the bots of the group run to the corpses around the player, each to its
+#                                        own, once or until the player logs out. The group's loot rules hold. Default 0.
+Playerbot.Remote.GoLoot.Enable = 0
 
 #   Playerbot.AltBots.ClassQuestKit.Enable  a player's own character played as a bot (alt bot) also gets the class quest
 #                                           abilities (Voidwalker, Bear Form, stances, Tame Beast...) and, as a hunter from

@@ -729,6 +729,8 @@ public:
     // caller is responsible for moving the bot into loot range first.
     // quest_items_only: take only the quest drops this bot may loot (a bot a player leads leaves the rest to him).
     Result loot_corpse(ObjectGuid corpse, bool quest_items_only = false);
+    // Fleet/GoLoot: opens the corpse as a player with auto loot does and takes what the group's loot rules give this bot.
+    Result go_loot(ObjectGuid corpse);
 
     // Vendor / repair
     // sell_item_by_entry: sells one stack of the given item to the nearby

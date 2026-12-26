@@ -14,7 +14,9 @@
 #include "Bot/BotSnapshotView.h"
 #include "Bot/BotIntentEmitter.h"
 #include "Bot/BotIntent.h"
+#include "Bot/GoLootRules.h"
 #include "Bot/QuestLoot.h"
+#include "Fleet/GoLoot.h"
 #include "Bot/States/MaintainHelpers.h"   // States::DungeonLootDrain
 #include "Bot/ClassicUpkeep.h"
 #include "Services.h"
@@ -113,6 +115,9 @@ bool LootDrainGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&
             if (!m.is_bot && m.online && m.map_id == s.map_id() && m.guid != s.guid()
                 && (m.in_combat || s.in_combat()))
                 return false;
+    // Sent to a corpse by the player's "Go Loot" (Fleet/GoLoot.h).
+    if (!V2::GoLoot::Target(s.guid().GetCounter()).IsEmpty())
+        return true;
     // L-P0a: do NOT bail on full bags. A real player still loots the GOLD and
     // any stackable that fits even with a near-full inventory, and abandoning
     // the corpse permanently forfeits that gold + loot (the queue entry is
@@ -136,10 +141,48 @@ bool LootDrainGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&
     return true;
 }
 
+// The player's "Go Loot": the bot runs to the corpse it was given and loots it once. False: it has none, its own queue is next.
+bool GoLootStep(BotSnapshotView const& s, BotAI& ai, Player* p, BotIntentEmitter& emit)
+{
+    uint64 const me = s.guid().GetCounter();
+    ObjectGuid const target = V2::GoLoot::Target(me);
+    if (target.IsEmpty())
+        return false;
+    Creature* c = ObjectAccessor::GetCreature(*p, target);
+    if (!c || !c->IsInWorld() || c->IsAlive())
+    {
+        V2::GoLoot::Done(me, target, "gone");
+        return false;
+    }
+    for (NearbyUnit const& u : s.raw().combat.nearby_enemies)
+    {
+        if (u.hp <= 0 || u.unit_in_combat || !u.victim.IsEmpty() || u.is_pacified || u.untargetable || u.no_xp_kill) continue;
+        const float ux = u.x - c->GetPositionX(), uy = u.y - c->GetPositionY();
+        if (ux * ux + uy * uy <= kLootIdleMobClearYd * kLootIdleMobClearYd)
+        {
+            V2::GoLoot::Done(me, target, "an enemy stands beside it");
+            return false;
+        }
+    }
+    if (p->GetDistance(c) <= V2::GoLootRules::kTakeYd)
+    {
+        emit.emit(LootIntent{ target, false, true });
+        V2::GoLoot::Done(me, target, "looted");
+        ai.set_last_rule_fired("idle:go_loot");
+        return true;
+    }
+    emit.move_to(c->GetPositionX(), c->GetPositionY(), c->GetPositionZ(), /*run*/ true);
+    ai.grant_detour(s.published_at_ms());   // the follow lets it go there
+    ai.set_last_rule_fired("idle:go_loot_walk");
+    return true;
+}
+
 bool LootDrainFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, BotIntentEmitter& emit, uint32)
 {
     Player* p = ObjectAccessor::FindConnectedPlayer(s.raw().guid);
     if (!p) return false;
+    if (GoLootStep(s, ai, p, emit))
+        return true;
     float bx, by, bz; s.position(bx, by, bz);
     bool emitted = false;
     // Told "loot all" (BotCommandParser: "looting everything, greys included"), it loots the corpses for itself too; the order only

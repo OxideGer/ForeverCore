@@ -253,6 +253,7 @@ void ConfigReader::apply_from_loaded_config()
     remote_questshare_enable_ = c.GetBoolDefault("Playerbot.Remote.QuestShare.Enable", false, true);
     remote_questshare_auto_   = c.GetBoolDefault("Playerbot.Remote.QuestShare.Auto.Enable", false, true);
     remote_questloot_enable_  = c.GetBoolDefault("Playerbot.Remote.QuestLoot.Enable", false, true);
+    remote_goloot_enable_     = c.GetBoolDefault("Playerbot.Remote.GoLoot.Enable", false, true);
     altbots_class_kit_        = c.GetBoolDefault("Playerbot.AltBots.ClassQuestKit.Enable", false, true);
     class_quests_mark_done_   = c.GetBoolDefault("Playerbot.ClassQuests.MarkDone.Enable", false, true);
     region_pet_enable_        = c.GetBoolDefault("Playerbot.HunterPet.Region.Enable", false, true);

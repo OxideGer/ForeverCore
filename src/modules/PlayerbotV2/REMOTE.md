@@ -39,6 +39,7 @@ Created by Tempritscher (OxideGer).
 | `Playerbot.Remote.Prep.MinDurability` | 50 | Prepare: repair when the worst worn piece is below this percentage. |
 | `Playerbot.Remote.Prep.MinFreeSlots` | 4 | Prepare: free bag slots a bot should have before an adventure. |
 | `Playerbot.Remote.Prep.PotionDelivery` | 0 | Prepare: potions no vendor in reach sells are delivered; the bot pays the vendor price. |
+| `Playerbot.Remote.GoLoot.Enable` | 0 | Go Loot, once or until the player logs out. With group loot rules the corpses on the asking player's turn are released to the bots; another player's stay his. |
 
 ## 2. The wire format (for add-on authors)
 

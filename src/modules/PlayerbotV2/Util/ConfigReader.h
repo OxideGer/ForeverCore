@@ -394,6 +394,7 @@ public:
     bool remote_questshare_enable() const { return remote_questshare_enable_; }
     bool remote_questshare_auto()   const { return remote_questshare_auto_; }
     bool remote_questloot_enable()  const { return remote_questloot_enable_; }
+    bool remote_goloot_enable()    const { return remote_goloot_enable_; }
     bool altbots_class_kit()        const { return altbots_class_kit_; }
     bool class_quests_mark_done()   const { return class_quests_mark_done_; }
     bool region_pet_enable()        const { return region_pet_enable_; }
