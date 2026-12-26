@@ -3,6 +3,7 @@
 #include "../Api/BotTradeShop.h"
 
 #include "PlayerCraftOrders.h"
+#include "OrderCatalog.h"
 #include "ProfessionTrainer.h"
 #include "../Bot/BotIntent.h"
 #include "../Bot/BotIntentEmitter.h"
@@ -1370,6 +1371,7 @@ void ResumeSaved(std::uint32_t now_ms)
     if (!g_loaded)
     {
         g_loaded = true;
+        OrderCatalog::Load();
         std::uint64_t const now = std::uint64_t(GameTime::GetGameTime());
         CharacterDatabase.PExecute("DELETE FROM playerbot_v2_guild_order_log WHERE at < {}", now - 30u * 86400u);
         if (QueryResult q = CharacterDatabase.PQuery("SELECT bot_guid, player_guid, item_entry, want, away FROM playerbot_v2_guild_order "

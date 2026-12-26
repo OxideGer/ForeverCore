@@ -1,3 +1,11 @@
+# 🎒 ForeverBots Panel 2.12.0-beta10
+
+🔎 **Choose Item**: Guild Orders now have an item list. Pick a profession, then a finished item or a material, and one click puts it into the order.
+🧵 **Who can make it**: pick a bot and the list shows what it can already craft.
+📖 **Search everything**: not in the list? Type the name, or a part of it.
+
+Needs the matching server version.
+
 # 🎒 ForeverBots Panel 2.12.0-beta9
 
 🧹 **Tidier Raid Inventory**: the double Go Loot buttons are gone. You find them in the Utility tab and on the mini bar.

@@ -1,6 +1,6 @@
 ForeverBots Panel — Guida utente
 ================================
-Versione 2.12.0-beta9 · WoW Forever / PlayerbotV2
+Versione 2.12.0-beta10 · WoW Forever / PlayerbotV2
 
 APERTURA E IMPOSTAZIONI
 -----------------------
@@ -123,3 +123,5 @@ del tuo gruppo lo lascia per questo e torna quando ha finito, se annulli o se mu
 successo. Accogli porta nella tua gilda un bot di un'altra; un capogilda rifiuta. Anche: /fbp orders.
 Se il server lo consente, il bot si procura anche tutti i materiali di una ricetta che conosce, crea prima le parti e solo come
 ultima risorsa compra ciò che manca alla casa d'aste. Il registro mostra ogni passo.
+«Scegli oggetto» mostra ciò che ogni professione crea e i suoi materiali; la lente trova qualsiasi oggetto dal nome.
+Un clic lo mette nell'ordine.

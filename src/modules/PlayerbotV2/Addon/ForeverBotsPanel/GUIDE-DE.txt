@@ -1,6 +1,6 @@
 ForeverBots Panel — Anleitung
 =============================
-Version 2.12.0-beta9 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta10 · WoW Forever / PlayerbotV2
 
 1. PANEL ÖFFNEN UND VERSCHIEBEN
 -------------------------------
@@ -158,3 +158,5 @@ Gilde in deine (wie /ginvite); ein Gildenmeister lehnt ab und flüstert dir den 
 mit: .guild create "Name". Auch mit /fbp orders.
 Wenn der Server es erlaubt, besorgt der Bot auch alle Materialien für ein Rezept, das er kennt, stellt zuerst die Zwischenprodukte
 her und kauft nur im Notfall Fehlendes im Auktionshaus. Das Auftragsprotokoll zeigt jeden Schritt.
+„Gegenstand wählen“ zeigt zu jedem Beruf die fertigen Items und die Materialien; die Lupe findet jeden Gegenstand über seinen
+Namen. Ein Klick übernimmt ihn in den Auftrag.

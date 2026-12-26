@@ -38,6 +38,8 @@ local function SkillIcon(id)
     return I .. (s and s[2] or "INV_Misc_QuestionMark")
 end
 
+ns.ProfessionInfo = { Name = SkillName, Icon = SkillIcon }   -- the Guild Orders page lists the professions too
+
 -- RecipeColor on the server: 1 orange, 2 yellow, 3 green, 4 grey (0 unknown)
 local COLOR = { { 1, 0.5, 0.25 }, { 1, 1, 0 }, { 0.25, 0.75, 0.25 }, { 0.5, 0.5, 0.5 } }
 

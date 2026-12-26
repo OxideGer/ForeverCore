@@ -273,3 +273,25 @@ TEST_CASE("GuildOrder: mails only at a mailbox", "[guildorder]")
     s.since_ms = 0xFFFFFF00u; s.now_ms = 0x100u; // the clock went round
     CHECK(NextPost(s) == Post::Walk);
 }
+
+TEST_CASE("GuildOrder: picking an item", "[guildorder]")
+{
+    CHECK(NameRank(L"copper ore", L"copper ore") == 0);
+    CHECK(NameRank(L"copper ore", L"copper") == 1);
+    CHECK(NameRank(L"rough copper vest", L"copper") == 2);
+    CHECK(NameRank(L"uncoppered copper", L"copper") == 2);   // a later word counts
+    CHECK(NameRank(L"uncoppered", L"copper") == 3);
+
+    Page p = PageOf(0, 5, 18);
+    CHECK(p.page == 1); CHECK(p.pages == 1); CHECK(p.from == p.to);
+    p = PageOf(40, 3, 18);
+    CHECK(p.pages == 3); CHECK(p.from == 36); CHECK(p.to == 40);
+    p = PageOf(40, 9, 18);
+    CHECK(p.page == 3);
+    p = PageOf(100000, 1000, 30);
+    CHECK(p.pages == 20); CHECK(p.to == kMaxFound);
+    p = PageOf(100, 1, 0);
+    CHECK(p.to == 1);
+    p = PageOf(100, 1, 500);
+    CHECK(p.to == kFindPage);
+}
