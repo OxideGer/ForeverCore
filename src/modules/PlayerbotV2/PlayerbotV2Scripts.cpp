@@ -25,6 +25,7 @@
 #include "Api/BotSwim.h"
 #include "ScriptMgr.h"
 #include "Services.h"
+#include "Session/BotWardrobe.h"
 #include "Util/ConfigReader.h"   // Services::Config().refresh() on `.reload config`
 #include "SharedDefines.h"
 #include "Spell.h"
@@ -229,6 +230,8 @@ public:
             player->SetPreferDrawableAmmo(true);
             player->AutoSelectAmmo();
         }
+        else
+            Playerbot::V2::BotWardrobe::OnPlayerLogin(player);
         Module::instance().OnPlayerLogin(player);
     }
 

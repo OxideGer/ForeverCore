@@ -14,7 +14,8 @@
 // appearance is asked for; the class must be able to wear the item (Bot/WardrobeRules.h). Your own
 // characters played as bots (alt bots) take part with Playerbot.Remote.Wardrobe.AltBots.Enable (default 0, answer "own" without it): their
 // look only lies over what others see (the viewed outfit, which is never saved), so the outfits the player made stay as they are and are
-// worn again when the player plays the character. Stored in playerbot_v2_bot_look (migration 0085), so it also holds for a companion that is not logged in.
+// worn again when the player plays the character (Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed = 0: the look stays then too, until
+// the player puts on or changes an outfit). Stored in playerbot_v2_bot_look (migration 0085), so it also holds for a companion that is not logged in.
 // Switch: Playerbot.Remote.Wardrobe.Enable (default 0). World thread only.
 
 #pragma once
@@ -32,5 +33,8 @@ void OnSessionLogout(uint32 account);
 
 // A bot logged in: puts its stored look on.
 void OnBotLogin(Player* bot);
+
+// A player logged in: with OwnOutfitWhenPlayed = 0 the look chosen for this character as a bot stays on.
+void OnPlayerLogin(Player* player);
 
 } // namespace Playerbot::V2::BotWardrobe

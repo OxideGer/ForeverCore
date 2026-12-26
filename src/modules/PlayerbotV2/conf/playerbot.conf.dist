@@ -1081,10 +1081,14 @@ Playerbot.Remote.GetItems.Enable = 0
 #   Playerbot.Remote.Wardrobe.Enable     a fixed look (transmog) for companions: one item look per slot, only items the class can wear,
 #                                        no level needed. Looks only, the worn items and their stats stay. Default 0.
 #   Playerbot.Remote.Wardrobe.AltBots.Enable  the same for a player's own characters while they play as bots (alt bots). Their own
-#                                        transmog outfits are not changed: played by the player, they look as before. Default 0.
+#                                        transmog outfits are never changed. Default 0.
+#   Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed  what such a character wears when the player plays it: 1 = its own outfit
+#                                        again, 0 = the look chosen for the bot stays over its armor. With 0 an outfit the player
+#                                        puts on or changes in game shows until the next login. Default 1.
 Playerbot.Remote.GoLoot.Enable = 0
 Playerbot.Remote.Wardrobe.Enable = 0
 Playerbot.Remote.Wardrobe.AltBots.Enable = 0
+Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed = 1
 
 #   Playerbot.AltBots.ClassQuestKit.Enable  a player's own character played as a bot (alt bot) also gets the class quest
 #                                           abilities (Voidwalker, Bear Form, stances, Tame Beast...) and, as a hunter from

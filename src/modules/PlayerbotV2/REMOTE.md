@@ -53,8 +53,12 @@ Created by Tempritscher (OxideGer).
 | `Playerbot.Remote.Wardrobe.Enable` | 0 | A fixed look per companion and slot. |
 | `Playerbot.Remote.Wardrobe.AltBots.Enable` | 0 | The same for own alts logged in as bots. Shown over their own transmog outfits, which are never changed. Off: `LOOK_GET` and `LOOK_SET` answer `own` for them. |
 <<<<<<< HEAD
+<<<<<<< HEAD
 >>>>>>> 5bcc51f140 (Transmog: a fixed look for a bot, slot by slot)
 =======
+=======
+| `Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed` | 1 | 1: played by the player, the character wears its own outfit again. 0: the look chosen for the bot stays, until the player puts on or changes an outfit. |
+>>>>>>> 6f4fad6c93 (Transmog for alt bots: the look can stay when the player plays the character)
 | `Playerbot.GuildOrders.Enable` | 0 | Guild orders, by whisper and through `ORDER_*`. |
 | `Playerbot.GuildOrders.MaxCount` | 100 | Most pieces per guild order. |
 >>>>>>> 29d793e463 (Guild orders: from the panel, for group bots too, and with the parts made first)
