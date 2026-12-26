@@ -1,6 +1,6 @@
 ForeverBots Panel — 읽어보기
 ============================
-버전 2.12.0-beta10 · WoW Forever / PlayerbotV2
+버전 2.12.0-beta11 · WoW Forever / PlayerbotV2
 제작: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 애드온 기능
@@ -9,7 +9,7 @@ ForeverBots Panel은 PlayerbotV2 파티를 위한 전체 제어 패널과 미니
 레이드 전술과 징표, 퀘스트 진행 상황, 봇 장비와 가방, 저장된 봇과 부캐를 관리할 수 있습니다. 서버의 일반
 ForeverBots 명령을 사용하며 서버 모듈을 대체하지 않습니다.
 
-FOREVERBOTS REMOTE (2.12.0-beta10 신규)
+FOREVERBOTS REMOTE (2.12.0-beta11 신규)
 -----------------------------
 서버에서 ForeverBots Remote를 사용하면 봇 창에 소지품 탭이 생기고 사이드바에 세 구역이 추가됩니다. 장비(부캐를 포함한 
 모든 봇의 아이템 레벨, 내구도, 가방), 전문 기술(제조법, 지금 제작할 수 있는 것, 재료를 가진 봇, 제작 주문), 야영지(야

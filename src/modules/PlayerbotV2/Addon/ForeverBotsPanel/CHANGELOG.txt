@@ -1,6 +1,15 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta11
+-------
+ENGLISH
+
+  * Guild Orders, Choose Item: a tab for each rank (Apprentice, Journeyman, Expert, Artisan). Below it, the finished items on the left
+    and their materials on the right. Lists start with the easiest recipe; "All" shows every rank.
+  * Each item shows the rank and skill its recipe needs and the character level needed to use it.
+  * Needs the matching server version; on an older one the button stays grey.
+
 v2.12.0-beta10
 -------
 ENGLISH

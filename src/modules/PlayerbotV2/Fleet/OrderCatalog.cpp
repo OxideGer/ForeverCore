@@ -20,6 +20,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -125,13 +126,17 @@ void Load()
     g_loaded = true;
     // The recipes that can be learned: from a trainer standing in the world, or from a recipe item. The rest of the skill's spells are
     // left-overs of tests and other versions.
-    std::unordered_set<std::uint32_t> const taught = ProfessionTrainer::TaughtSpells();
-    std::unordered_set<std::uint32_t> scrolls;
+    std::unordered_map<std::uint32_t, std::uint32_t> const taught = ProfessionTrainer::TaughtSpells();
+    std::unordered_map<std::uint32_t, std::uint32_t> scrolls;   // spell -> skill the recipe item asks for
     for (auto const& [entry, t] : sObjectMgr->GetItemTemplateStore())
         if (t.GetClass() == ITEM_CLASS_RECIPE)
             for (ItemEffectEntry const* e : t.Effects)
                 if (e && e->SpellID > 0)
-                    scrolls.insert(std::uint32_t(e->SpellID));
+                {
+                    auto const [it, fresh] = scrolls.try_emplace(std::uint32_t(e->SpellID), t.GetRequiredSkillRank());
+                    if (!fresh)
+                        it->second = std::min(it->second, t.GetRequiredSkillRank());
+                }
 
     for (SkillLineAbilityEntry const* row : sSkillLineAbilityStore)
     {
@@ -152,7 +157,11 @@ void Load()
         if (!recipe)
             continue;
         List& list = g_lists[row->SkillLine];
-        std::uint32_t const skill = std::uint32_t(std::max<std::int32_t>(row->MinSkillLineRank, 0));
+        // What the trainer or the recipe item asks for; the spell's own number is 1 for many recipes and only the last resort.
+        auto const by_trainer = taught.find(spell);
+        auto const by_item = scrolls.find(spell);
+        std::uint32_t const skill = std::max<std::uint32_t>({ 1u, std::uint32_t(std::max<std::int32_t>(row->MinSkillLineRank, 0)),
+            by_trainer != taught.end() ? by_trainer->second : by_item != scrolls.end() ? by_item->second : 0u });
         bool parts = false;
         for (std::size_t i = 0; i < si->Reagent.size(); ++i)
             if (si->Reagent[i] > 0 && si->ReagentCount[i] > 0)
@@ -167,11 +176,16 @@ void Load()
     LoadSkins();
     std::string text;
     for (auto const& [skill, list] : g_lists)
-        text += fmt::format(" {}:{}/{}", skill, list.made.size(), list.material.size());
+    {
+        std::array<std::uint32_t, 5> tiers{};
+        for (auto const& [item, e] : list.made)
+            ++tiers[GuildOrder::TierOf(e.skill)];
+        text += fmt::format(" {}:{}/{} (ranks {}, {}, {}, {})", skill, list.made.size(), list.material.size(), tiers[1], tiers[2], tiers[3], tiers[4]);
+    }
     TC_LOG_INFO("playerbot.v2", "[order_catalog] items per profession (made/materials):{}", text);
 }
 
-std::vector<Row> Find(std::uint32_t skill, Kind kind, std::string const& text, LocaleConstant locale, Player const* bot)
+std::vector<Row> Find(std::uint32_t skill, Kind kind, std::uint32_t tier, std::string const& text, LocaleConstant locale, Player const* bot)
 {
     Load();
     std::vector<Row> out;
@@ -192,6 +206,8 @@ std::vector<Row> Find(std::uint32_t skill, Kind kind, std::string const& text, L
             return out;
         for (auto const& [item, e] : kind == Kind::Made ? it->second.made : it->second.material)
         {
+            if (tier && GuildOrder::TierOf(e.skill) != tier)
+                continue;
             ItemTemplate const* t = sObjectMgr->GetItemTemplate(item);
             std::string name = name_of(*t);
             if (name.empty() || (!want.empty() && !Utf8FitTo(name, want)))
@@ -201,7 +217,11 @@ std::vector<Row> Find(std::uint32_t skill, Kind kind, std::string const& text, L
         }
         std::sort(out.begin(), out.end(), [](Row const& a, Row const& b)
         {
-            return a.skill != b.skill ? a.skill < b.skill : a.name != b.name ? a.name < b.name : a.item->GetId() < b.item->GetId();
+            if (a.skill != b.skill)
+                return a.skill < b.skill;
+            if (a.item->GetBaseItemLevel() != b.item->GetBaseItemLevel())   // leather has no skill of its own: light before rugged
+                return a.item->GetBaseItemLevel() < b.item->GetBaseItemLevel();
+            return a.name != b.name ? a.name < b.name : a.item->GetId() < b.item->GetId();
         });
         return out;
     }

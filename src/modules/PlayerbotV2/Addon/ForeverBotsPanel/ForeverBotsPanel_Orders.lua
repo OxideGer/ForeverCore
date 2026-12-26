@@ -38,9 +38,11 @@ local BAD = { died = true, failed = true, lost = true, refused = true }
 
 local od = { caps = nil, bots = {}, orders = {}, log = {}, fail = nil, picked = nil, item = nil, itemText = "", count = 20, leftOff = 0, rightOff = 0,
              view = "orders",
-             pick = { skill = 164, kind = "made", text = "", page = 1 } }   -- skill 0 = every item by name
+             pick = { skill = 164, rank = 1, text = "", page = 1 } }   -- skill 0 = every item by name
 -- the professions a bot can get something with; 0 = the search over all items
 local PICK_SKILLS = { 0, 171, 164, 185, 333, 202, 129, 182, 165, 186, 393, 197 }
+local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan" }   -- skill to 75, 150, 225, 300
+local function RankOf(skill) return RANKS[skill <= 75 and 1 or skill <= 150 and 2 or skill <= 225 and 3 or 4] end
 local GATHER = { [182] = true, [393] = true }   -- these make nothing
 local Refresh
 
@@ -69,35 +71,48 @@ local function ParseItem(text)
 end
 
 ---------------------------------------------------------------------------------------------------- requests
--- a page of the item list: what the picked profession makes or needs, or every item by name
+-- two columns: what the profession makes, and the materials; the gathering professions and the search fill both with one list
+local function TwoLists() return od.pick.skill ~= 0 and not GATHER[od.pick.skill] end
+local function ReadItems(f)
+    local list = { page = N(f[2]) or 1, pages = N(f[3]) or 1, found = N(f[4]) or 0, items = {} }
+    for i = 5, #f do
+        if f[i] ~= "" then
+            local r = R.Split(f[i])
+            local flags = N(r[4]) or 0
+            list.items[#list.items + 1] = { entry = N(r[1]) or 0, quality = N(r[2]) or 1, skill = N(r[3]) or 0, known = flags % 2 == 1,
+                                            trainer = math.floor(flags / 2) % 2 == 1, level = N(r[5]) or 0, name = table.concat(r, ",", 6) }
+        end
+    end
+    return list
+end
+-- a page of the item list: what the picked profession makes and needs, or every item by name
 local function RequestItems()
     local pk = od.pick
     if not (od.caps and od.caps.items) then return end
     pk.asked = (pk.asked or 0) + 1
-    local ask = pk.asked
+    local ask, page = pk.asked, pk.page
     pk.fail, pk.short = nil, pk.skill == 0 and #pk.text < 2
     if pk.short then pk.res, pk.busy = nil, false; return Refresh() end
     pk.busy = true
-    ns.Net.Request("ORDER_ITEMS_REQ", { tostring(od.picked or 0), tostring(pk.skill), GATHER[pk.skill] and "mat" or pk.kind, tostring(pk.page),
-        tostring(pk.size or 18), pk.text }, function(f, why)
-        if pk.asked ~= ask then return end   -- a newer question is on its way
-        pk.busy = false
-        if not f or f[1] ~= "ok" then
-            pk.res, pk.fail = nil, f and f[1] or why or "timeout"
-            return Refresh()
-        end
-        local res = { page = N(f[2]) or 1, pages = N(f[3]) or 1, found = N(f[4]) or 0, items = {} }
-        for i = 5, #f do
-            if f[i] ~= "" then
-                local r = R.Split(f[i])
-                local flags = N(r[4]) or 0
-                res.items[#res.items + 1] = { entry = N(r[1]) or 0, quality = N(r[2]) or 1, skill = N(r[3]) or 0, known = flags % 2 == 1,
-                                              trainer = math.floor(flags / 2) % 2 == 1, name = table.concat(r, ",", 5) }
+    local two = TwoLists()
+    local kinds = two and { "made", "mat" } or { GATHER[pk.skill] and "mat" or "made" }
+    local left, res = #kinds, { page = page, pages = 1 }
+    for i, kind in ipairs(kinds) do
+        ns.Net.Request("ORDER_ITEMS_REQ", { tostring(od.picked or 0), tostring(pk.skill), kind, tostring(page),
+            tostring(two and pk.rows or 2 * pk.rows), pk.text, tostring((pk.skill == 0 or pk.skill == 393) and 0 or pk.rank) }, function(f, why)
+            if pk.asked ~= ask then return end   -- a newer question is on its way
+            if not f or f[1] ~= "ok" then
+                pk.asked = ask + 1               -- the other half does not matter any more
+                pk.busy, pk.res, pk.fail = false, nil, f and f[1] or why or "timeout"
+                return Refresh()
             end
-        end
-        pk.res, pk.page = res, res.page
-        Refresh()
-    end)
+            local list = ReadItems(f)
+            if list.page ~= page then list.items = {} end   -- this column is shorter than the other: the server sent its last page again
+            res[i], res.pages = list, math.max(res.pages, list.pages)
+            left = left - 1
+            if left == 0 then pk.busy, pk.res = false, res; Refresh() end
+        end)
+    end
     Refresh()
 end
 local function PickSkill(skill)
@@ -166,7 +181,7 @@ local function RequestLog(cb)
 end
 local function Request()
     ns.Net.Request("ORDER_CAPS_REQ", {}, function(f, why)
-        od.caps = f and { state = f[2], max = N(f[3]) or 100, guild = f[4] or "", invite = f[5] == "1", items = f[6] == "1" } or { state = why or "timeout", max = 100, guild = "" }
+        od.caps = f and { state = f[2], max = N(f[3]) or 100, guild = f[4] or "", invite = f[5] == "1", items = f[6] == "2" } or { state = why or "timeout", max = 100, guild = "" }
         Refresh()
     end)
     RequestList()
@@ -384,13 +399,21 @@ local function Build(p)
         b:SetScript("OnClick", function() PickSkill(skill) end)
         p.skills[i] = b
     end
-    local function Kind(kind) od.pick.kind, od.pick.page, od.pick.res = kind, 1, nil; RequestItems() end
-    p.kMade = K.Button(pane, 112, 24, "Finished Items", UI().TEAL, "What the recipes of this profession make.", function() Kind("made") end)
-    p.kMade:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -36)
-    p.kMat = K.Button(pane, 112, 24, "Materials", UI().TEAL, "What the recipes need. For Herbalism, Mining and Skinning also what they gather.", function() Kind("mat") end)
-    p.kMat:SetPoint("LEFT", p.kMade, "RIGHT", 4, 0)
-    p.kMade.isSegment, p.kMat.isSegment = true, true
-    p.find = Input(pane, K.PANE_W - 232, 40, "Search item", function(t)
+    -- the ranks: beginners' recipes first, the endgame last
+    p.ranks = {}
+    local rkw = math.floor((K.PANE_W - 16) / 5)
+    for i = 1, 5 do
+        local rank = i % 5   -- "All" comes last
+        local b = K.Button(pane, rkw, 22, rank == 0 and "All" or RANKS[rank], th.gold, nil,
+            function() od.pick.rank, od.pick.page, od.pick.res = rank, 1, nil; RequestItems() end)
+        if rank > 0 then
+            b.tipFn = function(self) UI().ShowTip(self, T(RANKS[rank]), T("Skill %d to %d"):format((rank - 1) * 75 + 1, rank * 75), self.color) end
+        end
+        b:SetPoint("TOPLEFT", pane, "TOPLEFT", (i - 1) * (rkw + 4), -36)
+        b.isSegment, b.rank = true, rank
+        p.ranks[rank] = b
+    end
+    p.find = Input(pane, K.PANE_W, 40, "Search item", function(t)
         local pk, text = od.pick, strtrim(t):gsub("|", "")
         if text == pk.text then return end
         pk.text, pk.page = text, 1
@@ -398,17 +421,28 @@ local function Build(p)
         local mine = pk.typed
         K.After(0.5, function() if pk.typed == mine then RequestItems() end end)
     end)
-    p.find:SetPoint("TOPRIGHT", pane, "TOPRIGHT", 0, -36)
+    p.find:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -62)
     p.hits = {}
     local cw = math.floor((K.PANE_W - 6) / 2)
-    local nHits = math.floor((K.FULL_H - 94 - 20 - 68 - 26) / ROW_H)
-    od.pick.size = math.min(30, 2 * nHits)
-    for i = 1, od.pick.size do
+    p.heads = {}
+    for i, key in ipairs({ "Finished Items", "Materials" }) do
+        local h = UI().NewText(pane, 10, th.gold)
+        h:SetPoint("TOPLEFT", pane, "TOPLEFT", (i - 1) * (cw + 6) + 4, -91)
+        h:SetWidth(cw - 8)
+        h:SetJustifyH("LEFT")
+        h:SetWordWrap(false)
+        h.key = key
+        p.heads[i] = h
+    end
+    od.pick.rows = math.min(15, math.floor((K.FULL_H - 94 - 20 - 106 - 26) / ROW_H))
+    for i = 1, 2 * od.pick.rows do   -- odd: left column, even: right column
         local r = MakeRow(pane, cw)
-        r:SetPoint("TOPLEFT", pane, "TOPLEFT", ((i - 1) % 2) * (cw + 6), -68 - math.floor((i - 1) / 2) * ROW_H)
-        r.name:SetWidth(cw - 34)
+        r:SetPoint("TOPLEFT", pane, "TOPLEFT", ((i - 1) % 2) * (cw + 6), -106 - math.floor((i - 1) / 2) * ROW_H)
+        r.name:SetWidth(cw - 88)
         r.sub:SetWidth(cw - 34)
-        r.right:Hide()
+        r.right:ClearAllPoints()
+        r.right:SetPoint("TOPRIGHT", r, "TOPRIGHT", -5, -3)
+        r.right:SetWidth(52)
         r:SetScript("OnEnter", function(self)
             self.bg:SetAlpha(0.6)
             if not (self.it and GameTooltip) then return end
@@ -454,18 +488,28 @@ end
 local function RefreshPick(p)
     local th, pk = UI().THEME, od.pick
     for _, b in ipairs(p.skills) do b.on:SetShown(b.skill == pk.skill) end
-    local gather = GATHER[pk.skill]
-    p.kMade:SetShown(pk.skill ~= 0 and not gather)
-    p.kMat:SetShown(pk.skill ~= 0)
-    p.kMat:ClearAllPoints()
-    p.kMat:SetPoint("TOPLEFT", p.pane, "TOPLEFT", gather and 0 or 116, -36)
-    p.kMade.active, p.kMat.active = pk.kind == "made", pk.kind == "mat" or gather or false
-    UI().Paint(p.kMade)
-    UI().Paint(p.kMat)
-    p.find:SetWidth(pk.skill == 0 and K.PANE_W or gather and K.PANE_W - 116 or K.PANE_W - 232)
-    local items = pk.res and pk.res.items or {}
+    local two = TwoLists()
+    local ranked = pk.skill ~= 0 and pk.skill ~= 393   -- leather has no skill of its own
+    for i = 0, 4 do
+        local b = p.ranks[i]
+        b:SetShown(ranked)
+        b.active = pk.rank == i
+        UI().Paint(b)
+    end
+    local a, b = pk.res and pk.res[1], pk.res and pk.res[2]
+    for i, h in ipairs(p.heads) do
+        local list = pk.res and pk.res[i]
+        h:SetShown(two)
+        h:SetText(T(h.key) .. (list and " (" .. list.found .. ")" or ""))
+    end
+    local shown = 0
     for i, r in ipairs(p.hits) do
-        local it = items[i]
+        local it
+        if two then
+            local list = i % 2 == 1 and a or i % 2 == 0 and b
+            it = list and list.items[math.ceil(i / 2)] or nil
+        else it = a and a.items[i] end
+        if it then shown = shown + 1 end
         r.it = it
         r:SetShown(it ~= nil)
         if it then
@@ -475,8 +519,9 @@ local function RefreshPick(p)
             r.name:SetText(it.name)
             local c = K.QualityColor(it.quality) or th.text
             r.name:SetTextColor(c[1], c[2], c[3])
-            local sub, sc = it.skill > 0 and T("Skill %d"):format(it.skill) or "", th.muted
-            if pk.skill ~= 0 and not gather and pk.kind == "made" then
+            local sub, sc = it.skill > 0 and (T(RankOf(it.skill)) .. " " .. it.skill) or "", th.muted
+            r.right:SetText(it.level > 1 and T("Level %d"):format(it.level) or "")
+            if two and i % 2 == 1 then
                 local how = it.known and "this bot can make it" or it.trainer and "taught by a trainer" or "recipe has to be found"
                 sub = (sub ~= "" and sub .. "  ·  " or "") .. T(how)
                 if it.known then sc = th.ok end
@@ -490,7 +535,7 @@ local function RefreshPick(p)
     elseif pk.busy then text = T("Asking the server...")
     elseif pk.fail then text = R.AnswerText(pk.fail)
     elseif pk.res then
-        text = #items == 0 and T("Nothing found.") or T("%d items"):format(pk.res.found)
+        text = shown == 0 and T("Nothing found.") or T("%d items"):format((a and a.found or 0) + (b and b.found or 0))
         if pk.res.pages > 1 then text = pk.res.page .. " / " .. pk.res.pages .. "  ·  " .. text end
     end
     p.found:SetText(text or "")

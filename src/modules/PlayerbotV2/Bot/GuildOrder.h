@@ -272,6 +272,12 @@ inline std::uint32_t NameRank(std::wstring_view name, std::wstring_view want)
     return 3;
 }
 
+// The rank a skill belongs to: 1 Apprentice (to 75), 2 Journeyman (to 150), 3 Expert (to 225), 4 Artisan; 0 = no skill known.
+constexpr std::uint32_t TierOf(std::uint32_t skill)
+{
+    return skill == 0 ? 0u : skill <= 75 ? 1u : skill <= 150 ? 2u : skill <= 225 ? 3u : 4u;
+}
+
 struct Page { std::uint32_t page = 1, pages = 1, from = 0, to = 0; };   // [from, to) of the hits
 
 constexpr Page PageOf(std::uint32_t found, std::uint32_t page, std::uint32_t size)
