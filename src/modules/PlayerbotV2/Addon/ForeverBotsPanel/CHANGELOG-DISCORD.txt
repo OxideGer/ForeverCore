@@ -1,3 +1,10 @@
+# 🎒 ForeverBots Panel 2.12.0-beta8
+
+📬 **Off to the mailbox**: bots with a finished Guild Order now walk to a mailbox before they mail it to you.
+📜 **See it happen**: the list and the log show when a bot is on its way there.
+
+Needs the matching server version.
+
 # 🎒 ForeverBots Panel 2.12.0-beta7
 
 👗 **Transmog for your alts**: your own characters can now get a fixed look while they play as bots.

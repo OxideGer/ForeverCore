@@ -1,6 +1,14 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta8
+-------
+ENGLISH
+
+  * Guild Orders: a bot that has everything now walks to a mailbox and mails it there, not from the road. The list and the log
+    show when it is on its way, and you can still stop the order until the mail goes out.
+  * Needs the matching server version; nothing changes on an older one.
+
 v2.12.0-beta7
 -------
 ENGLISH

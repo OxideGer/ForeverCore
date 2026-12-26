@@ -1,6 +1,6 @@
 ForeverBots Panel — README
 =========================
-Version 2.12.0-beta7 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta8 · WoW Forever / PlayerbotV2
 Author: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 WHAT IT DOES
@@ -9,7 +9,7 @@ ForeverBots Panel gives you a full control panel and a compact mini bar for your
 group orders, per-bot controls, raid tactics and markers, quest progress, bot gear and bags, saved bots and alts.
 It uses the server's normal ForeverBots commands; the panel does not replace the server module.
 
-FOREVERBOTS REMOTE (NEW IN 2.12.0-beta7)
+FOREVERBOTS REMOTE (NEW IN 2.12.0-beta8)
 ----------------------------------
 With a server that runs ForeverBots Remote, the Bot Window gets an Inventory tab and three new sidebar sections:
 Equipment (every bot of yours, alts too, with item level, durability and their bags), Professions (recipes, what a bot
