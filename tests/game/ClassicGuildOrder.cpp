@@ -304,3 +304,17 @@ TEST_CASE("GuildOrder: ranks of the item list", "[guildorder]")
     CHECK(TierOf(151) == 3); CHECK(TierOf(225) == 3);
     CHECK(TierOf(226) == 4); CHECK(TierOf(300) == 4);
 }
+
+TEST_CASE("GuildOrder: into the guild bank", "[guildorder]")
+{
+    auto const link = Playerbot::V2::GuildOrder::ParseRequest("order bank |Hitem:2589::::|h[Linen Cloth]|h x20", 100);
+    CHECK(link.to_bank);
+    CHECK(link.item_entry == 2589);
+    CHECK(link.count == 20);
+    auto const name = Playerbot::V2::GuildOrder::ParseRequest("order  bank linen cloth x5", 100);
+    CHECK(name.to_bank);
+    CHECK(name.name == "linen cloth");
+    CHECK(name.count == 5);
+    CHECK_FALSE(Playerbot::V2::GuildOrder::ParseRequest("order linen cloth x5", 100).to_bank);
+    CHECK_FALSE(Playerbot::V2::GuildOrder::ParseRequest("order bankers note x5", 100).to_bank);
+}

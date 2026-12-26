@@ -55,3 +55,13 @@ TEST_CASE("A bot at level 40-59 goes from 150 to 75 and keeps its mounts", "[Cla
     CHECK(PlanRiding(40, 0).set_skill);
     CHECK_FALSE(PlanRiding(60, 150).set_skill);
 }
+
+TEST_CASE("Riding shared by the player", "[ClassicRidingTier]")
+{
+    CHECK(PlanRiding(26, 0, 75).skill == 75);     // below 40 it rides with its player
+    CHECK(PlanRiding(26, 75, 75).skill == 75);
+    CHECK(PlanRiding(45, 75, 150).skill == 150);
+    CHECK(PlanRiding(60, 150, 75).skill == 150);  // never less than its level gives
+    CHECK(PlanRiding(26, 75).skill == 0);         // without it the level decides, as ever
+    CHECK(PlanRiding(45, 0, 0).skill == 75);
+}

@@ -1,6 +1,6 @@
 ForeverBots Panel — User Guide
 ==============================
-Version 2.12.0-beta11 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta12 · WoW Forever / PlayerbotV2
 
 1. OPENING AND MOVING THE PANEL
 ------------------------------
@@ -134,6 +134,17 @@ Items shows the bags again. In the Inventory tab of My Bots, Sell sells the pick
 GO LOOT (UTILITY tab, mini bar) — Go Loot sends every bot to a corpse of its own around you, once. Go Loot On/Off keeps
 it going after each fight until you switch it off or log out. What a bot takes follows the group's loot rules. Also
 /fbp goloot, /fbp goloot on and /fbp goloot off. It waits until nobody in the group fights.
+
+FISH HERE (UTILITY tab, /fbp fish 20) — your bots fish where you stand until the number is caught, you walk away, call them or press
+Stop Fishing. They need Fishing and a pole; Prepare for Adventure can buy one.
+
+ENCHANTING (sidebar, /fbp enchant) — pick a bot and an enchant. It opens a trade: put your item into the bottom slot, which is not
+traded, and accept. The materials are the bot's; trade it what is missing first. "Disenchant My Items": give the bot the items, it
+brings you the materials. The items are gone for good.
+
+GUILD BANK — a guild order can go into the guild bank instead of the mail, and Raid Inventory has a "Guild Bank" button for bots of
+your guild near a vault. The guild needs a bank tab, and the bot's rank the right to use it.
+All of this must be switched on by the server.
 
 TRANSMOG (tab in My Bots, and a button in the Creator) — gives a bot a fixed look. Pick a slot, type part of an item name and
 click a result; Ctrl-click tries it on yourself, right-click on the slot takes the look off, All own gear clears every slot. Only items the

@@ -68,6 +68,7 @@
 #include "DB2Structure.h"   // ScenarioEntry / ScenarioStepEntry
 #include "Battleground.h"
 #include "CharacterCache.h"   // sCharacterCache for owner_name lookup
+#include "Fleet/FishJobs.h"        // a bot told to fish: its fishing state is filled whoever it belongs to
 #include "Fleet/OwnerRegistry.h"   // owner→character resolution for mat-share mail
 #include "Guild.h"           // Guild::Member, GetMember / GetRankId for Phase B
 #include "GuildMgr.h"        // sGuildMgr lookup of bot's guild for snapshot fields
@@ -10396,8 +10397,12 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
     // ---- Fishing (idle:fishing) ----
     // A free world bot that knows Fishing: is there water in front of where it stands, does its skill reach the zone's, and its bobber.
     // The water probe reads the map in up to 144 points, so it runs at most every kFishScanMs and again only once the bot has moved.
-    if (bot_ai && Services::Config().world_fishing() && p->IsAlive() && !p->IsInCombat() && !p->GetGroup() && !p->InBattleground()
-        && p->GetMap() && !p->GetMap()->Instanceable() && Services::Owners().GetOwner(snap->bot_id).account_id == 0)
+    // A bot told to fish (Fleet/FishJobs: "Fish here", a guild order for a fish) too, whoever it belongs to.
+    V2::FishJobs::Job fish_job;
+    bool const fish_on_order = bot_ai && V2::FishJobs::Get(uint64(snap->bot_id), fish_job) && fish_job.map == p->GetMapId();
+    if (bot_ai && p->IsAlive() && !p->IsInCombat() && !p->InBattleground() && p->GetMap() && !p->GetMap()->IsBattlegroundOrArena()
+        && (fish_on_order || (Services::Config().world_fishing() && !p->GetGroup() && !p->GetMap()->Instanceable()
+            && Services::Owners().GetOwner(snap->bot_id).account_id == 0)))
     {
         BotAI::FishScan& fs = bot_ai->fish_scan();
         const uint32 fish_now = GameTime::GetGameTimeMS();

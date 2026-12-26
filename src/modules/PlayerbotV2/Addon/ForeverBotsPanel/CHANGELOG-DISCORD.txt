@@ -1,3 +1,12 @@
+# 🎒 ForeverBots Panel 2.12.0-beta12
+
+✨ **Enchanting**: a bot with Enchanting enchants your gear over a trade, or takes your items apart and brings you the materials.
+🎣 **Fish Here**: your bots fish where you stand. You choose how many.
+🏦 **Guild Bank**: guild orders and items from the Raid Inventory can go straight into the guild bank.
+🧑‍🏭 **Professions at a glance**: click a bot in Guild Orders to see what it has learned.
+
+Needs the matching server version.
+
 # 🎒 ForeverBots Panel 2.12.0-beta11
 
 📈 **Sorted by rank**: Choose Item has a tab for each rank, from Apprentice to Artisan. Finished items on the left, their materials on the right.

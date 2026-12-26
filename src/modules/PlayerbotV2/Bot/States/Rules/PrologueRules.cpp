@@ -32,6 +32,7 @@
 #include "Combat/ApRegistry.h"
 #include "Combat/Apl/ApClassicHeal.h"   // ClassicHeal::EmitInstantHealWhileMoving (fallback run)
 #include "Bot/ClassTables.h"           // IsVanillaRealm
+#include "Fleet/GuildOrders.h"           // HasOrder: a bot off for an order does not stand at its owner's side
 #include "Log.h"   // [bg_orphan] escape diagnostics
 
 #include <algorithm>
@@ -830,6 +831,9 @@ bool OwnerEscortGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView cons
     if (owner.IsEmpty()) return false;
     if (s.in_group() || s.in_battleground()) return false;
     if (ManualModeActive(s, ai)) return false;
+    // Off for a guild order of that owner: it left the group to work, so it does not stand at the owner's side (beta 2026-12-26: three
+    // bots with an order stood in Goldshire for 20 minutes because this rule, at 960, always beat idle:guild_order_farm at 699).
+    if (V2::GuildOrders::HasOrder(s.guid().GetCounter())) return false;
     for (auto const& u : s.raw().combat.nearby_friends)
         if (u.guid == owner)
             return true;

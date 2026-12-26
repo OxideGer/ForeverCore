@@ -3,8 +3,8 @@
 // Fleet/GuildOrders.cpp, which works the first step only and plans again from the bags when it is done: what was lost, used up or came
 // in by another way is right again with the next plan.
 //
-// An item comes, in this order, from: the bags, the mailbox, a herb or ore node, a recipe the bot knows (its parts found the same way),
-// a vendor, creatures that drop it. Only when none of that works for the whole plan is the auction house asked, and then for the
+// An item comes, in this order, from: the bags, the mailbox, the guild bank, a herb or ore node, the water, a recipe the bot knows (its
+// parts found the same way), a vendor, creatures that drop it. Only when none of that works for the whole plan is the auction house asked, and then for the
 // smallest part that is missing, not for the finished item.
 
 #pragma once
@@ -17,7 +17,7 @@
 
 namespace Playerbot::V2::CraftPlan {
 
-enum class Source : std::uint8_t { Mail, Gather, Vendor, Hunt, Auction, Craft };   // the order the steps are worked in
+enum class Source : std::uint8_t { Mail, Bank, Gather, Vendor, Fish, Hunt, Auction, Craft };   // the order the steps are worked in
 
 struct Part
 {
@@ -132,7 +132,8 @@ struct Search
         std::uint32_t const rest = count - used;
         if (!rest)
             return true;
-        bool const got = Get(item, rest, Source::Mail) || Get(item, rest, Source::Gather) || Make(item, rest, false)
+        bool const got = Get(item, rest, Source::Mail) || Get(item, rest, Source::Bank) || Get(item, rest, Source::Gather)
+            || Get(item, rest, Source::Fish) || Make(item, rest, false)
             || Get(item, rest, Source::Vendor) || Get(item, rest, Source::Hunt)
             || (auction && (Make(item, rest, true) || Get(item, rest, Source::Auction)));
         if (got && tool)

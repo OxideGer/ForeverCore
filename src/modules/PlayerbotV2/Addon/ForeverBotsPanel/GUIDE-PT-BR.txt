@@ -1,6 +1,6 @@
 ForeverBots Panel — Guia do usuário
 ====================================
-Versão 2.12.0-beta11 · WoW Forever / PlayerbotV2
+Versão 2.12.0-beta12 · WoW Forever / PlayerbotV2
 
 ABRIR E CONFIGURAR
 ------------------
@@ -110,6 +110,16 @@ Confirmar executa, Descartar cancela, Parar interrompe uma ordem em andamento.
 
 SAQUEAR JÁ — manda cada bot a um cadáver próprio perto de você, uma vez; Saque sim/não repete depois de cada combate.
 Valem as regras de saque do grupo. Comandos: /fbp goloot, /fbp goloot on, /fbp goloot off.
+
+PESCAR AQUI (aba de utilidades, /fbp fish 20): seus bots pescam onde você está até o número pedido, ou até você se afastar ou chamá-los.
+Precisam de Pesca e de uma vara.
+
+ENCANTAMENTO (barra lateral, /fbp enchant): escolha um bot e um encantamento. Ele abre uma troca: ponha o item no espaço de baixo, que
+não é trocado, e aceite. Os materiais são do bot; entregue antes os que faltarem. "Desencantar meus itens": dê os itens ao bot e ele traz
+os materiais. Os itens se perdem para sempre.
+
+BANCO DA GUILDA: um pedido pode ir para o banco em vez do correio, e o inventário de raide tem um botão para os bots da sua guilda perto
+de um cofre. É preciso uma aba no banco e a permissão do posto. O servidor precisa ativar tudo isso.
 
 TRANSMOG (aba em Meus bots e botão no Creator) — dá a um bot uma aparência fixa: escolha um espaço, digite parte do nome
 de um item e clique em um resultado. Ctrl-clique experimenta em você, clique direito no espaço tira. Equipamento e

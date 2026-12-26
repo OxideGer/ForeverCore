@@ -9,10 +9,12 @@
 #include "Api/ClassicSupplies.h"
 #include "Api/RemoteInventoryRules.h"
 #include "Api/RemotePrepRules.h"
+#include "Fleet/FishJobs.h"
 #include "Fleet/PlayerCraftOrders.h"
 #include "Services.h"
 #include "Util/ConfigReader.h"
 
+#include "Config.h"
 #include "GameTime.h"
 #include "Item.h"
 #include "ItemTemplate.h"
@@ -55,10 +57,11 @@ constexpr std::array<char const*, kKinds> kFamily{ "Food", "Water", "Healing Pot
 // The hand tools of the professions (the same items the bots' station show and the setup pipeline use: State_Idle.cpp
 // SkillupToolEntry, BotSetupPipeline.cpp grant_tool), by skill line.
 struct ToolOf { uint32 skill; uint32 item; };
-constexpr std::array<ToolOf, 4> kTools{ { { 164, 5956 },    // Blacksmithing: Blacksmith Hammer
+constexpr std::array<ToolOf, 5> kTools{ { { 164, 5956 },    // Blacksmithing: Blacksmith Hammer
                                           { 202, 6219 },    // Engineering: Arclight Spanner
                                           { 186, 2901 },    // Mining: Mining Pick
-                                          { 393, 7005 } } };// Skinning: Skinning Knife
+                                          { 393, 7005 },    // Skinning: Skinning Knife
+                                          { 356, 6256 } } };// Fishing: Fishing Pole (Playerbot.Remote.Prep.FishingPole)
 
 uint64 ParseU64(std::vector<std::string> const& f, size_t i)
 {
@@ -167,6 +170,12 @@ BotRead Read(Player* bot, RemoteCamp::Summary const& camp)
     }
     for (ToolOf const& t : kTools)
         if (bot->HasSkill(t.skill) && !bot->HasItemCount(t.item, 1, false))
+<<<<<<< HEAD
+=======
+        {
+            if (t.skill == 356 && (!sConfigMgr->GetBoolDefault("Playerbot.Remote.Prep.FishingPole", false, true) || FishJobs::HasPole(bot)))
+                continue;   // any pole will do
+>>>>>>> 9f4ccb29df (Professions part 2: fishing, first aid, cooking, enchanting, riding, guild bank, orders without the player)
             r.tools_missing.push_back(t);
     f.tools_missing = uint32(r.tools_missing.size());
     auto m = camp.missing_by_bot.find(bot->GetGUID().GetCounter());

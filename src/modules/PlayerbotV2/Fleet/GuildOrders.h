@@ -34,6 +34,12 @@ bool Holds(std::uint64_t bot_low, std::uint32_t item_entry);
 // The spot the bot farms for its order on map `map_id`. False when it has no farm order there. Any thread.
 bool FarmSpot(std::uint64_t bot_low, std::uint32_t map_id, float& x, float& y, float& z);
 
+// The same with the map it is on, wherever the bot is.
+bool Goal(std::uint64_t bot_low, std::uint32_t& map, float& x, float& y, float& z);
+
+// The bot works an order (also while its mail goes out). Any thread.
+bool HasOrder(std::uint64_t bot_low);
+
 // The present step of the order is done standing at its spot (buying, making, taking mail): how close, 0 = it roams there. Any thread.
 float StandWithin(std::uint64_t bot_low);
 
@@ -55,6 +61,7 @@ bool IsAway(std::uint64_t bot_low);
 // ---- For the panel (Session/GuildOrderDesk), world thread only -------------------------------------------------------------------
 bool Enabled();
 std::uint32_t MaxCount();
+bool GuildBank();                    // orders may go into the guild bank and take their materials from it
 
 struct View
 {
@@ -72,7 +79,7 @@ std::vector<View> OrdersOf(ObjectGuid player);
 bool Cancel(ObjectGuid player, std::uint64_t bot_low);
 
 // One line of the order log: taken, left, spot, fetch, buy, make, auction, pickup (the steps of a recipe: item and counts are the
-// part's), progress, died, tomail (on the way to a mailbox), mailed, failed, cancelled, called, returned, lost, joined.
+// part's), fish, frombank, tobank (on the way to the vault), banked, nobank (the bank did not take it), progress, died, tomail (on the way to a mailbox), mailed, failed, cancelled, called, returned, lost, joined.
 struct LogRow
 {
     std::uint64_t at = 0;            // unix time

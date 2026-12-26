@@ -14,7 +14,7 @@ for _, m in ipairs({ "ORDER_CAPS_RESP", "ORDER_LIST_RESP", "ORDER_LOG_RESP", "OR
     ns.Net.ANSWERS[m] = true
 end
 
-local ROW_H, LIST_TOP = 26, 48
+local ROW_H, LIST_TOP, BODY = 26, 48, 120   -- BODY: where the lists under the tabs begin
 local RECRUIT = {
     nobot = "There is no bot of that name online.", noguild = "You are not in a guild. A game master makes one with: .guild create \"Name\"",
     rank = "Your guild rank may not invite.", member = "The bot is already in your guild.", faction = "The bot belongs to the other faction.",
@@ -26,24 +26,27 @@ local EVENT = {
     progress = "is making progress", died = "died and comes back", mailed = "is done and mailed it to you", failed = "gave the order up",
     cancelled = "order cancelled", called = "was called back, order over", returned = "is back in your group",
     fetch = "gets a part", buy = "buys a part from a vendor", make = "is crafting", auction = "buys a part at the auction house",
+    fish = "is fishing for it", frombank = "takes a part from the guild bank", tobank = "has everything and goes to the guild bank",
+    banked = "is done, it lies in the guild bank", nobank = "could not use the guild bank and mails it",
     pickup = "takes a part from the mailbox", tomail = "has everything and goes to a mailbox",
     lost = "did not get back to you", refused = "does not take the order", joined = "joined your guild",
 }
-local WHY = { bags = "had it in its bags", craft = "makes it itself", mail = "the mail failed", nobox = "could not get to a mailbox", map = "had to leave the continent",
+local WHY = { bankoff = "the guild bank is not enabled on this realm", bankguild = "is not in your guild", bags = "had it in its bags", craft = "makes it itself", mail = "the mail failed", nobox = "could not get to a mailbox", map = "had to leave the continent",
               source = "found no more of it", stuck = "got stuck making it", time = "took too long",
               unknown = "does not know this item", bound = "soulbound", owned = "belongs to another player",
               not_guild = "only takes orders from its guild or group", in_group = "is busy with its group", busy = "already works for someone else" }
-local STATE = { work = "working", mail = "mailing", tomail = "on the way to the mailbox", wait = "waits: bot or you offline", back = "on its way back" }
+local STATE = { work = "working", mail = "mailing", tomail = "on the way to the mailbox", tobank = "on the way to the guild bank", wait = "waits: bot or you offline", back = "on its way back" }
 local BAD = { died = true, failed = true, lost = true, refused = true }
 
 local od = { caps = nil, bots = {}, orders = {}, log = {}, fail = nil, picked = nil, item = nil, itemText = "", count = 20, leftOff = 0, rightOff = 0,
-             view = "orders",
+             view = "orders", bank = false,
              pick = { skill = 164, rank = 1, text = "", page = 1 } }   -- skill 0 = every item by name
 -- the professions a bot can get something with; 0 = the search over all items
-local PICK_SKILLS = { 0, 171, 164, 185, 333, 202, 129, 182, 165, 186, 393, 197 }
+local PICK_SKILLS = { 0, 171, 164, 185, 356, 333, 202, 129, 182, 165, 186, 393, 197 }
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan" }   -- skill to 75, 150, 225, 300
 local function RankOf(skill) return RANKS[skill <= 75 and 1 or skill <= 150 and 2 or skill <= 225 and 3 or 4] end
-local GATHER = { [182] = true, [393] = true }   -- these make nothing
+local GATHER = { [182] = true, [393] = true, [356] = true }
+local NO_RANK = { [0] = true, [393] = true, [356] = true }   -- leather and fish have no recipe skill of their own   -- these make nothing
 local Refresh
 
 local function UI() return K.UI() end
@@ -99,7 +102,7 @@ local function RequestItems()
     local left, res = #kinds, { page = page, pages = 1 }
     for i, kind in ipairs(kinds) do
         ns.Net.Request("ORDER_ITEMS_REQ", { tostring(od.picked or 0), tostring(pk.skill), kind, tostring(page),
-            tostring(two and pk.rows or 2 * pk.rows), pk.text, tostring((pk.skill == 0 or pk.skill == 393) and 0 or pk.rank) }, function(f, why)
+            tostring(two and pk.rows or 2 * pk.rows), pk.text, tostring(NO_RANK[pk.skill] and 0 or pk.rank) }, function(f, why)
             if pk.asked ~= ask then return end   -- a newer question is on its way
             if not f or f[1] ~= "ok" then
                 pk.asked = ask + 1               -- the other half does not matter any more
@@ -149,8 +152,12 @@ local function RequestList()
                     local f = R.Split(rec)
                     if N(f[2]) and f[3] then R.names[N(f[2])] = f[3] end
                     if f[1] == "C" then
+                        local profs = {}   -- "skill:value:max;..."
+                        for s, v, m in (f[8] or ""):gmatch("(%d+):(%d+):(%d+)") do
+                            if s ~= "762" then profs[#profs + 1] = { skill = N(s), value = N(v), max = N(m) } end
+                        end
                         od.bots[#od.bots + 1] = { id = N(f[2]), name = f[3], class = R.ClassToken(f[4]), level = N(f[5]) or 0, guild = f[6] == "1",
-                                                  group = f[7] == "1" }
+                                                  group = f[7] == "1", profs = profs }
                     elseif f[1] == "O" then
                         od.orders[#od.orders + 1] = { bot = N(f[2]), name = f[3], item = N(f[4]) or 0, have = N(f[5]) or 0, want = N(f[6]) or 0,
                             state = f[7], away = f[8] == "1", spot = N(f[9]) or 0, spots = N(f[10]) or 0, secs = N(f[11]) or 0,
@@ -181,7 +188,7 @@ local function RequestLog(cb)
 end
 local function Request()
     ns.Net.Request("ORDER_CAPS_REQ", {}, function(f, why)
-        od.caps = f and { state = f[2], max = N(f[3]) or 100, guild = f[4] or "", invite = f[5] == "1", items = f[6] == "2" } or { state = why or "timeout", max = 100, guild = "" }
+        od.caps = f and { state = f[2], max = N(f[3]) or 100, guild = f[4] or "", invite = f[5] == "1", items = f[6] == "2", bank = f[7] == "1" } or { state = why or "timeout", max = 100, guild = "" }
         Refresh()
     end)
     RequestList()
@@ -201,7 +208,7 @@ local function Act(mtype, args, okText)
 end
 
 -- a new line of the log: the lists again, at most once in two seconds, and one line in the chat for what the player waits for
-local lastAsk, TELL = 0, { left = true, died = true, mailed = true, failed = true, returned = true, lost = true, refused = true }
+local lastAsk, TELL = 0, { left = true, died = true, mailed = true, banked = true, nobank = true, failed = true, returned = true, lost = true, refused = true }
 local function EventText(event, item, have, want)
     local text = T(EVENT[event] or event)
     if item > 0 then text = text .. ": " .. ItemName(item) .. " " .. have .. "/" .. want end
@@ -336,7 +343,8 @@ local function Build(p)
             if not od.picked then Say(T("Pick a bot on the left first."), UI().THEME.bad); Refresh(); return end
             if not od.item and name == "" then Say(T("Name an item first: choose one from the list, shift-click one, drag it here or type its name."), UI().THEME.bad); Refresh(); return end
             local args = { od.picked, od.item or 0, math.max(1, od.count) }
-            if not od.item then args[4] = name end   -- the bot looks the name up
+            args[4] = not od.item and name or ""     -- the bot looks the name up
+            args[5] = od.bank and od.caps and od.caps.bank and 1 or 0
             Act("ORDER_NEW", args, "The bot has your order: it whispers you what it does.")
         end)
     p.send:SetPoint("LEFT", p.count, "RIGHT", 4, 0)
@@ -345,20 +353,44 @@ local function Build(p)
     p.forText:SetWidth(K.PANE_W - 4)
     p.forText:SetJustifyH("LEFT")
     p.forText:SetWordWrap(false)
+    -- the picked bot's professions, and where the order goes
+    p.profs = {}
+    for i = 1, 6 do
+        local b = CreateFrame("Frame", nil, right)
+        b:SetSize(50, 18)
+        b:SetPoint("TOPLEFT", right, "TOPLEFT", (i - 1) * 52, -67)
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetSize(16, 16)
+        b.icon:SetPoint("LEFT", b, "LEFT", 2, 0)
+        b.text = UI().NewText(b, 9, th.text)
+        b.text:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
+        b:EnableMouse(true)
+        b:SetScript("OnEnter", function(self)
+            if self.prof then UI().ShowTip(self, ns.ProfessionInfo.Name(self.prof.skill), self.prof.value .. " / " .. self.prof.max, th.gold) end
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        b:Hide()
+        p.profs[i] = b
+    end
+    p.toMail = K.Button(right, 78, 20, "By Mail", th.gold, "The bot mails you what it got.", function() od.bank = false; Refresh() end)
+    p.toMail:SetPoint("TOPRIGHT", right, "TOPRIGHT", -86, -66)
+    p.toBank = K.Button(right, 82, 20, "Guild Bank", th.gold, "The bot puts it into the guild bank. If the bank does not take it, it is mailed.", function() od.bank = true; Refresh() end)
+    p.toBank:SetPoint("LEFT", p.toMail, "RIGHT", 4, 0)
+    p.toMail.isSegment, p.toBank.isSegment = true, true
     local third = math.floor((K.PANE_W - 8) / 3)
     p.tabPick = K.Button(right, third, 22, "Choose Item", th.gold, "Items by profession, and a search over all items. A click puts one into the order.",
         function() od.view = "pick"; if od.pick.res then Refresh() else RequestItems() end end)
-    p.tabPick:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -66)
+    p.tabPick:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -92)
     p.tabOrders = K.Button(right, third, 22, "Running Orders", th.gold, nil, function() od.view, od.rightOff = "orders", 0; Refresh() end)
     p.tabOrders:SetPoint("LEFT", p.tabPick, "RIGHT", 4, 0)
     p.tabLog = K.Button(right, K.PANE_W - 2 * third - 8, 22, "Order Log", th.gold, nil, function() od.view, od.rightOff = "log", 0; Refresh() end)
     p.tabLog:SetPoint("LEFT", p.tabOrders, "RIGHT", 4, 0)
     p.tabPick.isSegment, p.tabOrders.isSegment, p.tabLog.isSegment = true, true, true
     p.lines = {}
-    local nRight = math.floor((K.FULL_H - 94 - 20) / ROW_H)
+    local nRight = math.floor((K.FULL_H - BODY - 20) / ROW_H)
     for i = 1, nRight do
         local r = MakeRow(right, K.PANE_W)
-        r:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -94 - (i - 1) * ROW_H)
+        r:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -BODY - (i - 1) * ROW_H)
         r.name:SetWidth(K.PANE_W - 130)
         r.sub:SetWidth(K.PANE_W - 130)
         r.right:SetWidth(96)
@@ -377,8 +409,8 @@ local function Build(p)
 
     -- Choose Item: the professions as icons, made items or materials, a name to narrow it, the list in two columns
     local pane = CreateFrame("Frame", nil, right)
-    pane:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -94)
-    pane:SetSize(K.PANE_W, K.FULL_H - 94 - 20)
+    pane:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -BODY)
+    pane:SetSize(K.PANE_W, K.FULL_H - BODY - 20)
     pane:Hide()
     p.pane, p.skills = pane, {}
     local step = math.floor(K.PANE_W / #PICK_SKILLS)
@@ -434,7 +466,7 @@ local function Build(p)
         h.key = key
         p.heads[i] = h
     end
-    od.pick.rows = math.min(15, math.floor((K.FULL_H - 94 - 20 - 106 - 26) / ROW_H))
+    od.pick.rows = math.min(15, math.floor((K.FULL_H - BODY - 20 - 106 - 26) / ROW_H))
     for i = 1, 2 * od.pick.rows do   -- odd: left column, even: right column
         local r = MakeRow(pane, cw)
         r:SetPoint("TOPLEFT", pane, "TOPLEFT", ((i - 1) % 2) * (cw + 6), -106 - math.floor((i - 1) / 2) * ROW_H)
@@ -489,7 +521,7 @@ local function RefreshPick(p)
     local th, pk = UI().THEME, od.pick
     for _, b in ipairs(p.skills) do b.on:SetShown(b.skill == pk.skill) end
     local two = TwoLists()
-    local ranked = pk.skill ~= 0 and pk.skill ~= 393   -- leather has no skill of its own
+    local ranked = not NO_RANK[pk.skill]
     for i = 0, 4 do
         local b = p.ranks[i]
         b:SetShown(ranked)
@@ -582,6 +614,18 @@ function Refresh()
     p.forText:SetText((pickedBot and pickedBot.name or T("no bot picked")) .. "  ·  " .. item ..
         (on and "  ·  " .. T("at most %d"):format(od.caps.max) or ""))
 
+    for i, b in ipairs(p.profs) do
+        local prof = pickedBot and pickedBot.profs and pickedBot.profs[i]
+        b.prof = prof
+        b:SetShown(prof ~= nil)
+        if prof then b.icon:SetTexture(ns.ProfessionInfo.Icon(prof.skill)); b.text:SetText(prof.value) end
+    end
+    local bank = od.caps and od.caps.bank and true or false
+    p.toMail.active, p.toBank.active = not (od.bank and bank), od.bank and bank
+    UI().Paint(p.toMail)
+    K.Enable(p.toBank, bank and od.caps.guild ~= "")
+    UI().Paint(p.toBank)
+
     if od.view == "pick" and od.caps and not od.caps.items then od.view = "orders" end   -- a server without the lists
     local pick = od.view == "pick"
     p.pane:SetShown(pick)
@@ -602,18 +646,18 @@ function Refresh()
             if od.view == "log" then
                 r.bot = nil
                 r.name:SetText(e.name .. " " .. EventText(e.event, e.item, e.have, e.want))
-                if BAD[e.event] then c = th.bad elseif e.event == "mailed" or e.event == "returned" then c = th.ok end
+                if BAD[e.event] then c = th.bad elseif e.event == "mailed" or e.event == "banked" or e.event == "returned" then c = th.ok end
                 r.sub:SetText(e.detail ~= "" and (WHY[e.detail] and T(WHY[e.detail]) or e.detail) or "")
                 r.right:SetText(Age(e.at))
                 r.stop:Hide()
                 r.tip = { e.name, r.name:GetText() .. (e.detail ~= "" and ("\n" .. r.sub:GetText()) or "") }
             else
-                local running = e.state == "work" or e.state == "tomail" or e.state == "wait"
+                local running = e.state == "work" or e.state == "tomail" or e.state == "tobank" or e.state == "wait"
                 r.bot = running and e.bot or nil
                 r.name:SetText(e.name .. (e.item > 0 and (": " .. ItemName(e.item) .. " " .. e.have .. "/" .. e.want) or ""))
                 local sub = T(STATE[e.state] or e.state)
                 if e.zone ~= "" then sub = sub .. "  ·  " .. e.zone end
-                if e.spots > 1 and e.state ~= "tomail" then sub = sub .. "  ·  " .. T("place %d of %d"):format(e.spot, e.spots) end
+                if e.spots > 1 and e.state ~= "tomail" and e.state ~= "tobank" then sub = sub .. "  ·  " .. T("place %d of %d"):format(e.spot, e.spots) end
                 if e.away then sub = sub .. "  ·  " .. T("away from the group") end
                 if e.secs >= 60 then sub = sub .. "  ·  " .. T("%d min"):format(math.floor(e.secs / 60)) end
                 r.sub:SetText(sub)

@@ -1,6 +1,6 @@
 ForeverBots Panel — Guida utente
 ================================
-Versione 2.12.0-beta11 · WoW Forever / PlayerbotV2
+Versione 2.12.0-beta12 · WoW Forever / PlayerbotV2
 
 APERTURA E IMPOSTAZIONI
 -----------------------
@@ -112,6 +112,16 @@ un'anteprima: Conferma lo esegue, Scarta lo annulla, Stop ferma un ordine in cor
 
 BOTTINO — manda ogni bot a un proprio cadavere vicino a te, una volta; Bottino sì/no lo ripete dopo ogni combattimento.
 Valgono le regole di bottino del gruppo. Comandi: /fbp goloot, /fbp goloot on, /fbp goloot off.
+
+PESCA QUI (scheda utilità, /fbp fish 20): i tuoi bot pescano dove ti trovi fino al numero scelto, o finché ti allontani o li chiami.
+Servono Pesca e una canna.
+
+INCANTAMENTO (barra laterale, /fbp enchant): scegli un bot e un incantamento. Apre uno scambio: metti l'oggetto nello spazio in basso,
+che non viene scambiato, e accetta. I materiali sono del bot; dagli prima quelli che mancano. "Disincanta i miei oggetti": dai gli oggetti
+al bot e ti porta i materiali. Gli oggetti sono persi per sempre.
+
+BANCA DI GILDA: un ordine può andare nella banca invece che per posta, e l'inventario incursione ha un pulsante per i bot della tua gilda
+vicini a un forziere. Servono una scheda di banca e il permesso del grado. Il server deve attivare tutto questo.
 
 TRASMOG. (scheda in I miei bot e pulsante nel Creator) — dà a un bot un aspetto fisso: scegli uno slot, scrivi parte del
 nome di un oggetto e clicca un risultato. Ctrl-clic lo prova su di te, clic destro sullo slot lo toglie. Equipaggiamento

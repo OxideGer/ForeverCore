@@ -80,6 +80,12 @@ void StoreEnchantJob(Player const* bot, ObjectGuid partner, ObjectGuid item, uin
 enum class EnchantStart : uint8 { Ok, BotTrading, OwnerTrading, TooFar, NotOpened, BadPiece };
 EnchantStart BeginEnchant(Player* bot, Player* owner, Item* piece);
 
+// A bot with Enchanting works for `owner` in a window it opens (Session/EnchantDesk.h). `spell`: he lays a piece in the slot that is
+// not traded, the bot puts this enchant on it. 0: what he gives is taken apart afterwards; a gift from him either way.
+EnchantStart BeginService(Player* bot, Player* owner, uint32 spell);
+struct ServiceResult { bool done = false, wrong = false; std::vector<ObjectGuid> items; };   // wrong: the enchant does not go on the piece
+ServiceResult TakeServiceResult(uint64 bot_id);
+
 // "1) Linen Cloth x20 - 40s" lines packed into whisper-sized chunks.
 std::vector<std::string> Describe(std::vector<Offer> const& list);
 

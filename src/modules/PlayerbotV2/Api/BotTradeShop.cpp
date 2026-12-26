@@ -60,7 +60,18 @@ struct EnchantJob
     uint32 stamp_ms = 0;
 };
 
+// The bot's own enchant on the partner's piece, or things taken from him to be disenchanted.
+struct ServiceJob
+{
+    ObjectGuid partner;
+    uint32 spell = 0;
+    uint64 serial = 0;
+    bool offered = false;
+    ServiceResult result;
+};
+
 std::mutex g_mtx;
+std::unordered_map<uint64, ServiceJob> g_service_jobs;                // bot -> the window it opened to enchant or disenchant for a player
 std::unordered_map<uint64, EnchantJob> g_enchant_jobs;                // bot -> the piece its owner is enchanting in the open window
 std::unordered_map<uint64, Delivery> g_deliveries;                     // bot -> the craft order waiting to be handed over
 std::unordered_map<uint64, Gift> g_gifts;                              // bot -> what its owner asked for, for the window it opened
@@ -381,11 +392,50 @@ void StoreEnchantJob(Player const* bot, ObjectGuid partner, ObjectGuid item, uin
     g_enchant_jobs[bot->GetGUID().GetCounter()] = EnchantJob{ partner, item, serial, GameTime::GetGameTimeMS() };
 }
 
+static EnchantStart OpenWindow(Player* bot, Player* owner);   // opens the window with the owner, or uses the one that is open
+
 EnchantStart BeginEnchant(Player* bot, Player* owner, Item* piece)
 {
     if (!bot || !owner || !piece || piece->GetOwnerGUID() != bot->GetGUID() ||
         !(Player::IsEquipmentPos(piece->GetPos()) || Player::IsInventoryPos(piece->GetPos())))
         return EnchantStart::BadPiece;
+    EnchantStart const window = OpenWindow(bot, owner);
+    if (window != EnchantStart::Ok)
+        return window;
+    StoreEnchantJob(bot, owner->GetGUID(), piece->GetGUID(), bot->GetTradeData()->GetSerial());
+    TC_LOG_INFO("playerbot.v2", "[trade] bot {}: {} ({}) set up for {}'s enchant, window {}", bot->GetName(), NameOf(piece->GetTemplate()),
+        piece->IsEquipped() ? "worn" : "bags", owner->GetName(), bot->GetTradeData()->GetSerial());
+    return EnchantStart::Ok;
+}
+
+EnchantStart BeginService(Player* bot, Player* owner, uint32 spell)
+{
+    if (!bot || !owner)
+        return EnchantStart::BadPiece;
+    EnchantStart const window = OpenWindow(bot, owner);
+    if (window != EnchantStart::Ok)
+        return window;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    g_enchant_jobs.erase(bot->GetGUID().GetCounter());
+    g_gifts.erase(bot->GetGUID().GetCounter());
+    g_service_jobs[bot->GetGUID().GetCounter()] = ServiceJob{ owner->GetGUID(), spell, bot->GetTradeData()->GetSerial() };
+    return EnchantStart::Ok;
+}
+
+ServiceResult TakeServiceResult(uint64 bot_id)
+{
+    std::lock_guard<std::mutex> lk(g_mtx);
+    ServiceResult out;
+    if (auto it = g_service_jobs.find(bot_id); it != g_service_jobs.end())
+    {
+        out = std::move(it->second.result);
+        g_service_jobs.erase(it);
+    }
+    return out;
+}
+
+static EnchantStart OpenWindow(Player* bot, Player* owner)
+{
     // As "trade me" (BotBridge RunTrade): a window already open between the two of them is used, the trade handler makes the rest of
     // the checks (faction, logging out, already trading).
     TradeData* const open = bot->GetTradeData();
@@ -406,9 +456,6 @@ EnchantStart BeginEnchant(Player* bot, Player* owner, Item* piece)
     TradeData* const window = bot->GetTradeData();
     if (!window || window->GetTrader() != owner)
         return EnchantStart::NotOpened;
-    StoreEnchantJob(bot, owner->GetGUID(), piece->GetGUID(), window->GetSerial());
-    TC_LOG_INFO("playerbot.v2", "[trade] bot {}: {} ({}) set up for {}'s enchant, window {}", bot->GetName(), NameOf(piece->GetTemplate()),
-        piece->IsEquipped() ? "worn" : "bags", owner->GetName(), window->GetSerial());
     return EnchantStart::Ok;
 }
 
@@ -458,6 +505,51 @@ Result StepEnchant(Player* bot, TradeData* mine, TradeData* his, Player* partner
     else
         TC_LOG_INFO("playerbot.v2", "[trade] bot {} accepted {}'s enchant (spell {}) on {}, waiting for him", bot->GetName(), partner->GetName(), spell,
             NameOf(item->GetTemplate()));
+    return Result::Ok;
+}
+
+} // namespace
+
+namespace {
+
+// The bot's enchant on the piece its player laid in the slot that is not traded. The bot offers the spell once the piece is there and
+// accepts after him; the game then checks the piece, casts it and takes the bot's materials.
+Result StepService(Player* bot, TradeData* mine, TradeData* his, Player* partner, ServiceJob& job)
+{
+    Item* piece = his->GetItem(TRADE_SLOT_NONTRADED);
+    if (!piece)
+    {
+        job.offered = false;
+        return Result::Locked;
+    }
+    if (mine->GetSpell() != job.spell)
+    {
+        if (job.offered)
+        {
+            // offered before and gone again: the game refused it for this piece
+            job.result.wrong = true;
+            BotLanguage::Whisper(bot, partner, "that enchant doesn't go on this piece");
+            bot->TradeCancel(true);
+            return Result::ServerRefused;
+        }
+        mine->UpdateClientStateIndex();
+        mine->SetSpell(job.spell);
+        job.offered = true;
+        return Result::Locked;
+    }
+    if (!his->IsAccepted() || mine->IsAccepted())
+        return Result::Locked;
+    std::string const name = NameOf(piece->GetTemplate());
+    WorldPacket data(CMSG_ACCEPT_TRADE);
+    data << uint32(his->GetServerStateIndex());
+    WorldPackets::Trade::AcceptTrade accept(std::move(data));
+    accept.Read();
+    bot->GetSession()->HandleAcceptTradeOpcode(accept);
+    if (!bot->GetTradeData())
+    {
+        job.result.done = true;
+        TC_LOG_INFO("playerbot.v2", "[trade] bot {} enchanted {}'s {} (spell {})", bot->GetName(), partner->GetName(), name, job.spell);
+    }
     return Result::Ok;
 }
 
@@ -586,6 +678,30 @@ Result Step(Player* bot, TradeData* mine, TradeData* his, bool gift_ok, bool fro
         }
         if (enchant)
             return StepEnchant(bot, mine, his, partner, job);
+    }
+
+    // The bot's own enchanting for its player.
+    bool taking = false;
+    {
+        ServiceJob job;
+        bool enchant = false;
+        {
+            std::lock_guard<std::mutex> lk(g_mtx);
+            if (auto it = g_service_jobs.find(bot->GetGUID().GetCounter()); it != g_service_jobs.end() && it->second.serial == mine->GetSerial()
+                && it->second.partner == partner->GetGUID())
+            {
+                job = it->second;
+                enchant = job.spell != 0;
+                taking = !enchant;
+            }
+        }
+        if (enchant)
+        {
+            Result const r = StepService(bot, mine, his, partner, job);
+            std::lock_guard<std::mutex> lk(g_mtx);
+            g_service_jobs[bot->GetGUID().GetCounter()] = std::move(job);
+            return r;
+        }
     }
 
     BotTrade::View v;
@@ -743,7 +859,18 @@ Result Step(Player* bot, TradeData* mine, TradeData* his, bool gift_ok, bool fro
             data << uint32(his->GetServerStateIndex());
             WorldPackets::Trade::AcceptTrade accept(std::move(data));
             accept.Read();
+            std::vector<ObjectGuid> got;
+            if (taking)
+                for (Item const* i : his_items)
+                    got.push_back(i->GetGUID());
             bot->GetSession()->HandleAcceptTradeOpcode(accept);
+            if (taking && !bot->GetTradeData())
+            {
+                std::lock_guard<std::mutex> lk(g_mtx);
+                if (auto it = g_service_jobs.find(bot->GetGUID().GetCounter()); it != g_service_jobs.end())
+                    it->second.result = { true, false, std::move(got) };
+                return Result::Ok;   // to be taken apart, not to be worn
+            }
             if (v.has_delivery)
             {
                 std::lock_guard<std::mutex> lk(g_mtx);
