@@ -373,6 +373,11 @@ uint64 fnv1a64(uint64 v)
 
 } // anonymous
 
+uint32 ClassWeaponMask(uint8 cls)
+{
+    return WeaponMaskForClass(cls);
+}
+
 // Approximate ilvl target for a level. Linear from L1=1 to L80=600 (TWW
 // cap), then L80=600 -> L90=700 for the Midnight band (12.x max-level
 // gear starts around ilvl 700). Clamped at the realm cap so a lower

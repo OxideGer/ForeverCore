@@ -29,6 +29,9 @@ namespace Playerbot { struct BotSnapshot; }
 
 namespace Playerbot::V2::Gear {
 
+// The weapon subclasses a class can use, bit = ItemSubclassWeapon value.
+uint32 ClassWeaponMask(uint8 cls);
+
 struct GearItem
 {
     uint8  slot;        // EquipmentSlots::EQUIPMENT_SLOT_*

@@ -259,6 +259,8 @@ void ConfigReader::apply_from_loaded_config()
 =======
 >>>>>>> 9c004c0053 (Go Loot: every bot of the group runs to a corpse of its own around the player)
     remote_goloot_enable_     = c.GetBoolDefault("Playerbot.Remote.GoLoot.Enable", false, true);
+    remote_wardrobe_enable_   = c.GetBoolDefault("Playerbot.Remote.Wardrobe.Enable", false, true);
+    remote_wardrobe_altbots_  = c.GetBoolDefault("Playerbot.Remote.Wardrobe.AltBots.Enable", false, true);
     altbots_class_kit_        = c.GetBoolDefault("Playerbot.AltBots.ClassQuestKit.Enable", false, true);
     class_quests_mark_done_   = c.GetBoolDefault("Playerbot.ClassQuests.MarkDone.Enable", false, true);
     region_pet_enable_        = c.GetBoolDefault("Playerbot.HunterPet.Region.Enable", false, true);
