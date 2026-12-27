@@ -1,5 +1,6 @@
 #include "Services.h"
 #include "Bot/BotRegistry.h"
+#include "Bot/Raid/RaidStrategyStore.h"
 #include "Bot/IdleRule.h"
 #include "Fleet/BotAccountMgr.h"
 #include "Fleet/BotIdentityRegistry.h"
@@ -343,6 +344,8 @@ void Init()
     // also reads, so safe to load right after.
     h->owners = std::make_unique<OwnerRegistry>();
     h->owners->LoadFromDb();
+    // The players' own raid strategies (Bot/Raid/RaidStrategy.h).
+    Raid::Strategy::LoadFromDb();
     // Hired bots (Playerbot.Hire.*, the Hire/ module when built in): grades, prices paid and upkeep, from the same character table.
     V2::Fleet::Hiring().LoadFromDb();
     // Dungeon script registry — pure in-memory, populated by

@@ -272,6 +272,12 @@ All of these are group-allowed (party/raid chat) and whisperable.
   all of yours. Party / raid chat, a whisper to any of your bots, or `;` lines; one answer. With the bot bridge on, a free sentence
   works too ("on Lucifron kill the adds before him and nobody fear"). Raids the bots know: Molten Core, Onyxia, Blackwing Lair,
   Zul'Gurub, Ahn'Qiraj, Naxxramas. A boss whose fight already has a set tank place (Majordomo) keeps it.
+- **Raid strategies, kept per boss** (needs `Playerbot.Raid.Strategies = 1`): your own places and rules for a raid boss, in party or raid chat.
+  `strategy Onyxia: place 1 here radius 6` makes a place where you stand (`place 1 at x y z` elsewhere, `place 1 delete` removes it);
+  `strategy Onyxia: rule 1 group 4 below 90 go 1` sends raid group 4 there once she is below 90%, `phase 2` ties a rule to a phase;
+  `rule 1 off`, `rule 1 on`, `rule 1 delete`. `use 1` to `use 5` picks one of five strategies, `use none` goes back to the bots' own
+  play, `clear` empties it, `strategy Onyxia` shows it. A change counts from the next pull. Bots always leave a breath or fire first and
+  return afterwards. From the console: `.playerbot strategy <account id> Onyxia: ...`.
 - **Crowd control on and off, per class**: `@warlock no fear`, `@mages no sheep`, then `@warlock yes fear`, `@mage yes sheep` to
   allow it again. Without a class the order is for every bot (`no fear`, `yes fear`). `off cc` / `on cc` (also `cc off` / `cc on`)
   stops or allows all crowd control for every bot, and `@warlock off cc` for one class. Party / raid chat, a whisper to any of your

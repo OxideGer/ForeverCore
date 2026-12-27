@@ -3218,7 +3218,9 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
     // When three or more non-tanks stand inside that cone, the tank steps to the far side of the enemy (on the line from their
     // centre through the enemy, at melee range), so the enemy turns with it and the cone sweeps empty ground instead of making
     // the raid dodge. At most one such step per tank every 8 seconds.
-    if (self.tank && !self.healer)
+    // Not a tank with a place of the player's strategy: where it stands is the player's word.
+    bool const placed = plan.strategySpots.count(bot->GetGUID().GetCounter()) != 0;
+    if (self.tank && !self.healer && !placed)
         for (AvoidFrontal const& rule : rules.avoidFrontal)
         {
             if (rule.who != Who::NonTank || !rule.tankTurns || rule.facingOffsetDeg != 0.0f)
@@ -3425,6 +3427,10 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
                                 why.empty() ? "none refused" : why);
                 }
             }
+
+    // 2d. The player's strategy: the bot's place, before every built-in post, spread and facing.
+    if (StrategyMove(plan, self, now, circles, out))
+        return;
 
     // 3. Spread: keep distance from the nearest raid member while the boss is up and open to attack. A boss the raid cannot touch yet casts
     // nothing the spread is for: Kel'Thuzad sits immune on his throne through phase 1 while the adds come, and naxx_kelthuzad r25 spent 287
@@ -7131,6 +7137,7 @@ void Brain::Update(uint32_t now_ms)
         dump << plan.rules->name << " group " << b.group->GetGUID().GetCounter() << ": " << plan.members.size() << " members, "
              << plan.enemies.size() << " enemies\n";
         LoadTactics(plan, b.group);
+        LoadStrategy(plan, b.group, now_ms, dump);
         for (auto const& [boss, t] : plan.tactics)
             dump << "  player's tactics for " << boss->GetName() << ": " << DescribeTactics(t) << "\n";
 
@@ -7215,7 +7222,7 @@ void Brain::Update(uint32_t now_ms)
                 if (!m.p->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING))
                 {
                     DecideMove(plan, m, now_ms, circles, o);
-                    if (!o.move)
+                    if (!o.move && !plan.strategySpots.count(m.p->GetGUID().GetCounter()))
                         TacticTankSpot(plan, m, now_ms, circles, o);
                 }
                 ApplyKeepOut(plan, m, circles, o);
@@ -7285,6 +7292,7 @@ void Brain::Update(uint32_t now_ms)
         ElectPurges(e, CoordinatorFocus(plan.groupLow, plan.mapId));
         ElectCrowdControl(e, tankTargets, CoordinatorFocus(plan.groupLow, plan.mapId));
         PublishTargets(plan, next, CoordinatorFocus(plan.groupLow, plan.mapId));
+        StrategyTargets(plan, next);
         PublishKeepOut(plan, next, now_ms);
         if (plan.mapId == 533)
             NaxxPostTargets(plan, next);

@@ -45,6 +45,12 @@ public:
     // for the sender's account and that boss (OwnerRegistry::SetBossTactics), or shows what is kept, answers the sender once and returns
     // true. The raid brain applies it whenever that boss is in the fight. World thread.
     static bool ApplyTacticsOrder(Player* sender, std::string const& line, char const* via);
+    // "strategy Onyxia: rule 1 group 1 below 90 go 1" (Bot/Raid/RaidStrategy.h): the sender's own strategy for a raid boss, answered once.
+    // False when the line is not about strategies or they are switched off (Playerbot.Raid.Strategies).
+    static bool ApplyStrategyOrder(Player* sender, std::string const& line, char const* via);
+    // The same for an account without a player (the console's ".playerbot strategy", account 0 = the test strategy of a raid of bots only):
+    // the answer, line by line. No "here", and the boss has to be named.
+    static std::vector<std::string> StrategyOrderFor(uint32 account, std::string const& line);
     // The owner's "ignore target" (toggles the selected mob on the sender's ignore list; the panel's Ignore target button and key) and
     // "ignore clear" (empties it): the sender's bots never attack a mob on it (OwnerRegistry::ToggleFightIgnore). Stored once for the sender's
     // account and answered once. Returns false for any other line.

@@ -71,6 +71,7 @@
 #include "Bot/GroupOrderText.h"
 #include "Bot/CcDeny.h"
 #include "Bot/Raid/BossTactics.h"
+#include "Bot/Raid/RaidStrategy.h"
 #include "Util.h"
 #include "Bot/AddonHint.h"
 #include "Bot/BotTextMgr.h"
@@ -4849,7 +4850,9 @@ void Module::OnPartyChat(Player* sender, Group* group, std::string const& msg, b
         // The same for a boss plan ("tactics Lucifron: adds first, no aoe, tank here"; Bot/Raid/BossTactics.h).
         bool const cc_order = CcDeny::ParseOrder(msg).has_value();
         bool const tactics_order = !cc_order && Raid::ParseTacticsOrder(msg).has_value();
-        if (cc_order || tactics_order)
+        bool const strategy_order = !cc_order && !tactics_order && Services::Config().raid_strategies_enabled() &&
+                                    Raid::Strategy::ParseOrder(msg).has_value();
+        if (cc_order || tactics_order || strategy_order)
         {
             bool commands_a_bot = false;
             for (GroupReference const& itr : group->GetMembers())
@@ -4859,6 +4862,8 @@ void Module::OnPartyChat(Player* sender, Group* group, std::string const& msg, b
             if (commands_a_bot && cc_order && BotCommandParser::ApplyCcOrder(sender, msg, "party"))
                 return;
             if (commands_a_bot && tactics_order && BotCommandParser::ApplyTacticsOrder(sender, msg, raid_chat ? "raid" : "party"))
+                return;
+            if (commands_a_bot && strategy_order && BotCommandParser::ApplyStrategyOrder(sender, msg, raid_chat ? "raid" : "party"))
                 return;
         }
         // A bare group order ("follow", "stay", ...) in party or raid chat goes to every bot of the sender's in the
