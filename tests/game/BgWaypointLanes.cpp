@@ -55,10 +55,10 @@ namespace
                 float const fall = z - nz, dxy = std::sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y));
                 ++w.drops;
                 if (fall < 4.0f || fall > 40.0f || dxy > 40.0f) w.bad_drop = true;
-                // and the same call from the middle of the flight keeps the same landing (no second walk target)
-                float mx = 0, my = 0, mz = 0; bool mdrop = false;
+                // and the same call from the middle of the flight keeps the same landing, now as a straight move: it starts no second drop
+                float mx = 0, my = 0, mz = 0; bool mdrop = false, mstraight = false;
                 float const hx = (x + nx) * 0.5f, hy = (y + ny) * 0.5f, hz = nz + (z - nz) * 0.4f;
-                if (!NextWaypointLane(2, hx, hy, hz, goal[0], goal[1], goal[2], 28.0f, mx, my, mz, variant, lane, &mdrop) || !mdrop ||
+                if (!NextWaypointLane(2, hx, hy, hz, goal[0], goal[1], goal[2], 28.0f, mx, my, mz, variant, lane, &mdrop, &mstraight) || mdrop || !mstraight ||
                     std::fabs(mx - nx) > 0.01f || std::fabs(my - ny) > 0.01f)
                     w.bad_drop = true;
             }
@@ -413,4 +413,87 @@ TEST_CASE("AV route: no waypoint when the recorded graph has no way to the goal"
     CHECK(!NextWaypoint(1, -222.f, -126.f, 78.f, -612.f, -397.f, 37.f, 28.f, nx, ny, nz, 0));
     // with the banner's height the goal is Iceblood Graveyard's own node, and the route runs
     CHECK(NextWaypoint(1, -229.f, -131.f, 78.f, -612.f, -396.f, 61.f, 28.f, nx, ny, nz, 0));
+}
+
+// The two places where bots stood for minutes in the 40 against 40 match on the beta (2026-12-26).
+TEST_CASE("Warsong Gulch lanes: a bot hanging on the slope below the Horde ridge walks straight to the landing", "[battleground][route]")
+{
+    float const spots[][3] = { { 1064.5f, 1396.6f, 332.8f }, { 1070.2f, 1396.3f, 328.7f }, { 1074.0f, 1396.0f, 326.0f } };
+    int ridges = 0;
+    for (Lane const& l : LanesFor(2, true, false))
+    {
+        if (std::string(l.name).rfind("ridge", 0) != 0) continue;
+        ++ridges;
+        for (auto const& p : spots)
+        {
+            float nx = 0, ny = 0, nz = 0;
+            bool drop = false, straight = false;
+            REQUIRE(NextWaypointLane(2, p[0], p[1], p[2], kAlly[0], kAlly[1], kAlly[2], 28.0f, nx, ny, nz, 0, &l, &drop, &straight));
+            CHECK(!drop);
+            CHECK(straight);
+            CHECK(std::fabs(nx - 1076.78f) < 0.1f);
+        }
+    }
+    CHECK(ridges == 2);
+}
+
+TEST_CASE("Warsong Gulch lanes: from the Alliance graveyard every lane leads along recorded ground", "[battleground][route]")
+{
+    Graph const* g = GraphFor(2);
+    float const spots[][3] = { { 1421.5f, 1521.1f, 346.9f }, { 1423.0f, 1555.0f, 343.0f } };
+    for (Lane const& l : LanesFor(2, false, false))
+        for (auto const& p : spots)
+        {
+            float nx = 0, ny = 0, nz = 0;
+            bool drop = false, straight = false;
+            REQUIRE(NextWaypointLane(2, p[0], p[1], p[2], kHorde[0], kHorde[1], kHorde[2], 28.0f, nx, ny, nz, 0, &l, &drop, &straight));
+            float d = 0.0f;
+            g->Nearest(nx, ny, nz, d);
+            CHECK(d < 25.0f);
+            CHECK(std::sqrt((nx - p[0]) * (nx - p[0]) + (ny - p[1]) * (ny - p[1])) < 80.0f);   // a step, not a march across the map
+        }
+}
+
+// Walks in short steps and asks again after each, as a bot does. Two rules that disagree about the way show up as a bot that turns round
+// for good: 93 of 3584 such walks never arrived before the lanes were tied to the goal.
+TEST_CASE("Battleground routes: every walk between the places of a battleground arrives", "[battleground][route]")
+{
+    std::vector<RoutePoint> const wsg = { { 1233.88f, 1476.29f, 308.0f }, { 1029.14f, 1387.49f, 340.8f }, { 1415.33f, 1554.79f, 343.2f },
+        { 1540.4f, 1481.3f, 351.8f }, { 916.0f, 1433.8f, 346.0f }, { 1126.0f, 1460.0f, 316.0f }, { 1350.0f, 1461.0f, 323.0f },
+        { 1421.5f, 1521.1f, 346.9f }, { 1074.0f, 1396.0f, 326.0f }, { 1300.0f, 1528.0f, 316.0f } };
+    std::vector<RoutePoint> const ab = { { 1166.785f, 1200.132f, -56.7f }, { 856.141f, 1148.902f, 11.18f }, { 977.017f, 1046.534f, -44.8f },
+        { 1146.923f, 848.277f, -110.52f }, { 806.218f, 874.217f, -55.99f }, { 1285.96f, 1281.62f, -15.67f }, { 686.57f, 683.04f, -12.59f } };
+    for (uint16_t bg : { uint16_t(2), uint16_t(3) })
+    {
+        std::vector<RoutePoint> const& places = bg == 2 ? wsg : ab;
+        size_t const goals = bg == 2 ? 7 : 5;                 // the rest are only starts: stuck spots, the open field, the start rooms
+        std::vector<std::string> lanes;
+        for (Lane const& l : LanesFor(bg, true, false)) lanes.push_back(l.name);
+        if (lanes.empty()) lanes.push_back("");
+        for (size_t gi = 0; gi < goals; ++gi)
+            for (RoutePoint const& start : places)
+                for (std::string const& lane_name : lanes)
+                    for (int variant = 0; variant < Graph::kVariants; ++variant)
+                    {
+                        RoutePoint const& goal = places[gi];
+                        float x = start.x, y = start.y, z = start.z;
+                        bool arrived = false;
+                        for (int i = 0; i < 250 && !arrived; ++i)
+                        {
+                            if ((goal.x - x) * (goal.x - x) + (goal.y - y) * (goal.y - y) < 12.0f * 12.0f) { arrived = true; break; }
+                            Lane const* lane = nullptr;
+                            for (Lane const& l : LanesFor(bg, goal.x > x, false))
+                                if (lane_name == l.name) lane = &l;
+                            float nx = 0, ny = 0, nz = 0;
+                            bool drop = false, straight = false;
+                            if (!NextWaypointLane(bg, x, y, z, goal.x, goal.y, goal.z, 28.0f, nx, ny, nz, variant, lane, &drop, &straight))
+                            { nx = goal.x; ny = goal.y; nz = goal.z; }
+                            float const len = std::sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y));
+                            float const part = drop || straight || len <= 10.0f ? 1.0f : 10.0f / len;
+                            x += (nx - x) * part; y += (ny - y) * part; z += (nz - z) * part;
+                        }
+                        INFO("bg " << bg << " lane " << lane_name << " from " << start.x << "," << start.y << " to " << goal.x << "," << goal.y);
+                        CHECK(arrived);
+                    }
+    }
 }

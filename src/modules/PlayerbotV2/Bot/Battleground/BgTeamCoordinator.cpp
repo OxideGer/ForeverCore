@@ -33,6 +33,7 @@
 #include "Player.h"
 
 #include "BgAvPlan.h"
+#include "BgCtfPlan.h"
 #include "BgWaypointRoutes.h"
 #include <algorithm>
 #include <cmath>
@@ -185,18 +186,21 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
     for (auto const& f : ctx.dropped_flags)
     {
         constexpr float kDropReach = 80.0f;
-        int pick = -1;
-        float best = kDropReach * kDropReach;
-        for (int i = 0; i < int(ctx.members.size()); ++i)
+        for (int q = BgCtfPlan::DropPickers(int(ctx.members.size())); q > 0; --q)
         {
-            Member const& m = ctx.members[i];
-            if (m.assigned || !m.alive || m.is_carrier) continue;
-            const float d = Dist2(m.x, m.y, f.x, f.y);
-            if (d < best) { best = d; pick = i; }
+            int pick = -1;
+            float best = kDropReach * kDropReach;
+            for (int i = 0; i < int(ctx.members.size()); ++i)
+            {
+                Member const& m = ctx.members[i];
+                if (m.assigned || !m.alive || m.is_carrier) continue;
+                const float d = Dist2(m.x, m.y, f.x, f.y);
+                if (d < best) { best = d; pick = i; }
+            }
+            if (pick < 0) break;
+            AssignOrder(ctx.members[pick].guid_low, BgOrder::PickupFlag, f.x, f.y, f.z);
+            ctx.members[pick].assigned = true;
         }
-        if (pick < 0) continue;
-        AssignOrder(ctx.members[pick].guid_low, BgOrder::PickupFlag, f.x, f.y, f.z);
-        ctx.members[pick].assigned = true;
     }
 
     // -- Pickup runner(s) when we have no carrier ---------------------------
@@ -210,7 +214,8 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
     // bot-runner count ignores them there.
     const int want_runners =
         kotmogu ? std::max(0, 2 - have_carriers)
-                : ((have_carriers + ctx.external_carriers) > 0 ? 0 : 1);
+                : ((have_carriers + ctx.external_carriers) > 0 ? 0
+                   : (node_play ? 1 : BgCtfPlan::Runners(int(ctx.members.size()))));
     std::vector<int> runner_idx;
     if (kotmogu && want_runners > 0 && !ctx.advice_nodes.empty())
     {
@@ -250,25 +255,24 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
     {
         for (int r = 0; r < want_runners; ++r)
         {
-            // Prefer the script's FC classes (stealth in WSG/TP): try a
-            // preferred-class pick first, fall back to anyone.
+            // The script's FC classes (stealth in WSG/TP) are preferred, not required: one of them at the far end of the map does
+            // not beat a bot that already stands in the enemy flag room. The runner keeps the job from plan to plan.
             int pick = -1;
-            if (!ctx.fc_class_preference.empty())
+            float best_cost = 1e30f;
+            for (int i = 0; i < int(ctx.members.size()); ++i)
             {
-                float best_cost = 1e30f;
-                for (int i = 0; i < int(ctx.members.size()); ++i)
-                {
-                    Member const& m = ctx.members[i];
-                    if (m.assigned || !m.alive || m.healer || m.is_carrier)
-                        continue;
-                    bool preferred = false;
-                    for (uint8 c : ctx.fc_class_preference)
-                        if (c == m.cls) { preferred = true; break; }
-                    if (!preferred) continue;
-                    const float cost =
-                        std::sqrt(Dist2(m.x, m.y, ctx.enemy_flag_x, ctx.enemy_flag_y));
-                    if (cost < best_cost) { best_cost = cost; pick = i; }
-                }
+                Member const& m = ctx.members[i];
+                if (m.assigned || !m.alive || m.healer || m.is_carrier)
+                    continue;
+                bool preferred = ctx.fc_class_preference.empty();
+                for (uint8 c : ctx.fc_class_preference)
+                    if (c == m.cls) { preferred = true; break; }
+                auto const prev = orders_.find(m.guid_low);
+                bool const runner = prev != orders_.end() && prev->second.kind == BgOrder::PickupFlag &&
+                    Dist2(prev->second.x, prev->second.y, ctx.enemy_flag_x, ctx.enemy_flag_y) < kStickyRadius * kStickyRadius;
+                float const cost = BgCtfPlan::RunnerCost(
+                    std::sqrt(Dist2(m.x, m.y, ctx.enemy_flag_x, ctx.enemy_flag_y)), preferred, runner);
+                if (cost < best_cost) { best_cost = cost; pick = i; }
             }
             if (pick < 0)
                 pick = PickNearest(ctx.members, BgOrder::PickupFlag,
@@ -304,7 +308,17 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
             standoff_since_.erase(so);
         }
     }
-    const int escorts_per_carrier = node_play ? 1 : (kotmogu ? 1 : (standoff ? 1 : 3));
+    // Pure CTF: the whole team is split by what happens to the two flags (BgCtfPlan), so every bot has a job at any team size.
+    bool const pure_ctf = !node_play && !kotmogu;
+    int free_bots = 0;
+    for (auto const& m : ctx.members)
+        if (!m.assigned && m.alive && !m.is_carrier) ++free_bots;
+    bool const enemy_carrier_known = !ctx.enemy_carrier.IsEmpty() && PosSet(ctx.enemy_carrier_x, ctx.enemy_carrier_y);
+    BgCtfPlan::Split const split = pure_ctf
+        ? BgCtfPlan::SplitTeam(free_bots, BgCtfPlan::StateOf(have_carriers + ctx.external_carriers > 0, enemy_carrier_known))
+        : BgCtfPlan::Split{};
+    const int escorts_per_carrier = pure_ctf ? split.escort : 1;
+    std::vector<int> raid_idx = runner_idx;   // the runners and their escorts
     auto escort_to = [&](float ex, float ey, float ez, ObjectGuid focus,
                          int count, uint8 squad)
     {
@@ -318,6 +332,7 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
             AssignOrder(ctx.members[pick].guid_low, BgOrder::EscortFC,
                         ex, ey, ez, focus, squad);
             ctx.members[pick].assigned = true;
+            raid_idx.push_back(pick);
         }
     };
     uint8 squad_no = 1;
@@ -335,10 +350,55 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
                   ctx.friendly_carrier_z, ctx.friendly_carrier,
                   escorts_per_carrier, squad_no++);
     if (!node_play && !kotmogu)
-        for (int ri : runner_idx)
+        for (size_t r = 0; r < runner_idx.size(); ++r)
+        {
+            int const ri = runner_idx[r];
             escort_to(ctx.members[ri].x, ctx.members[ri].y, ctx.members[ri].z,
                       ObjectGuid::Create<HighGuid::Player>(ctx.members[ri].guid_low),
-                      BgTactics::RunnerEscortCount(int(ctx.members.size())), squad_no++);
+                      split.escort / int(runner_idx.size()) + (int(r) < split.escort % int(runner_idx.size()) ? 1 : 0), squad_no++);
+        }
+
+    // -- The raid on the enemy flag room gathers first and goes in together (BgCtfPlan::RaidGo) ------------------------------------------
+    // Only while both flags are home: with a carrier of ours there is no raid, and with our own flag gone there is no time to gather.
+    uint64 const raid_key = (uint64(ctx.instance_id) << 2) | ctx.team;
+    float sx = 0.f, sy = 0.f, sz = 0.f;
+    if (pure_ctf && !runner_idx.empty() && !enemy_carrier_known &&
+        BgRoutes::ApproachPoint(uint16(ctx.type_id), ctx.own_flag_x, ctx.own_flag_y, ctx.own_flag_z, ctx.enemy_flag_x, ctx.enemy_flag_y,
+                                ctx.enemy_flag_z, BgCtfPlan::kRaidStageBack, sx, sy, sz))
+    {
+        RaidGate& gate = raid_gate_[raid_key];
+        float const stage_to_flag = std::sqrt(Dist2(sx, sy, ctx.enemy_flag_x, ctx.enemy_flag_y));
+        int at_stage = 0, inside = 0;
+        for (int i : raid_idx)
+        {
+            Member const& m = ctx.members[i];
+            bool const here = Dist2(m.x, m.y, sx, sy) <= BgCtfPlan::kRaidStageRadius * BgCtfPlan::kRaidStageRadius;
+            if (here) ++at_stage;
+            if (here || std::sqrt(Dist2(m.x, m.y, ctx.enemy_flag_x, ctx.enemy_flag_y)) < stage_to_flag) ++inside;
+        }
+        if (at_stage == 0)
+            gate.wait_since_ms = 0;
+        else if (gate.wait_since_ms == 0)
+            gate.wait_since_ms = std::max<uint32>(1u, ctx.in_progress_ms);
+        uint32 const waited = gate.wait_since_ms && ctx.in_progress_ms > gate.wait_since_ms ? ctx.in_progress_ms - gate.wait_since_ms : 0u;
+        bool const go = BgCtfPlan::RaidGo(gate.going, int(raid_idx.size()), at_stage, inside, waited);
+        if (go != gate.going)
+            TC_LOG_INFO("playerbot.v2", "[bgcoord] bg_type={} instance={} team={} flag raid {} group={} at_stage={} inside={} waited={}s",
+                        ctx.type_id, ctx.instance_id, uint32(ctx.team), go ? "goes in" : "is over, gathering again", raid_idx.size(),
+                        at_stage, inside, waited / 1000u);
+        gate.going = go;
+        // Who is past the gathering point already keeps his order: turning back through the middle only costs him his life.
+        if (!go)
+            for (int i : raid_idx)
+            {
+                Member const& m = ctx.members[i];
+                if (Dist2(m.x, m.y, sx, sy) <= BgCtfPlan::kRaidStageRadius * BgCtfPlan::kRaidStageRadius ||
+                    std::sqrt(Dist2(m.x, m.y, ctx.enemy_flag_x, ctx.enemy_flag_y)) >= stage_to_flag)
+                    AssignOrder(m.guid_low, BgOrder::AttackNode, sx, sy, sz, ObjectGuid::Empty, /*squad=*/BgOrder::kSquadRaid);
+            }
+    }
+    else
+        raid_gate_.erase(raid_key);
 
     // -- EFC hunt squad (pure CTF only) --------------------------------------
     // Concentrated 3-bot intercept on the enemy carrier. On hybrid maps the
@@ -348,18 +408,7 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
     if (!node_play && !kotmogu && !ctx.enemy_carrier.IsEmpty() &&
         PosSet(ctx.enemy_carrier_x, ctx.enemy_carrier_y))
     {
-        int hunters = int(ctx.members.size()) >= 8 ? 3 : 2;
-        // Standoff: both flags are out. Our carrier cannot score until our
-        // own flag is home, so everybody not escorting the carrier (healers
-        // stay with it) goes after the enemy carrier.
-        if (have_carriers + ctx.external_carriers > 0)
-        {
-            int free_fighters = 0;
-            for (auto const& m : ctx.members)
-                if (!m.assigned && m.alive && !m.healer && !m.is_carrier)
-                    ++free_fighters;
-            hunters = std::max(hunters, free_fighters);
-        }
+        int const hunters = split.hunt;
         for (int h = 0; h < hunters; ++h)
         {
             const int pick =
@@ -368,9 +417,9 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
                             /*healer_bias=*/+1, /*allow_carrier=*/false,
                             ctx.enemy_carrier);
             if (pick < 0) break;
-            // The first hunter chases the carrier directly; the others (squad 9) cut it off: the executor walks them to the point
+            // Every other hunter chases the carrier directly; the rest (squad 9) cut it off: the executor walks them to the point
             // ahead of the carrier on the recorded route to the enemy flag room (this order's x/y/z = where the carrier is headed).
-            if (h == 0)
+            if (h % 2 == 0)
                 AssignOrder(ctx.members[pick].guid_low, BgOrder::HuntEFC,
                             ctx.enemy_carrier_x, ctx.enemy_carrier_y,
                             ctx.enemy_carrier_z, ctx.enemy_carrier);
@@ -383,6 +432,16 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
             ctx.members[pick].assigned = true;
         }
     }
+    // -- Flag room guard ---------------------------------------------------------------------------------------------------------------
+    if (pure_ctf && PosSet(ctx.own_flag_x, ctx.own_flag_y))
+        for (int q = 0; q < split.home; ++q)
+        {
+            int const pick = PickNearest(ctx.members, BgOrder::DefendNode, ctx.own_flag_x, ctx.own_flag_y, /*healer_bias=*/+1,
+                                         /*allow_carrier=*/false);
+            if (pick < 0) break;
+            AssignOrder(ctx.members[pick].guid_low, BgOrder::DefendNode, ctx.own_flag_x, ctx.own_flag_y, ctx.own_flag_z);
+            ctx.members[pick].assigned = true;
+        }
     // -- WSG zone roles (playtest 2026-10-08: not just a straight lane between the bases) ---------------------------------------------
     // Free fighters (after carrier, runner, escorts, hunters) are split over the map: mid skirmishers at the tunnel junction, a
     // camp at the ENEMY graveyard (they take the fight to the respawn point and make the return trip hard), and a guard at our OWN
@@ -401,16 +460,17 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
         for (int i = 0; i < int(ctx.members.size()); ++i)
         {
             Member const& m = ctx.members[i];
-            if (!m.assigned && m.alive && !m.healer && !m.is_carrier) free_idx.push_back(i);
+            if (!m.assigned && m.alive && !m.is_carrier) free_idx.push_back(i);
         }
         uint32 const epoch = ctx.in_progress_ms / (3u * 60u * 1000u);
         int const n = int(free_idx.size());
-        int const n_mid = n >= 3 ? std::max(1, n * 3 / 10) : 0;
         // Graveyard camping comes in waves, not all game: every third epoch (offset per match) the camp doubles, so players coming
         // back from the graveyard sometimes meet a wall and sometimes get out.
         bool const camp_wave = ((epoch + ctx.instance_id) % 3u) == 1u;
         int const n_camp = n >= 4 ? std::max(1, n * (camp_wave ? 4 : 2) / 10) : 0;
-        int const n_own = n >= 5 ? 1 : 0;
+        // Everybody else fights for the middle; the flag room has its own guard (above), so our graveyard needs none.
+        int const n_own = 0;
+        int const n_mid = n - n_camp;
         // Rotation: order the free bots by a hash that changes with the epoch, take the first slots for each zone.
         std::sort(free_idx.begin(), free_idx.end(), [&](int a, int b)
         {
@@ -457,9 +517,7 @@ void BgTeamCoordinator::PlanCtf(TeamPlanContext& ctx)
             for (; quota[zone] > 0 && k < rest.size(); --quota[zone], ++k)
                 assign_zone(ctx.members[rest[k]], zones[zone], uint8(zone + 3));
     }
-    // Remainder stays unordered on pure CTF: the legacy mid-pressure /
-    // score-bias roles are already good there, and leaving them free keeps
-    // graceful degradation honest.
+    // Warsong Gulch leaves nobody without an order. Other pure CTF maps leave the middle group to the legacy roaming rules.
 }
 
 // ---------------------------------------------------------------------------
@@ -495,6 +553,7 @@ void BgTeamCoordinator::PlanNodeRace(TeamPlanContext& ctx)
     // All-in strips garrisons to a single sentry; turtle adds one.
     struct Demand { float x, y, z; int quota; bool emergency; uint32 contested_ms; };
     std::vector<Demand> defense;
+    std::vector<Demand> second_guards;   // AB / AV: every held node gets its first guard before any of them gets a second one
     for (auto const& n : ctx.nodes)
     {
         // How long the enemy has been capping this node (first plan that saw it contested); cleared when it stops being contested.
@@ -511,12 +570,21 @@ void BgTeamCoordinator::PlanNodeRace(TeamPlanContext& ctx)
         if (n.is_destroyed) continue;   // razed AV tower — nothing to hold
         if (n.owner_team == enemy_team && n.is_contested)
             defense.push_back({n.x, n.y, n.z,
-                               std::max(2, std::min(enemy_near(n) + 1, 4)),
+                               ctx.type_id == 3 ? BgTactics::RescueQuota(enemy_near(n), int(ctx.members.size()))
+                                                : std::max(2, std::min(enemy_near(n) + 1, 4)),
                                true, contested_ms});
         else if (n.owner_team == ctx.team && !n.is_contested)
         {
-            int quota = all_in ? 1 : std::clamp(enemy_near(n), 1, 3);
+            int quota = all_in ? 1
+                      : ctx.type_id == 3 ? BgTactics::GuardQuota(enemy_near(n), int(ctx.members.size()))
+                      : ctx.type_id == 1 ? BgTactics::GuardQuotaAv(enemy_near(n), int(ctx.members.size()))
+                                         : std::clamp(enemy_near(n), 1, 3);
             if (turtle) ++quota;
+            if ((ctx.type_id == 1 || ctx.type_id == 3) && quota > 1)
+            {
+                second_guards.push_back({n.x, n.y, n.z, quota - 1, false, 0u});
+                quota = 1;
+            }
             defense.push_back({n.x, n.y, n.z, quota, false, 0u});
         }
         else if (n.owner_team == ctx.team && n.is_contested)
@@ -529,6 +597,7 @@ void BgTeamCoordinator::PlanNodeRace(TeamPlanContext& ctx)
                                std::clamp(enemy_near(n) + 1, 1, 3), false, 0u});
         }
     }
+    defense.insert(defense.end(), second_guards.begin(), second_guards.end());
     std::stable_sort(defense.begin(), defense.end(),
                      [](Demand const& a, Demand const& b)
                      { return a.emergency > b.emergency; });
@@ -1097,10 +1166,25 @@ void BgTeamCoordinator::PlanNodeRace(TeamPlanContext& ctx)
                 h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
                 c.cost += float(h % 400u) / 100.0f - 2.0f;      // +-2, against the 8 / 2 / 0.05-per-yard cost terms
                 c.weight += int((h >> 12) % 3u);
+                // A base the team is already marching on stays the target: with fewer groups at once, a small change in the cost would
+                // otherwise turn a whole group round on the way.
+                if (ctx.type_id == 3)
+                {
+                    int marching = 0;
+                    for (auto const& m : ctx.members)
+                        if (auto prev = orders_.find(m.guid_low); prev != orders_.end() && prev->second.kind == BgOrder::AttackNode &&
+                            prev->second.squad == 1 && Dist2(prev->second.x, prev->second.y, c.x, c.y) < kStickyRadius * kStickyRadius)
+                            ++marching;
+                    if (marching >= 3) c.cost -= 4.0f;
+                }
             }
             std::sort(split_cands.begin(), split_cands.end(),
                       [](SplitCand const& a, SplitCand const& b) { return a.cost < b.cost; });
-            if (split_cands.size() > (av ? 2u : 4u)) split_cands.resize(av ? 2u : 4u);
+            size_t groups = av ? 2u : 4u;
+            if (ctx.type_id == 3)
+                groups = size_t(BgTactics::AttackGroups(free_count, std::any_of(ctx.nodes.begin(), ctx.nodes.end(),
+                    [](BgNodeState const& n) { return n.owner_team == 0; })));
+            if (split_cands.size() > groups) split_cands.resize(groups);
             int free_n = 0, weight_sum = 0;
             for (auto const& m : ctx.members)
                 if (!m.assigned && m.alive && !m.is_carrier) ++free_n;
@@ -1183,7 +1267,17 @@ void BgTeamCoordinator::PlanNodeRace(TeamPlanContext& ctx)
         if (!PosSet(tx, ty))
         {
             // We own everything (or no takeable node). AV (mod-playerbots AV_BOSS_WAIT): wait next to the enemy general, so the team is
-            // in place when the push opens. Elsewhere leave the remainder unordered; legacy roamers patrol well.
+            // in place when the push opens. Arathi Basin: the rest camps at our own bases, those under attack first. Elsewhere leave the
+            // remainder unordered; legacy roamers patrol well.
+            if (ctx.type_id == 3 && !defense.empty())
+                for (size_t k = 0;; ++k)
+                {
+                    Demand const& d = defense[k % defense.size()];
+                    int const pick = PickNearest(ctx.members, BgOrder::DefendNode, d.x, d.y, /*healer_bias=*/0, /*allow_carrier=*/false);
+                    if (pick < 0) break;
+                    AssignOrder(ctx.members[pick].guid_low, BgOrder::DefendNode, d.x, d.y, d.z);
+                    ctx.members[pick].assigned = true;
+                }
             if (ctx.type_id == 1)
             {
                 auto const bw = BgAvPlan::BossWait(ctx.team);
@@ -1238,6 +1332,17 @@ bool BgTeamCoordinator::AvAssaultGo(TeamPlanContext const& ctx, AvGate& gate, ui
         stage_to_target = std::min(stage_to_target, std::sqrt(Dist2(stage_x, stage_y, t.first, t.second)));
         sig = (sig ^ (uint64(uint32(int32(t.first))) << 32 | uint32(int32(t.second)))) * 1099511628211ull;
     }
+    // How long a fighting group has stood at the waiting spot (0 while there is none).
+    auto group_since = [&](int at_spot) -> uint32
+    {
+        if (at_spot < BgAvPlan::GatherGroup(squad))
+        {
+            gate.group.erase(key);
+            return 0u;
+        }
+        uint32 const since = gate.group.emplace(key, ctx.in_progress_ms).first->second;
+        return ctx.in_progress_ms >= since ? ctx.in_progress_ms - since : 0u;
+    };
     if (auto const went = gate.go.find(key); went != gate.go.end())
     {
         // The latched squad moved on to a new target (a node taken): the walk there gets its grace again.
@@ -1265,6 +1370,7 @@ bool BgTeamCoordinator::AvAssaultGo(TeamPlanContext const& ctx, AvGate& gate, ui
             gate.targets.erase(key);
             gate.count.erase(key);
             gate.rise.erase(key);
+            gate.group.erase(key);
             gate.wait[key] = ctx.in_progress_ms;
             wiped = true;
         }
@@ -1278,9 +1384,11 @@ bool BgTeamCoordinator::AvAssaultGo(TeamPlanContext const& ctx, AvGate& gate, ui
             uint32& rise_ms = gate.rise.emplace(key, ctx.in_progress_ms).first->second;
             if (uint32(back) > last_back) rise_ms = ctx.in_progress_ms;
             last_back = uint32(back);
-            if (BgAvPlan::WaveReinforce(back, ctx.in_progress_ms >= rise_ms ? ctx.in_progress_ms - rise_ms : 0u))
+            if (BgAvPlan::WaveReinforce(back, ctx.in_progress_ms >= rise_ms ? ctx.in_progress_ms - rise_ms : 0u) ||
+                BgAvPlan::GatherLongEnough(back, squad, group_since(back)))
             {
                 went->second = ctx.in_progress_ms;
+                gate.group.erase(key);
                 gate.count.erase(key);
                 gate.rise.erase(key);
                 TC_LOG_INFO("playerbot.v2", "[bgcoord] bg_type={} instance={} team={} {} assault: next wave of {} goes from the waiting spot",
@@ -1300,15 +1408,17 @@ bool BgTeamCoordinator::AvAssaultGo(TeamPlanContext const& ctx, AvGate& gate, ui
         if (uint32(at_stage) > last_count) rise_ms = ctx.in_progress_ms;
         last_count = uint32(at_stage);
         uint32 const since_arrival = ctx.in_progress_ms >= rise_ms ? ctx.in_progress_ms - rise_ms : 0u;
-        if (BgAvPlan::CaptainGather(at_stage, false, waited, squad, since_arrival))
+        uint32 const grouped = group_since(at_stage);
+        if (BgAvPlan::CaptainGather(at_stage, false, waited, squad, since_arrival) || BgAvPlan::GatherLongEnough(at_stage, squad, grouped))
         {
+            gate.group.erase(key);
             gate.go[key] = ctx.in_progress_ms;
             gate.targets[key] = sig;
             gate.wait.erase(key);
             gate.count.erase(key);
             gate.rise.erase(key);
-            TC_LOG_INFO("playerbot.v2", "[bgcoord] bg_type={} instance={} team={} {} assault goes: {} at the waiting spot, squad {}",
-                        ctx.type_id, ctx.instance_id, ctx.team, what, at_stage, squad);
+            TC_LOG_INFO("playerbot.v2", "[bgcoord] bg_type={} instance={} team={} {} assault goes: {} at the waiting spot, squad {}, gathered {} s, as a group {} s",
+                        ctx.type_id, ctx.instance_id, ctx.team, what, at_stage, squad, waited / 1000u, grouped / 1000u);
         }
     }
     return gate.go.find(key) != gate.go.end();
@@ -1659,6 +1769,8 @@ void BgTeamCoordinator::Update(uint32 now_ms)
         it = buckets.count(it->first) ? std::next(it) : endgame_commit_.erase(it);
     for (auto it = standoff_since_.begin(); it != standoff_since_.end();)
         it = buckets.count(it->first) ? std::next(it) : standoff_since_.erase(it);
+    for (auto it = raid_gate_.begin(); it != raid_gate_.end();)
+        it = buckets.count(it->first) ? std::next(it) : raid_gate_.erase(it);
     for (auto it = mid_state_.begin(); it != mid_state_.end();)
         it = buckets.count(it->first) ? std::next(it) : mid_state_.erase(it);
     for (auto it = captain_wipes_.begin(); it != captain_wipes_.end();)

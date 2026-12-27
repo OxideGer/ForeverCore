@@ -520,28 +520,30 @@ inline bool FollowLaneWaypoints(uint16_t bg_type, std::vector<LanePoint> const& 
         if (w[next].drop)
         {
             float const ax = w[next].x - bx, ay = w[next].y - by;
-            // Landed short: down from the ledge, at the landing's level but not on the landing point. The drop is over; the old test
-            // (within 3.5 y of the landing) kept such a bot "in the air" and gave it the landing as a drop target, a drop the move API
-            // refuses below a 4 y fall, so it stood there (WSG soak on 247: Jacelia came down the Horde-side slope at (1066,1396,325),
-            // 10 y short of the landing (1077,1396,324), every move refused for 154 s).
-            bool const landed_short = bz < w[bi].z - 3.0f && std::fabs(w[next].z - bz) < 4.0f && ax * ax + ay * ay < 20.0f * 20.0f;
-            if ((ax * ax + ay * ay < kLedgeR * kLedgeR && std::fabs(w[next].z - bz) < 4.0f) || landed_short)
+            float const land2 = ax * ax + ay * ay;
+            // Landed: on the landing point itself. The landing is the first spot of the leg the navmesh knows, so the next leg is only
+            // asked for from there. A 3.5 y radius counted a bot at (1074,1396,326) as landed; the slope has no navmesh and every pathed
+            // move from it failed (WSG 40v40 on the beta, 2026-12-26: 133 stays of 30 s and more, the longest 12 minutes).
+            if (land2 < 2.0f * 2.0f && std::fabs(w[next].z - bz) < 4.0f)
             {
                 if (next + 1 >= n) return false;          // landed at the chain's end: on to the goal
                 ++next;                                    // landed: the leg after the landing
                 nx = w[next].x; ny = w[next].y; nz = w[next].z;
                 return true;
             }
-        }
-        if (w[next].drop)
-        {
-            // On a drop leg: at the ledge (or already below it, in the air) the landing is the target and the drop is committed;
-            // away from it the target is the ledge.
-            float const lx = w[bi].x - bx, ly = w[bi].y - by;
-            bool const at_ledge = lx * lx + ly * ly < kLedgeR * kLedgeR || bz < w[bi].z - 3.0f;
-            if (at_ledge)
+            nx = w[next].x; ny = w[next].y; nz = w[next].z;
+            if (bz < w[bi].z - 3.0f)
             {
-                nx = w[next].x; ny = w[next].y; nz = w[next].z;
+                // Off the ledge but not on the landing: the jump was cut short and the bot hangs on the slope. A new drop from there
+                // ended where it began (same log: (1070.2,1396.3,328.7) over and over), so it walks the rest straight. In the air the
+                // move API ignores this move. Further away the bot is on the field below and paths to the landing.
+                if (approach && land2 < 25.0f * 25.0f) *approach = true;
+                return true;
+            }
+            // Up on the ridge: at the ledge the drop is committed, away from it the target is the ledge.
+            float const lx = w[bi].x - bx, ly = w[bi].y - by;
+            if (lx * lx + ly * ly < kLedgeR * kLedgeR)
+            {
                 if (drop) *drop = true;
             }
             else
@@ -563,6 +565,20 @@ inline bool FollowLaneWaypoints(uint16_t bg_type, std::vector<LanePoint> const& 
                 return true;
             }
         }
+        // A goal short of the next lane point (the middle, a graveyard) is not walked past: the recorded paths lead to it from here.
+        // Following on carried the bot beyond the goal, where the opposite lane sent it back.
+        auto const past_goal = [&](size_t i) { return east ? w[i].x > tx + 15.0f : w[i].x < tx - 15.0f; };
+        if (past_goal(next))
+            return false;
+        // The last lane point before the goal is left once it is near, for good: from the first step beside the lane the bot would
+        // otherwise be called back to that point, and swing between the two.
+        float const px = w[next].x - bx, py = w[next].y - by;
+        if (next + 1 < n && !w[next + 1].drop && past_goal(next + 1) && px * px + py * py < 45.0f * 45.0f)
+            return false;
+        // Beside the lane rather than on it: join it along the recorded paths. A straight request from the Alliance graveyard to the
+        // ramp point (1417,1460) ended at the rock at (1421,1521,347) for up to 13 minutes.
+        if (best > 20.0f * 20.0f && NextWaypoint(bg_type, bx, by, bz, w[next].x, w[next].y, w[next].z, lookahead, nx, ny, nz, variant))
+            return true;
         nx = w[next].x; ny = w[next].y; nz = w[next].z;
         if (approach && next + 1 < n && w[next + 1].drop && ex * ex + ey * ey < 10.0f * 10.0f) *approach = true;
         return true;
@@ -576,7 +592,6 @@ inline bool FollowLaneWaypoints(uint16_t bg_type, std::vector<LanePoint> const& 
         }
         return true;
     }
-    (void)tx; (void)ty; (void)tz;
     return false;
 }
 
@@ -591,8 +606,42 @@ inline bool NextWaypointLane(uint16_t bg_type, float bx, float by, float bz, flo
     if (drop) *drop = false;
     if (approach) *approach = false;
     if (lane && lane->waypoints)
-        return FollowLaneWaypoints(bg_type, *lane->waypoints, tx > bx, bx, by, bz, tx, ty, tz, lookahead, nx, ny, nz, variant, drop, approach);
-    char const* const lane_path = lane ? lane->path : nullptr;
+    {
+        // A goal close by on the same level needs no lane. Past the lane (or beside it) the recorded paths take over, never one long
+        // straight request across the map.
+        bool const near_goal = (tx - bx) * (tx - bx) + (ty - by) * (ty - by) < 40.0f * 40.0f && std::fabs(tz - bz) < 8.0f;
+        // Across the open middle of Warsong Gulch (no walls between x 1140 and 1330) straight to the goal: the recorded paths lead round
+        // the edge of the field there, and a bot 65 y from its goal in the middle circled over them without arriving.
+        auto const in_middle = [](float px) { return px > 1140.0f && px < 1330.0f; };
+        if (bg_type == 2 && in_middle(bx) && in_middle(tx) && std::fabs(tz - bz) < 15.0f &&
+            (tx - bx) * (tx - bx) + (ty - by) * (ty - by) < 120.0f * 120.0f)
+        {
+            if (drop) *drop = false;
+            if (approach) *approach = false;
+            nx = tx; ny = ty; nz = tz;
+            return true;
+        }
+        if (!near_goal &&
+            FollowLaneWaypoints(bg_type, *lane->waypoints, tx > bx, bx, by, bz, tx, ty, tz, lookahead, nx, ny, nz, variant, drop, approach))
+        {
+            // The lanes end in the flag rooms. For a goal elsewhere in a base (a graveyard, the ramp) only the drop off the ridge is
+            // taken from the lane, the rest is the recorded paths' (their variants spread the bots too): lane and paths disagree on
+            // the way there, and a bot changing between them turned round for good. The choice rests on the goal, not on a distance
+            // the bot crosses back and forth.
+            if (bg_type != 2 || in_middle(tx) || tx < 950.0f || tx > 1505.0f)
+                return true;
+            auto const& w = *lane->waypoints;
+            for (size_t i = 1; i < w.size(); ++i)
+                if (w[i].drop && (nx == w[i].x || nx == w[i - 1].x) &&
+                    (w[i - 1].x - bx) * (w[i - 1].x - bx) + (w[i - 1].y - by) * (w[i - 1].y - by) < 40.0f * 40.0f)
+                    return true;
+        }
+        if (drop) *drop = false;
+        if (approach) *approach = false;
+        return NextWaypoint(bg_type, bx, by, bz, tx, ty, tz, lookahead, nx, ny, nz, variant);
+    }
+    // A forced recorded path crosses the whole field: only for a run to a flag room, not for a goal on the way.
+    char const* const lane_path = lane && (bg_type != 2 || tx < 950.0f || tx > 1505.0f) ? lane->path : nullptr;
     if (lane_path)
         if (Graph const* g = GraphFor(bg_type); g && g->size() > 0)
         {
@@ -642,7 +691,10 @@ inline bool NextWaypointLane(uint16_t bg_type, float bx, float by, float bz, flo
                         nx = p.x; ny = p.y; nz = p.z;
                         return true;
                     }
-                    if (k < 0 && d_from > d_first + 12.0f)
+                    // Only when the entry lies ahead: a bot in the middle of the field was sent back to it and turned round on the way.
+                    float const entry_x = g->Point(first).x;
+                    bool const entry_ahead = tx > bx ? entry_x > bx - 15.0f : entry_x < bx + 15.0f;
+                    if (k < 0 && entry_ahead && d_from > d_first + 12.0f)
                     {
                         RoutePoint const& v = g->Point(first);
                         return NextWaypoint(bg_type, bx, by, bz, v.x, v.y, v.z, lookahead, nx, ny, nz, 0) ||

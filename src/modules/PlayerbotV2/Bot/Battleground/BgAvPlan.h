@@ -29,6 +29,15 @@ namespace Playerbot::BgAvPlan
         return latched || at_stage >= quorum ||
                (at_stage >= cap_min && waited_ms >= kCaptainGatherMaxMs && since_arrival_ms >= kGatherSettleMs);
     }
+    // Longest wait once a fighting group stands at the spot. The settle rule above starts again with every straggler, so a squad that came
+    // back from the graveyard one by one waited 270 s in the middle of the valley (beta 2026-12-27, the user: "the bots stand in the middle
+    // until the other faction crosses their way"). A quarter of the squad, five at least, goes after kGatherGroupMaxMs whoever still comes.
+    constexpr uint32_t kGatherGroupMaxMs = 40000;
+    constexpr int GatherGroup(int squad) { return squad / 4 > kCaptainGatherCount ? squad / 4 : kCaptainGatherCount; }
+    constexpr bool GatherLongEnough(int at_stage, int squad, uint32_t group_since_ms)
+    {
+        return at_stage >= GatherGroup(squad) && group_since_ms >= kGatherGroupMaxMs;
+    }
     // ike3 sends the non-supporters (60-80 %) at the captain, mod-playerbots 90 %. The supporters (garrisons, the valley brawl, Snowfall,
     // mine bosses) may only take what is left over: in AV 249 they took them first and the captain squad was whoever remained, a handful
     // of bots against the captain, two lieutenants and the garrison.

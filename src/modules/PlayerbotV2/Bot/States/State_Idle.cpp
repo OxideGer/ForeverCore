@@ -32,6 +32,7 @@
 #include "Bot/Battleground/BgWaypointRoutes.h"
 #include "Bot/Battleground/BgAvPlan.h"
 #include "Bot/Battleground/BgTargetPick.h"
+#include "Bot/Battleground/BgCaptureClaims.h"
 #include "Bot/Battleground/BgTactics.h"
 #include "Group/GroupSnapshot.h"
 #include "../Services.h"
@@ -7658,6 +7659,16 @@ static void BgRouteMove(BotSnapshotView const& s, BotAI const& ai, BotIntentEmit
                                    (s.raw().bg.score_alliance + s.raw().bg.score_horde) * 3u) % uint32(BgRoutes::Graph::kVariants));
     // A flag carrier always flanks: variant 0 is the plain shortest lane its chasers expect.
     int carrier_variant = s.bg_friendly_flag_carrier() == s.guid() ? 1 + route_variant % (BgRoutes::Graph::kVariants - 1) : route_variant;
+    // The Warsong raid (runners, their escorts, the gathering) takes one lane per team, another one every three minutes and after every
+    // capture: on a lane each they crossed the middle one by one and met the whole enemy team alone.
+    uint8 const ord_kind = s.raw().bg.order.kind;
+    bool const raid_march = s.raw().bg.current_type_id == 2 && s.bg_friendly_flag_carrier() != s.guid() &&
+        (ord_kind == BgState::BgOrder::PickupFlag || ord_kind == BgState::BgOrder::EscortFC ||
+         (ord_kind == BgState::BgOrder::AttackNode && s.raw().bg.order.squad == BgState::BgOrder::kSquadRaid));
+    uint32 const raid_selector = ((s.raw().bg.in_progress_ms / 180000u) * 5u + (s.raw().bg.score_alliance + s.raw().bg.score_horde) * 3u +
+                                  (x < bx ? 0u : 1u)) * 2246822519u >> 9;
+    if (raid_march)
+        carrier_variant = int(raid_selector % uint32(BgRoutes::Graph::kVariants));
     // AV assault squads (the captain, the general, a node assault: they gather and go in together) walk one route, the plain shortest
     // one: bot-only AV 262 / 263, from Snowfall 2 of the 8 variants take the river road to Drek'Thar and the others the Iceblood road,
     // so a quarter of the squad split off and the rest arrived strung out (16 bots over 250 yd six minutes after the go).
@@ -7683,7 +7694,8 @@ static void BgRouteMove(BotSnapshotView const& s, BotAI const& ai, BotIntentEmit
     // field, picked by a per-bot hash that shifts with each cap. Flag carriers only take the flanking lanes (a defended flag room is
     // not entered through the mid line). The lane is forced through its recorded path by BgRoutes::NextWaypointLane.
     bool const is_carrier = s.bg_friendly_flag_carrier() == s.guid();
-    uint32 const lane_selector = (uint32(s.guid().GetCounter()) * 2246822519u >> 9) + (s.raw().bg.score_alliance + s.raw().bg.score_horde) * 7u;
+    uint32 const lane_selector = raid_march ? raid_selector
+        : (uint32(s.guid().GetCounter()) * 2246822519u >> 9) + (s.raw().bg.score_alliance + s.raw().bg.score_horde) * 7u;
     auto const& lanes_here = BgRoutes::LanesFor(s.raw().bg.current_type_id, x > bx, is_carrier);
     BgRoutes::Lane const* lane = BgRoutes::PickLane(lanes_here, lane_selector);
     // Lane variety is for open travel. A bot on the graveyard ridge with enemy players at the foot of the drop goes over the ledge to
@@ -7706,7 +7718,11 @@ static void BgRouteMove(BotSnapshotView const& s, BotAI const& ai, BotIntentEmit
                 for (auto const& e : s.nearby_enemies())
                     if (e.guid == efc && e.hp > 0) { fight_below = true; break; }
             }
-            if (fight_below && lane != ridge)
+            // From the graveyard itself everybody with a far goal takes the drop, as players do after a resurrection: the other lanes
+            // start inside the base, and the bots that got one stood at the rock above the ledge (beta, 2026-12-26).
+            bool const from_graveyard = (x - bx) * (x - bx) + (y - by) * (y - by) > 60.0f * 60.0f &&
+                BgRoutes::RidgeDropAbove(lanes_here, lane_selector, bx, by, bz, 40.0f) != nullptr;
+            if ((fight_below || from_graveyard) && lane != ridge)
                 lane = ridge;
         }
     }
@@ -7747,6 +7763,11 @@ static void BgRouteMove(BotSnapshotView const& s, BotAI const& ai, BotIntentEmit
     }
     else
         emit.move_to(x, y, z, run);
+}
+
+void BgMarchTo(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& emit, float x, float y, float z)
+{
+    BgRouteMove(s, ai, emit, x, y, z, /*run=*/true);
 }
 
 // ---------- Shared BG carrier-homeward resolution (BUG BG-P0a) ----------
@@ -7901,6 +7922,45 @@ bool BgTryUseObjectiveGo(BotSnapshotView const& s, BotAI& ai,
         float dx = go->x - self_x;
         float dy = go->y - self_y;
         const float go_dsq = dx * dx + dy * dy;
+        // One bot captures, the others cover it (BgCaptureClaims). Checked before the walk to the pole, so they do not crowd it at all.
+        bool const banner = go->go_type == /*GAMEOBJECT_TYPE_BUTTON*/ 1 || go->go_type == /*GAMEOBJECT_TYPE_GOOBER*/ 10;
+        if (banner && go_dsq <= 26.0f * 26.0f)
+        {
+            bool ours = false;
+            for (auto const& n : s.bg_node_states())
+                if ((n.x - go->x) * (n.x - go->x) + (n.y - go->y) * (n.y - go->y) < 9.0f && n.owner_team == my_team_id)
+                { ours = true; break; }
+            if (!ours && BgCaptureClaims::Instance().TakenByOther(s.raw().position.instance_id, my_team_id, go->x, go->y,
+                                                                 s.guid().GetCounter(), GameTime::GetGameTimeMS()))
+            {
+                // Only who is sent here covers; who passes by goes on. A fight goes first.
+                auto const& ord = s.raw().bg.order;
+                bool const sent_here = ord.kind == BgState::BgOrder::None ||
+                    (ord.x - go->x) * (ord.x - go->x) + (ord.y - go->y) * (ord.y - go->y) <= 30.0f * 30.0f;
+                bool enemy_near = s.in_combat();
+                for (auto const& e : s.nearby_enemies())
+                    if (e.is_player && e.hp > 0 && (e.x - go->x) * (e.x - go->x) + (e.y - go->y) * (e.y - go->y) < 40.0f * 40.0f)
+                    { enemy_near = true; break; }
+                if (enemy_near || !sent_here)
+                    continue;
+                // Arathi Basin has open ground round its banners; in an Alterac Valley tower the bot stays where it is.
+                float cx = self_x, cy = self_y;
+                if (s.raw().bg.current_type_id == 3)
+                    BgCoverSpot(go->x, go->y, s.guid().GetCounter(), cx, cy);
+                const uint32 cover_now = GameTime::GetGameTimeMS();
+                const uint64 cover_key = 0xC0BE00000000ull | uint64(uint32(go->guid.GetCounter()));
+                if ((cx - self_x) * (cx - self_x) + (cy - self_y) * (cy - self_y) > 9.0f)
+                {
+                    if (!ai.action_recently_tried(BotAI::ActionKind::BgOrderMove, cover_key, cover_now))
+                    {
+                        emit.move_to(cx, cy, go->z, /*run=*/true);
+                        ai.note_action_retry(BotAI::ActionKind::BgOrderMove, cover_key, cover_now);
+                    }
+                }
+                ai.set_last_rule_fired("idle:bg_capture_cover");
+                return true;
+            }
+        }
         // 12y outer threshold closes the dead-zone between the
         // Attacker/Defender arrival radii (10y/15y) and the 5y use radius
         // (BG audit N08/N16).
@@ -7950,6 +8010,11 @@ bool BgTryUseObjectiveGo(BotSnapshotView const& s, BotAI& ai,
             if (odx * odx + ody * ody < 100.0f)   // within 10y of OUR pedestal
                 continue;
         }
+        // Free: this bot takes it. A bot in a fight cannot channel, so it does not keep the banner from the others.
+        if (banner && !s.in_combat() &&
+            !BgCaptureClaims::Instance().TryClaim(s.raw().position.instance_id, my_team_id, go->x, go->y, s.guid().GetCounter(),
+                                                  GameTime::GetGameTimeMS()))
+            continue;
         if (go_dsq > 25.0f) // 5-12y: walk the last meters
         {
             // 2026-10-08 (AB test: "Kimara runs away while I Shadow Bolt her"): a bot under attack by a player does not walk off to a
@@ -15584,6 +15649,7 @@ bool BgDispatch(BotSnapshotView const& s, BotAI& ai,
         }
         if (near_objective_go && s.is_casting() && s.is_alive() && !s.in_combat())
         {
+            BgCaptureClaims::Instance().RenewOwn(s.guid().GetCounter(), GameTime::GetGameTimeMS());
             ai.set_last_rule_fired("idle:bg_capture_hold");
             return true;
         }
@@ -16897,12 +16963,18 @@ bool BgDispatch(BotSnapshotView const& s, BotAI& ai,
             // The owner, WSG test: bots ran past enemies to the flag. Ordered bots now fight within 25 y as well; only the bot sent to
             // pick up a flag stays at 12 y (one runner stays focused, the escorts and everyone else peel off).
             float const eng_range =
-                (eng_has_order && s.raw().bg.order.kind == BgState::BgOrder::PickupFlag) ? 24.0f
+                (eng_has_order && s.raw().bg.order.kind == BgState::BgOrder::PickupFlag) ? 14.0f
+                // The raid on the flag room and the carrier's escort stay together: they fight who is at them, the middle group and the
+                // hunters take the rest. At the full range every escort stopped for the first enemy and the runner arrived alone.
+                : (s.raw().bg.order.kind == BgState::BgOrder::EscortFC ||
+                   (s.raw().bg.order.kind == BgState::BgOrder::AttackNode && s.raw().bg.order.squad == BgState::BgOrder::kSquadRaid)) ? 20.0f
                 : (s.raw().bg.current_type_id == 1 && s.raw().bg.status == 3) ? BgAvPlan::AggroRange(s.raw().bg.in_progress_ms)   // ike3 AV aggro 40 -> 10 yd
                 : (my_role == BgRole::Healer ? 36.0f : BgTargetPick::kBgEngageRange);   // playtest 2026-10-09: bigger radius. The snapshot scans this far in a BG; healers close a bit less
             float self_x = 0.f, self_y = 0.f, self_z = 0.f;
             s.position(self_x, self_y, self_z);
             const bool eng_ranged = IsRangedSpec(s.cls(), uint16(s.spec()));
+            // A guard camps at its post: only who comes near it, and first of all who stands at the flag (BgTactics::GuardMayEngage).
+            bool const eng_guard = s.raw().bg.order.kind == BgState::BgOrder::DefendNode;
             NearbyUnit const* closest = nullptr;
             float best_dsq = std::numeric_limits<float>::max();
             for (auto const& e : s.nearby_enemies())
@@ -16914,6 +16986,13 @@ bool BgDispatch(BotSnapshotView const& s, BotAI& ai,
                 float dy = e.y - self_y;
                 float dsq = dx * dx + dy * dy;
                 if (dsq > eng_range * eng_range) continue;  // PvP engage range
+                float post_dist = 0.f;
+                if (eng_guard)
+                {
+                    float const pdx = e.x - s.raw().bg.order.x, pdy = e.y - s.raw().bg.order.y;
+                    post_dist = std::sqrt(pdx * pdx + pdy * pdy);
+                    if (!BgTactics::GuardMayEngage(post_dist, std::sqrt(dsq))) continue;
+                }
                 // A creature only when it already fights us or a teammate, or is the order's target (BgTargetPick::CreatureWorthOpening):
                 // the bot does not pull Korrak or a garrison on its own on the way to its order.
                 if (!e.guid.IsPlayer() &&
@@ -16921,7 +17000,8 @@ bool BgDispatch(BotSnapshotView const& s, BotAI& ai,
                     continue;
                 // Players over mobs (AV/IoC creatures): the fight the owner wants is player vs player. A mob only counts as 'closer'
                 // by 20 y so a guard next to the bot does not hide a player behind it.
-                float const eng_score = dsq + (e.guid.IsPlayer() ? 0.f : 400.f);
+                float const eng_score = dsq + (e.guid.IsPlayer() ? 0.f : 400.f) -
+                    (eng_guard && e.guid.IsPlayer() && post_dist <= BgTactics::kFlagTakerRadius ? 10000.f : 0.f);
                 if (eng_score < best_dsq) { best_dsq = eng_score; closest = &e; }
             }
             // An enemy below the graveyard ridge: a chase would path the long way round the back (there is no navmesh link down the
@@ -17056,6 +17136,29 @@ bool BgDispatch(BotSnapshotView const& s, BotAI& ai,
                 {
                     float const esc_d =
                         ai.effective_role(s) == Role::Healer ? 12.0f : 5.0f;
+                    // Follow only a carrier in reach. One across the map (the escort comes from the graveyard) is reached over the
+                    // recorded paths first: a follow is one path request, and the navmesh gives no usable path that long.
+                    bool in_reach = false;
+                    for (auto const& f : s.nearby_friends())
+                        if (f.guid == fc)
+                        {
+                            float const fdx = f.x - self_x, fdy = f.y - self_y;
+                            in_reach = fdx * fdx + fdy * fdy < 40.0f * 40.0f;
+                            break;
+                        }
+                    if (!in_reach && (ord.x != 0.f || ord.y != 0.f))
+                    {
+                        const uint32 e_now = GameTime::GetGameTimeMS();
+                        const uint64 e_key = (uint64(ord.kind) << 48) | (uint64(uint16(int16(ord.x / 24.f))) << 16) |
+                                              uint64(uint16(int16(ord.y / 24.f)));
+                        if (!ai.action_recently_tried(BotAI::ActionKind::BgOrderMove, e_key, e_now))
+                        {
+                            BgRouteMove(s, ai, emit, ord.x, ord.y, ord.z, /*run=*/true);
+                            ai.note_action_retry(BotAI::ActionKind::BgOrderMove, e_key, e_now);
+                        }
+                        ai.set_last_rule_fired("idle:bg_order_escort_join");
+                        return true;
+                    }
                     emit.follow(fc, esc_d);
                     ai.set_last_rule_fired("idle:bg_order_escort");
                     return true;
@@ -17095,7 +17198,7 @@ bool BgDispatch(BotSnapshotView const& s, BotAI& ai,
                     if (!ai.action_recently_tried(
                             BotAI::ActionKind::BgOrderMove, h_key, h_now))
                     {
-                        emit.move_to(hx, hy, hz, /*run=*/true);
+                        BgRouteMove(s, ai, emit, hx, hy, hz, /*run=*/true);
                         ai.note_action_retry(BotAI::ActionKind::BgOrderMove,
                                              h_key, h_now);
                     }
@@ -17254,11 +17357,31 @@ bool BgDispatch(BotSnapshotView const& s, BotAI& ai,
                         if (is_cc_by_ally(e)) continue;
                         const float fdx = e.x - self_x, fdy = e.y - self_y;
                         const float fd = fdx * fdx + fdy * fdy;
+                        if (ord.kind == BgOrd::DefendNode &&
+                            !BgTactics::GuardMayEngage(std::sqrt((e.x - ord.x) * (e.x - ord.x) + (e.y - ord.y) * (e.y - ord.y)), std::sqrt(fd)))
+                            continue;
                         if (fd < foe_dsq) { foe_dsq = fd; foe = &e; }
                     }
                     if (foe && emit.start_attack(foe->guid))
                     {
                         ai.set_last_rule_fired("idle:bg_order_engage");
+                        return true;
+                    }
+                }
+                // A guard with nobody to fight walks its round close to the flag instead of standing on one spot for minutes.
+                if (ord.kind == BgOrd::DefendNode && s.is_alive() && !s.is_casting() && !s.in_combat())
+                {
+                    const uint32 gd_now = GameTime::GetGameTimeMS();
+                    const uint32 gd_step = (gd_now + uint32(s.guid().GetCounter() * 977u) % 12000u) / 12000u;   // a new spot every 12 s
+                    const uint64 gd_key = 0x6D0000000000ull | uint64(gd_step);
+                    if (!ai.action_recently_tried(BotAI::ActionKind::BgOrderMove, gd_key, gd_now))
+                    {
+                        const uint32 h = (uint32(s.guid().GetCounter()) * 40503u) ^ (gd_step * 2246822519u);
+                        const float ang = float(h % 628u) / 100.0f;
+                        const float rad = 4.0f + float((h >> 10) % 6u);
+                        BgRouteMove(s, ai, emit, ord.x + std::cos(ang) * rad, ord.y + std::sin(ang) * rad, ord.z, /*run=*/false);
+                        ai.note_action_retry(BotAI::ActionKind::BgOrderMove, gd_key, gd_now);
+                        ai.set_last_rule_fired("idle:bg_guard_round");
                         return true;
                     }
                 }

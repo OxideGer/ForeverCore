@@ -241,6 +241,9 @@ bool BgCarrierHomeward(BotSnapshotView const& s, BotAI& ai,
 // CanUseBattlegroundObject has no combat check; modern caps are instant, not
 // channeled). The defended-flagroom combat-gate was the #1 "no bot picks up
 // a flag" blocker. is_alive / casting gating is the caller's responsibility.
+// March over the recorded battleground paths (lanes, ridge drop); the plain move where there is no route.
+void BgMarchTo(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& emit, float x, float y, float z);
+
 bool BgTryUseObjectiveGo(BotSnapshotView const& s, BotAI& ai,
                          BotIntentEmitter& emit,
                          BattlegroundAdvice const& bg_advice);

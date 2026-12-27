@@ -91,6 +91,64 @@ namespace Playerbot::BgTactics
         return total_nodes > 0 && owned_nodes >= total_nodes && contested_nodes == 0;
     }
 
+    // Arathi Basin: how many bases the free attackers go for at once. While neutral bases are left (the opening) they spread over up to
+    // four; after that they move as groups of about six, since one or two bots at a time lose every fight at a held base.
+    constexpr int kAttackGroupSize = 6;
+
+    inline int AttackGroups(int free_attackers, bool neutral_left)
+    {
+        int const by_size = free_attackers / kAttackGroupSize;
+        if (neutral_left)
+            return by_size > 4 ? 4 : (free_attackers < 4 ? 1 : 4);
+        return by_size < 1 ? 1 : (by_size > 4 ? 4 : by_size);
+    }
+
+    // Arathi Basin: bots at a held base, and bots sent to a base the enemy is taking. Both follow the enemies seen there, one more than
+    // they are, up to a share of the team, so a large team answers a large attack. A quiet base keeps a camp of one in seven (the user,
+    // 2026-12-27: bots shall camp at the flag and keep others from taking it).
+    inline int GuardQuota(int enemies_near, int team_size)
+    {
+        int const cap = team_size / 5 < 3 ? 3 : team_size / 5;
+        int const camp = team_size / 7 < 1 ? 1 : team_size / 7;
+        int const want = enemies_near + 1 > camp ? enemies_near + 1 : camp;
+        return want > cap ? cap : want;
+    }
+
+    // Alterac Valley: bots at a held tower or graveyard. There are up to fifteen of them, so a quiet one gets two only in a large team.
+    inline int GuardQuotaAv(int enemies_near, int team_size)
+    {
+        int const camp = team_size >= 30 ? 2 : 1;
+        int const want = enemies_near > camp ? enemies_near : camp;
+        return want > 3 ? 3 : want;
+    }
+
+    // A guard camps at its post (flag, base, tower): it fights who comes near the post or stands right at the guard, and does not let
+    // itself be drawn away. Beyond kGuardReturnMax it is still on its way to the post and fights as any other bot does.
+    constexpr float kGuardPostRadius = 35.0f;
+    constexpr float kGuardSelfRadius = 20.0f;
+    constexpr float kGuardLeash = 45.0f;
+    constexpr float kGuardReturnMax = 80.0f;
+    constexpr float kFlagTakerRadius = 10.0f;       // an enemy this near the post is about to take it: first target of every guard
+
+    inline bool GuardMayEngage(float enemy_to_post, float enemy_to_self)
+    {
+        return enemy_to_post <= kGuardPostRadius || enemy_to_self <= kGuardSelfRadius;
+    }
+
+    // `victim_to_post` < 0 = no victim in sight
+    inline bool GuardMustReturn(float self_to_post, float victim_to_post)
+    {
+        return self_to_post > kGuardLeash && self_to_post <= kGuardReturnMax &&
+               (victim_to_post < 0.f || victim_to_post > kGuardPostRadius);
+    }
+
+    inline int RescueQuota(int enemies_near, int team_size)
+    {
+        int const cap = team_size / 3 < 4 ? 4 : team_size / 3;
+        int const want = enemies_near + 1 < 2 ? 2 : enemies_near + 1;
+        return want > cap ? cap : want;
+    }
+
     // The lone pickup runner. A flag room is defended; the soak (WSG 2026-10-11, 8428be7c) shows pickup -> die -> drop loops, the same
     // runner lifting the flag four times and dying with it each time. The runner may rush the stand past enemies only with company:
     // at least kRunnerMinCompany friends within kRunnerCompanyRange. Without them it fights what is near (the escorts catch up, and the

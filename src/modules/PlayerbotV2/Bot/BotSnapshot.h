@@ -2568,6 +2568,7 @@ struct BgState
             Regroup     = 7,   // rally at x/y/z (GY-camp break, opening split)
             PushEndgame = 8,   // boss/gate push at x/y/z
         };
+        static constexpr uint8 kSquadRaid = 7;   // AttackNode: gathering for the raid on the enemy flag room (BgCtfPlan::RaidGo)
         uint8      kind = None;
         float      x = 0.f, y = 0.f, z = 0.f;
         ObjectGuid focus;          // carrier / kill-target when relevant

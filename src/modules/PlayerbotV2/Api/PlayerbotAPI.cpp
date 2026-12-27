@@ -9,6 +9,7 @@
 #include <optional>
 #include <ranges>
 #include <unordered_map>
+#include "../Bot/Battleground/BgCaptureClaims.h"
 #include "Api/ForeignClassSpell.h"
 #include "PlayerbotAPI.h"
 #include "Bot/SelfControl.h"   // SelfKeepsFacing
@@ -8468,6 +8469,25 @@ Result API::use_game_object(ObjectGuid go_guid)
                 return Result::Locked;
             }
         }
+        // A team mate whose capture cast is running on this banner, a player above all: it is theirs, and every bot sees it from now on.
+        if (Battleground* bgCap = p_->GetBattleground())
+            for (auto const& entry : bgCap->GetPlayers())
+            {
+                Player* other = ObjectAccessor::GetPlayer(*p_, entry.first);
+                if (!other || other == p_ || !other->IsAlive() || other->GetBGTeam() != p_->GetBGTeam() || !p_->IsWithinDist(other, 15.0f))
+                    continue;
+                Spell const* running = other->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                if (!running)
+                    running = other->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+                GameObject const* target = running ? running->m_targets.GetGOTarget() : nullptr;
+                if (!target || target->GetExactDist2d(obj) >= 3.0f)
+                    continue;
+                Playerbot::BgCaptureClaims::Instance().Force(p_->GetInstanceId(), p_->GetBGTeam() == ALLIANCE ? 1 : 2, obj->GetPositionX(),
+                    obj->GetPositionY(), other->GetGUID().GetCounter(), nowMs);
+                cap.startMs = 0;
+                cap.go = ObjectGuid::Empty;
+                return Result::Locked;
+            }
         bool const sameGo = cap.startMs != 0 && (cap.go == go_guid || cap.goPos.GetExactDist2d(obj) < 3.0f);
         bool const moved = sameGo && p_->GetExactDist2d(cap.pos) > 3.0f;
         bool const hurt = sameGo && p_->GetHealth() < cap.health;

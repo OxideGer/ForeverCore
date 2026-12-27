@@ -4175,6 +4175,25 @@ void DispatchInCombat(BotAI& ai,
             }
         }
 
+        // (1a) A guard does not let itself be drawn away from the flag, base or tower it camps at (BgTactics::GuardMustReturn).
+        if (!i_am_carrier && snapshot.is_alive() && !snapshot.is_casting() &&
+            snapshot.raw().bg.order.kind == BgState::BgOrder::DefendNode)
+        {
+            auto const& post = snapshot.raw().bg.order;
+            auto to_post = [&post](float px, float py) { return std::sqrt((px - post.x) * (px - post.x) + (py - post.y) * (py - post.y)); };
+            float victim_dist = -1.f;
+            for (auto const& e : snapshot.nearby_enemies())
+                if (e.guid == snapshot.victim() && e.hp > 0) { victim_dist = to_post(e.x, e.y); break; }
+            if (BgTactics::GuardMustReturn(to_post(bx, by), victim_dist))
+            {
+                if (!snapshot.victim().IsEmpty())
+                    emit.stop_attack();
+                States::BgMarchTo(snapshot, ai, emit, post.x, post.y, post.z);
+                ai.set_last_rule_fired("combat:bg_guard_return");
+                return;
+            }
+        }
+
         // (1) Escort stickiness (N28): an FCEscort that drifted >40y from
         // its carrier mid-skirmish abandons the duel and returns — the
         // carrier dying alone loses the match, the road kill doesn't.
@@ -4304,7 +4323,10 @@ void DispatchInCombat(BotAI& ai,
         {
             BattlegroundAdvice const& adv = ai.bg_advice_cache().cached;
             const uint8 br = snapshot.raw().bg.bg_role;
-            const bool carrier_seeker =
+            // An order beats the role from the roster rank: the runner is whoever holds the pickup order, and a bot ordered to guard,
+            // hunt or escort does not leave for the flag.
+            const uint8 ord_kind = snapshot.raw().bg.order.kind;
+            const bool carrier_seeker = ord_kind != BgState::BgOrder::None ? ord_kind == BgState::BgOrder::PickupFlag :
                 br == uint8(BgRole::FlagCarrier) ||
                 br == uint8(BgRole::Roamer)      ||
                 br == uint8(BgRole::FCEscort);
@@ -4354,8 +4376,11 @@ void DispatchInCombat(BotAI& ai,
                 }
                 if (fd2 > 144.0f && !adv_enemy_close)
                 {
-                    emit.move_to(adv.enemy_flag_x, adv.enemy_flag_y,
-                                 adv.enemy_flag_z, /*run=*/true);
+                    // The order's own point: a pickup order can also be for a flag on the ground.
+                    if (ord_kind == BgState::BgOrder::PickupFlag)
+                        States::BgMarchTo(snapshot, ai, emit, snapshot.raw().bg.order.x, snapshot.raw().bg.order.y, snapshot.raw().bg.order.z);
+                    else
+                        States::BgMarchTo(snapshot, ai, emit, adv.enemy_flag_x, adv.enemy_flag_y, adv.enemy_flag_z);
                     ai.set_last_rule_fired("combat:bg_fc_advance_flag");
                     return;
                 }
@@ -4546,8 +4571,23 @@ void DispatchInCombat(BotAI& ai,
                       switch_rule = "combat:bg_peel_fc_attacker"; }
                 }
             }
-            // Enemy healer focus within 30y.
-            if (switch_to.IsEmpty())
+            // A guard's first target is who stands at its flag: a hit interrupts the capture.
+            bool const guard_duty = snapshot.raw().bg.order.kind == BgState::BgOrder::DefendNode;
+            if (switch_to.IsEmpty() && guard_duty)
+            {
+                best_dsq = BgTactics::kFlagTakerRadius * BgTactics::kFlagTakerRadius;
+                for (auto const& e : snapshot.raw().combat.nearby_enemies)
+                {
+                    if (!e.is_player || e.hp <= 0 || e.is_cc_locked || e.untargetable) continue;
+                    const float dx = e.x - snapshot.raw().bg.order.x, dy = e.y - snapshot.raw().bg.order.y;
+                    const float dsq = dx * dx + dy * dy;
+                    if (dsq < best_dsq)
+                    { best_dsq = dsq; switch_to = e.guid;
+                      switch_rule = "combat:bg_guard_flag_taker"; }
+                }
+            }
+            // Enemy healer focus within 30y (a guard leaves healers away from its post alone).
+            if (switch_to.IsEmpty() && !guard_duty)
             {
                 best_dsq = 40.0f * 40.0f;
                 for (auto const& e : snapshot.raw().combat.nearby_enemies)

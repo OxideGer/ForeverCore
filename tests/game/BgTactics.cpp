@@ -91,3 +91,42 @@ TEST_CASE("Warsong Gulch: an escort returns to its runner when it has drifted aw
     CHECK(EscortMustReturn(-1.f, false));    // runner out of sight: follow it
     CHECK(!EscortMustReturn(-1.f, true));
 }
+
+TEST_CASE("Arathi Basin: attackers spread for the opening and move in groups afterwards", "[battleground]")
+{
+    CHECK(AttackGroups(15, true) == 4);
+    CHECK(AttackGroups(3, true) == 1);
+    CHECK(AttackGroups(10, false) == 1);
+    CHECK(AttackGroups(12, false) == 2);
+    CHECK(AttackGroups(38, false) == 4);
+    CHECK(AttackGroups(1, false) == 1);
+}
+
+TEST_CASE("Arathi Basin: guards and rescuers follow the size of the attack", "[battleground]")
+{
+    CHECK(GuardQuota(0, 10) == 1);
+    CHECK(GuardQuota(0, 15) == 2);
+    CHECK(GuardQuota(0, 40) == 5);
+    CHECK(GuardQuota(2, 15) == 3);
+    CHECK(GuardQuota(9, 15) == 3);
+    CHECK(GuardQuota(9, 40) == 8);
+    CHECK(RescueQuota(0, 15) == 2);
+    CHECK(RescueQuota(9, 15) == 5);
+    CHECK(RescueQuota(9, 40) == 10);
+}
+
+TEST_CASE("Battleground guards camp at their post", "[battleground]")
+{
+    using namespace Playerbot::BgTactics;
+    CHECK(GuardMayEngage(5.0f, 40.0f));              // at the flag: always
+    CHECK(GuardMayEngage(60.0f, 10.0f));             // right at the guard
+    CHECK(!GuardMayEngage(50.0f, 30.0f));            // passes by: let it go
+    CHECK(!GuardMustReturn(30.0f, 60.0f));
+    CHECK(GuardMustReturn(50.0f, 60.0f));            // drawn away
+    CHECK(GuardMustReturn(50.0f, -1.0f));
+    CHECK(!GuardMustReturn(50.0f, 5.0f));            // its enemy is at the flag: shoot on
+    CHECK(!GuardMustReturn(200.0f, 200.0f));         // still on the way there
+    CHECK(GuardQuotaAv(0, 40) == 2);
+    CHECK(GuardQuotaAv(0, 20) == 1);
+    CHECK(GuardQuotaAv(9, 40) == 3);
+}

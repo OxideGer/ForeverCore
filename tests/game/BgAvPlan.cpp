@@ -358,3 +358,13 @@ TEST_CASE("AV: a squad still on its way in is not a wipe", "[battleground][av]")
     // behind the spot (back from the graveyard further back): not on its way
     CHECK(!OnTheWay(1300.f, 1180.f));
 }
+
+TEST_CASE("AV gathering ends although stragglers keep coming", "[battleground]")
+{
+    CHECK(GatherGroup(28) == 7);
+    CHECK(GatherGroup(8) == 5);
+    CHECK(!GatherLongEnough(6, 28, 100000));     // too few to fight
+    CHECK(!GatherLongEnough(9, 28, 20000));
+    CHECK(GatherLongEnough(9, 28, 40000));
+    CHECK(!CaptainGather(9, false, 200000, 28, 3000));  // the older rule alone would wait on: the last one came 3 s ago
+}

@@ -158,7 +158,8 @@ private:
     {
         std::unordered_map<uint64, uint32> go, wait, count, rise;
         std::unordered_map<uint64, uint64> targets;
-        void Reset(uint64 key) { go.erase(key); wait.erase(key); count.erase(key); rise.erase(key); targets.erase(key); }
+        void Reset(uint64 key) { go.erase(key); wait.erase(key); count.erase(key); rise.erase(key); group.erase(key); targets.erase(key); }
+        std::unordered_map<uint64, uint32> group;   // since when a fighting group stands at the spot (BgAvPlan::GatherLongEnough)
     };
 
     void PlanTeam(TeamPlanContext& ctx, uint32 now_ms);
@@ -226,6 +227,9 @@ private:
     // CTF standoff (both flags out): match time it began, per (instance, team). Logged when it ends, so a run shows how long
     // the flags stayed locked.
     std::unordered_map<uint64, uint32> standoff_since_;
+    // Per-(instance,team) raid on the enemy flag room (BgCtfPlan::RaidGo): whether it went in, and since when it gathers (match time).
+    struct RaidGate { bool going = false; uint32 wait_since_ms = 0; };
+    std::unordered_map<uint64, RaidGate> raid_gate_;
     uint32 last_plan_ms_ = 0;
     std::string last_dump_;
 };
