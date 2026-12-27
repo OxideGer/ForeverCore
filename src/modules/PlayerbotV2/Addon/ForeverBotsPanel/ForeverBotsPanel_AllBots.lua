@@ -20,7 +20,7 @@ local FILTERS, FILTER_LABEL = ns.InventoryPage.FILTERS, ns.InventoryPage.FILTER_
 local FLAG_NOT_GREY, FLAG_SOULBOUND, FLAG_BOE = 1, 2, 4
 
 local ACTION_LABEL = { SELL_ALL = "Sell All", SELL_ONE = "Sell", GEAR_SHARE = "Distribute Gear", QUEST_SHARE = "Share Quest Items",
-                       GET_ITEMS = "Get Items", SUPPLY_SHARE = "Share Healing Supplies", DISENCHANT = "To the Enchanter", HAND_BACK = "Your Materials" }
+                       GET_ITEMS = "Get Items", SUPPLY_SHARE = "Share Healing Supplies", DISENCHANT = "To the Enchanter", DISENCHANT_ALL = "Disenchant", HAND_BACK = "Your Materials" }
 local STATE_LABEL = { planned = "planned", moving = "moving", working = "working", done = "done", skipped = "skipped",
                       failed = "failed", cancelled = "cancelled" }
 -- why a copy is kept back or a task ended (the server's reason codes)
@@ -663,6 +663,7 @@ local function RefreshPlan(p)
         if nBound > 0 then w[#w + 1] = T("%d soulbound"):format(nBound) end
         if nBoe > 0 then w[#w + 1] = T("%d bind when equipped"):format(nBoe) end
         warn = #w > 0 and (T("Check: %s"):format(table.concat(w, ", "))) or ""
+        if plan.action == "DISENCHANT_ALL" then warn = T("Items taken apart are gone for good.") end
     elseif st then
         local copper, done = 0, 0
         for _, t in ipairs(st.tasks or {}) do
@@ -710,7 +711,7 @@ function Refresh()
     end
 end
 
-ns.AllBots = { state = ab, Refresh = function() Refresh() end, Request = Request, ItemsView = ItemsView, PlanLineRow = PlanLineRow }
+ns.AllBots = { state = ab, Refresh = function() Refresh() end, Request = Request, Preview = Preview, ItemsView = ItemsView, PlanLineRow = PlanLineRow }
 
 ns.Manager.AddSection("allbots", {
     every = 5,

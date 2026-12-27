@@ -4,6 +4,8 @@
 -- not traded. The materials are the bot's own. What it is missing it buys from vendors nearby when they sell all of it (orange); else it
 -- stands in the list: trade it over first.
 -- Disenchant: the bot opens a trade, takes the pieces you give it apart and brings you the materials.
+-- Collect & Disenchant: all bots of the group bring the picked enchanter what nobody would wear (GROUP_PLAN DISENCHANT_ALL). The preview
+-- and the progress are those of the Raid Inventory. The enchanter keeps the materials.
 
 local ADDON, ns = ...
 local K = ns.Manager and ns.Manager.Kit
@@ -25,6 +27,8 @@ local EVENT = {
     wrong = "This enchant does not go on that item.", done = "Done: your item is enchanted.", left = "Cancelled, nothing was changed.",
     far = "The bot could not get to you.", took = "The bot takes %d items apart.", apart = "The bot is done, there was nothing to bring back.",
     back = "The bot is done and brings you the materials.", nobuy = "The bot could not buy the missing materials.",
+    kept = "The bot took %d items apart and keeps the materials. The Raid Inventory can put them into the guild bank.",
+    stuck = "%d items could not be taken apart and stay whole.",
 }
 local en = { caps = nil, bot = nil, list = {}, fail = nil, spell = nil, search = "", off = 0, sure = 0 }
 local Refresh
@@ -74,7 +78,7 @@ local function RequestEnchants()
 end
 local function Request()
     ns.Net.Request("ENCH_CAPS_REQ", {}, function(f, why)
-        local c = { state = f and f[1] or why or "timeout", service = f and f[2] == "1", bots = {} }
+        local c = { state = f and f[1] or why or "timeout", service = f and f[2] == "1", collect = f and (N(f[3]) or 0) >= 2, bots = {} }
         for i = 4, f and #f or 0 do
             local b = R.Split(f[i])
             if N(b[1]) then
@@ -106,8 +110,8 @@ function R.onEnchantEvent(e)
     local text = EVENT[word == "open" and en.dis and "openDis" or word]
     if not text then return end
     text = T(text)
-    if word == "took" then text = text:format(N(n) or 0) end
-    local bad = word == "wrong" or word == "left" or word == "far" or word == "nobuy"
+    if word == "took" or word == "kept" or word == "stuck" then text = text:format(N(n) or 0) end
+    local bad = word == "wrong" or word == "left" or word == "far" or word == "nobuy" or word == "stuck"
     Say(text, bad and UI().THEME.bad or UI().THEME.ok)
     if ns.Print then ns.Print(R.BotName(e.bot) .. ": " .. text) end
     if word == "done" or word == "back" or word == "apart" then RequestEnchants() else Refresh() end
@@ -163,12 +167,20 @@ local function Build(p)
     p.leftNote:SetWidth(lw)
     p.leftNote:SetJustifyH("LEFT")
     p.bots = {}
-    for i = 1, math.floor((K.FULL_H - 60) / ROW_H) do
+    for i = 1, math.floor((K.FULL_H - 60 - 34) / ROW_H) do
         local r = MakeRow(left, lw)
         r:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -56 - (i - 1) * ROW_H)
         r:SetScript("OnClick", function(self) if self.bot ~= en.bot then en.bot, en.spell, en.off, en.sure = self.bot, nil, 0, 0; RequestEnchants() end end)
         p.bots[i] = r
     end
+    p.collect = K.IconButton(left, lw, 28, "Collect & Disenchant", UI().AMBER, I .. "INV_Enchant_DustArcane",
+        "All bots in your group bring the picked enchanter the green and better items nobody can use, your own characters among them. You see the list first. The enchanter then takes one after the other apart and keeps the materials. The items are gone for good.",
+        function()
+            if not en.bot or not ns.AllBots then return end
+            ns.Manager.OpenSection("allbots")
+            ns.AllBots.Preview("DISENCHANT_ALL", { en.bot })
+        end)
+    p.collect:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 0, 0)
     local line = UI().Tex(p, "ARTWORK", th.border)
     line:SetWidth(1)
     line:SetPoint("TOPLEFT", left, "TOPRIGHT", 5, 0)
@@ -272,6 +284,8 @@ function Refresh()
     p.pickLine:SetText(picked and SpellName(picked.spell) or "")
     K.Enable(p.enchant, picked ~= nil and (picked.ready or picked.buy))
     K.Enable(p.dis, en.bot ~= nil)
+    p.collect:SetShown(en.caps ~= nil and en.caps.collect and true or false)
+    K.Enable(p.collect, en.bot ~= nil)
     local text, c = en.msg, en.msgColor or th.muted
     if not text then
         c = th.muted

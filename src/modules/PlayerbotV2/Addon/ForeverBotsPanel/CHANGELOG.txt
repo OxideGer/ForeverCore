@@ -1,6 +1,17 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta14
+-------
+ENGLISH
+
+  * Enchanting: new button "Collect & Disenchant" under the list of enchanters. All bots in your group, your own characters among them,
+    bring the picked bot the green and better items nobody can use. You see and confirm the list first. The bot then takes one after
+    the other apart and keeps the materials; "Guild Bank" in the Raid Inventory stores them. Items taken apart are gone for good.
+  * Raid Inventory: a refused order now says why in plain words, for example that your guild has no bank tab yet.
+  * Items the game refuses to take apart are reported and stay whole.
+  * The new button needs the matching server version and must be switched on by the server.
+
 v2.12.0-beta13
 -------
 ENGLISH

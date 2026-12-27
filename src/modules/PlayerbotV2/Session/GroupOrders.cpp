@@ -128,6 +128,7 @@ bool ActionOn(std::string const& a)
     if (a == "BANK_ITEMS") return GetOn() && GuildOrders::GuildBank();   // GET_ITEMS with the mode "bank"
     if (a == "SUPPLY_SHARE") return SupplyShareOn();
     if (a == "DISENCHANT") return EnchantDesk::AutoOn();
+    if (a == "DISENCHANT_ALL") return On() && EnchantDesk::CollectOn();
     if (a == "HAND_BACK") return true;   // the enchanter brings back what is the player's
     if (a == "SEND_ITEMS") return GetOn();   // GET_ITEMS takes a receiver and a single bot, SELL_ALL a single bot (the panel asks)
     return false;
@@ -676,6 +677,45 @@ char const* PlanDisenchant(WorldSession* sess, Plan& plan)
     return plan.lines.empty() ? "empty" : nullptr;
 }
 
+// DISENCHANT_ALL: the same at the player's word, to the enchanter he picked. He sees the list first, so his own characters played as bots
+// take part. What the enchanter carries itself stands in it too (it goes from him to him). What finds no room waits for the next time.
+char const* PlanCollect(WorldSession* sess, std::vector<std::string> const& f, Plan& plan)
+{
+    if (!ActionOn("DISENCHANT_ALL"))
+        return "noaction";
+    std::vector<Player*> const all = GroupBots(sess, true);
+    if (all.empty())
+        return "nogroup";
+    uint64 const low = ParseU64(f, 3);
+    auto const found = std::find_if(all.begin(), all.end(), [&](Player* b) { return b->GetGUID().GetCounter() == low; });
+    if (found == all.end())
+        return "notmine";
+    Player* enchanter = *found;
+    if (!EnchantDesk::CanDisenchant(enchanter))
+        return "noenchanter";
+    if (EnchantDesk::Busy(low))
+        return RI::Answer::State;
+    plan.bots = uint32(all.size());
+    std::vector<Player*> users = all;
+    users.push_back(sess->GetPlayer());
+    uint32 const skill = enchanter->GetSkillValue(SKILL_ENCHANTING);
+    uint32 room = SelfCareRules::Room(enchanter->GetFreeInventorySlotCount(ItemSearchLocation::Inventory));
+    for (Player* b : all)
+        ForEachBagItem(b, [&](Item* it)
+        {
+            if (!Tradeable(it) || GuildOrders::Holds(b->GetGUID().GetCounter(), it->GetEntry()) || !EnchantDesk::Spare(it, users, skill, true))
+                return;
+            Line l = MakeLine(b, it, 1);
+            l.target = low;
+            l.run = b == enchanter || room > 0;
+            l.reason = l.run ? "trade" : "room";
+            if (l.run && b != enchanter)
+                --room;
+            plan.lines.push_back(std::move(l));
+        });
+    return plan.lines.empty() ? "nospare" : nullptr;
+}
+
 // QUEST_SHARE: what a bot carries over its own quest need goes to the bots whose quests still miss it (smallest gap first).
 char const* PlanQuestShare(WorldSession* sess, Plan& plan)
 {
@@ -1182,6 +1222,15 @@ bool Together(Job& job, Task& t, Player* giver, Player* taker, uint32 now)
 
 void StepGive(Job& job, Task& t, Player* giver, uint32 now)
 {
+    if (t.partner == t.bot)   // DISENCHANT_ALL: the enchanter's own piece is where it shall be
+    {
+        Item* it = LineItem(giver, t.lines.front());
+        if (!it || !Tradeable(it))
+            return Finish(job, t, "skipped", "changed");
+        t.handed = it->GetGUID().GetCounter();
+        t.done = it->GetCount();
+        return Finish(job, t, "done", "");
+    }
     Player* taker = BotByLow(t.partner);
     if (!taker || !StillGroupBot(job.owner, taker))
         return Finish(job, t, "skipped", "left");
@@ -1514,6 +1563,16 @@ void StepJob(Job& job, uint32 now)
     if (job.over() && !job.told_end)
     {
         job.told_end = true;
+        // Everything is there: he begins. Not after "Stop" or a logout: a piece taken apart is gone for good.
+        if (job.action == "DISENCHANT_ALL" && std::none_of(job.tasks.begin(), job.tasks.end(), [](Task const& t) { return t.state == "cancelled"; }))
+        {
+            std::set<uint64> pieces;
+            for (Task const& t : job.tasks)
+                if (t.state == "done" && t.handed)
+                    pieces.insert(t.handed);
+            if (Player* enchanter = BotByLow(job.tasks.front().partner))
+                EnchantDesk::TakeApart(enchanter, job.owner, std::move(pieces));
+        }
         Tell(job.owner, 0, fmt::format("{}:end", job.plan));
     }
 }
@@ -1530,7 +1589,7 @@ uint32 StartJob(Plan& plan, bool automatic)
     job.automatic = automatic;
     bool const get = plan.action == "GET_ITEMS" || plan.action == "HAND_BACK";
     bool const hand = get && !plan.mail && !plan.bank && !plan.to_bot;   // one trade window after the other, up to six stacks in each
-    bool const plain = plan.action == "SUPPLY_SHARE" || plan.action == "DISENCHANT";
+    bool const plain = plan.action == "SUPPLY_SHARE" || plan.action == "DISENCHANT" || plan.action == "DISENCHANT_ALL";
     job.sequential = plain || plan.action == "GEAR_SHARE" || plan.action == "QUEST_SHARE" || (get && !plan.mail && !plan.bank);
     uint32 next = 1;
     if (!job.sequential || hand)
@@ -1591,7 +1650,7 @@ void HandleCaps(WorldSession* sess, uint32 seq, AddonRemote::Wire const& wire)
     if (!On())
         return reply(RI::Answer::Off, 0, "");
     std::string actions;
-    for (char const* a : { "SELL_ONE", "SELL_ALL", "GEAR_SHARE", "QUEST_SHARE", "GET_ITEMS", "SEND_ITEMS", "GO_LOOT", "FISH_HERE", "BANK_ITEMS" })
+    for (char const* a : { "SELL_ONE", "SELL_ALL", "GEAR_SHARE", "QUEST_SHARE", "GET_ITEMS", "SEND_ITEMS", "GO_LOOT", "FISH_HERE", "BANK_ITEMS", "DISENCHANT_ALL" })
         if (ActionOn(a))
             actions += (actions.empty() ? "" : ",") + std::string(a);
     std::vector<Player*> const group = GroupBots(sess, true);
@@ -1766,10 +1825,15 @@ void HandlePlan(WorldSession* sess, uint32 seq, std::vector<std::string> const& 
         why = PlanQuestShare(sess, plan);
     else if (action == "GET_ITEMS")
         why = PlanGet(sess, f, plan);
+    else if (action == "DISENCHANT_ALL")
+        why = PlanCollect(sess, f, plan);
     else
         why = "noaction";
     if (why)
+    {
+        TC_LOG_INFO("playerbot.v2", "[group_orders] {}: no plan {}: {}", sess->GetPlayer()->GetName(), action.substr(0, 20), why);
         return refuse(why);
+    }
     for (size_t i = 0; i < plan.lines.size(); ++i)
         plan.lines[i].line = uint32(i);
     // forget old plans of this account

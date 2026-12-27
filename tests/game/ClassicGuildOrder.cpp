@@ -18,6 +18,7 @@
 #include "tc_catch2.h"
 
 #include "../../src/modules/PlayerbotV2/Bot/GuildOrder.h"
+#include "../../src/modules/PlayerbotV2/Bot/LongWalk.h"
 
 #include <string_view>
 #include <vector>
@@ -363,4 +364,50 @@ TEST_CASE("GuildOrder: a spawn behind a mountain", "[guildorder]")
     // the one it goes for turns out to lie behind the mountain
     up[0].extra = 700.f;
     CHECK(PickTarget(up, 0.f, 0.f, 0.f, 1) == 1);
+}
+
+TEST_CASE("LongWalk: the whole way, a straight step only after a refusal", "[guildorder]")
+{
+    using namespace Playerbot::V2::LongWalk;
+    CHECK(WholeWay(false, 200.f, 250.f, 0));
+    CHECK(WholeWay(false, 200.f, 250.f, 3));
+    CHECK_FALSE(WholeWay(false, 540.f, 250.f, 0));   // the switch is off: as before
+    CHECK(WholeWay(true, 540.f, 250.f, 0));
+    CHECK_FALSE(WholeWay(true, 540.f, 250.f, 1));
+}
+
+TEST_CASE("LongWalk: a plan does not begin behind the bot", "[guildorder]")
+{
+    using namespace Playerbot::V2::LongWalk;
+    // the flight master of Stormwind (-8833,479), then the road in Elwynn (-9329,271): 538 yards
+    CHECK(SkipFirstLeg(130.f, 538.f, 451.f));         // from (-8955,523), outside the city
+    CHECK(SkipFirstLeg(147.f, 538.f, 602.f));         // from the Trade District
+    CHECK_FALSE(SkipFirstLeg(100.f, 300.f, 390.f));   // the node lies on the way
+    CHECK_FALSE(SkipFirstLeg(300.f, 900.f, 1000.f));  // too far to go without it
+}
+
+TEST_CASE("LongWalk: a wedged leg does not throw the plan away in every tick", "[guildorder]")
+{
+    using namespace Playerbot::V2::LongWalk;
+    // Three legs, the guard reports the wedge for 30 s, a tick every half second. What the executor does with the answers.
+    auto run = [](bool on)
+    {
+        std::uint32_t skipped = 0, replanned = 0; std::size_t leg = 1; int replans = 0;
+        for (std::uint32_t t = 100000; t < 130000; t += 500)
+            switch (OnWedge(on, true, leg, 3, false, t, skipped, replanned))
+            {
+                case Wedged::Skip:   ++leg; skipped = t; break;
+                case Wedged::Replan: leg = 0; replanned = t; ++replans; break;
+                case Wedged::Wait:   break;
+            }
+        return std::pair(leg, replans);
+    };
+    CHECK(run(false).second > 10);                    // the plan started anew again and again, from the node behind the bot
+    CHECK(run(true) == std::pair(std::size_t(2), 0)); // the skipped leg stays skipped
+
+    CHECK(OnWedge(true, true, 2, 3, false, 100000, 0, 0) == Wedged::Replan);       // the last leg: once
+    CHECK(OnWedge(true, true, 2, 3, false, 110000, 0, 100000) == Wedged::Wait);
+    CHECK(OnWedge(true, true, 2, 3, false, 131000, 0, 100000) == Wedged::Replan);
+    CHECK(OnWedge(true, false, 0, 3, false, 100000, 0, 0) == Wedged::Replan);      // a ship is not skipped
+    CHECK(OnWedge(true, false, 0, 3, true, 100000, 0, 0) == Wedged::Wait);
 }

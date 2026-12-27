@@ -27,6 +27,12 @@ constexpr std::uint32_t Share(std::uint32_t giver, std::uint32_t taker)
 }
 
 // ---- Gear for the enchanter ----
+// How many pieces the others may bring an enchanter with `free` bag slots: two stay open for what comes out.
+constexpr std::uint32_t kDustSlots = 2;
+constexpr std::uint32_t Room(std::uint32_t free) { return free > kDustSlots ? free - kDustSlots : 0; }
+// A piece the game refuses to take apart this often is given up.
+constexpr std::uint32_t kApartTries = 5;
+
 struct Piece
 {
     std::uint32_t quality = 0;        // 2 green, 3 blue, 4 purple

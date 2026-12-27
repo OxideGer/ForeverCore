@@ -17,6 +17,7 @@
 #include "Bot/ShareMobs.h"
 #include "Bot/BotRegistry.h"
 #include "Services.h"
+#include "Util/ConfigReader.h"
 #include "Log.h"
 
 namespace Playerbot {
@@ -417,8 +418,13 @@ bool OrderTravel(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& emit, fl
     if (way.Look(x, y, dist, now_ms))
     {
         TC_LOG_INFO("playerbot.v2", "[guild_order] {} comes no nearer to ({:.0f},{:.0f}), {:.0f} y off: takes the roads", s.name(), x, y, dist);
-        ai.clear_travel_plan();
-        ai.set_travel_force_graph(true);
+        // A bot that is on the graph's way already stays on it: the way out of a city leads away from the goal at first, and a new plan
+        // began at the flight master behind it again.
+        if (!(dist > 600.0f && Services::Config().behavior_long_walks_on_path() && ai.current_travel_leg()))
+        {
+            ai.clear_travel_plan();
+            ai.set_travel_force_graph(true);
+        }
     }
     bool const far_off = dist > 600.0f || way.roads;
     auto const plan = [&] { return States::DriveTravelPlanTo(s, ai, emit, bx, by, bz, s.map_id(), x, y, z, /*quest_goal=*/false); };

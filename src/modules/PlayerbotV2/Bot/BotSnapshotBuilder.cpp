@@ -3338,6 +3338,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
         // Self bot (Scoon's Polestar patch): a registered bot played from a real game client. Its own questing is off until
         // `.playerbot self quest on` (Guide::RoamEnabled).
         FillSelfBotState(p, &*snap);
+        snap->belongs_to_player = snap->players_own_character || Services::Owners().GetOwner(snap->bot_id).account_id != 0;
         if (uint64 const owner_low = Services::Owners().OwnerCharacter(snap->bot_id))
         {
             ObjectGuid owner_guid = ObjectGuid::Create<HighGuid::Player>(owner_low);

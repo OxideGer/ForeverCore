@@ -1,6 +1,6 @@
 ForeverBots Panel — Léeme
 =========================
-Versión 2.12.0-beta13 · WoW Forever / PlayerbotV2
+Versión 2.12.0-beta14 · WoW Forever / PlayerbotV2
 Autor: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 QUÉ HACE

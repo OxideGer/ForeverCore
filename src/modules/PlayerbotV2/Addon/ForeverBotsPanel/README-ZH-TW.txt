@@ -1,6 +1,6 @@
 ForeverBots Panel — 說明
 ========================
-版本 2.12.0-beta13 · WoW Forever / PlayerbotV2
+版本 2.12.0-beta14 · WoW Forever / PlayerbotV2
 作者：Tempritscher · Discord：https://discord.gg/QJBM6tR3E4
 
 功能簡介
