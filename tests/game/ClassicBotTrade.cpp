@@ -428,6 +428,40 @@ TEST_CASE("BotTrade: what the owner asked for goes in one by one, then the bot a
     CHECK(Decide(full).act == Act::Accept);
 }
 
+TEST_CASE("BotTrade: a hand-over between two bots comes to an end", "[bottrade]")
+{
+    // Both sides played against each other, one step each in turn, as the server does.
+    View giver, taker;
+    giver.has_delivery = giver.delivery_present = true;
+    giver.delivery_left = 1;
+    giver.from_owner = giver.gift_partner = taker.from_owner = taker.gift_partner = true;
+    giver.bot_partner = taker.bot_partner = true;
+    taker.bot_has_room = true;
+    bool traded = false;
+    for (int turn = 0; turn < 10 && !traded; ++turn)
+    {
+        View& me = turn % 2 ? giver : taker;
+        View& other = turn % 2 ? taker : giver;
+        Action const a = Decide(me);
+        REQUIRE(a.act != Act::Cancel);
+        if (a.act == Act::AddDelivery)
+        {
+            me.mine = other.his = { L(4599, 1, 0) };
+            me.delivery_left = 0;
+            me.my_accepted = me.his_accepted = other.my_accepted = other.his_accepted = false;
+        }
+        else if (a.act == Act::Accept)
+        {
+            me.my_accepted = other.his_accepted = true;
+            traded = other.my_accepted;
+        }
+    }
+    CHECK(traded);
+    // a player still accepts first: the bot does not hurry him
+    giver.bot_partner = giver.his_accepted = giver.my_accepted = false;
+    CHECK(Decide(giver).act == Act::Wait);
+}
+
 TEST_CASE("BotTrade: a delivery that is gone closes the window", "[bottrade]")
 {
     View v;

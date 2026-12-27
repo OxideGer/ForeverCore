@@ -1,6 +1,15 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta13
+-------
+ENGLISH
+
+  * "Professions" is gone as a page of its own: its recipe list is now the tab "Recipes" of "Guild Orders". One click puts a recipe into the order.
+  * "Saved" is gone as a page of its own: it showed the same window as "My Bots" and is now a filter there (All, Online, Group, Saved).
+  * Enchanting: a missing material that a vendor near the bot sells is shown in orange. The bot buys it and then enchants (server switch).
+  * Fixed: a click on a missing recipe material gave a Lua error.
+
 v2.12.0-beta12
 -------
 ENGLISH

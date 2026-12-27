@@ -40,6 +40,7 @@
 #include "GameTime.h"
 #include "Log.h"
 #include "Bot/DrainOrder.h"
+#include "Diagnostics/ToAndFro.h"    // [to_and_fro]: two rules that send a bot back and forth
 #include "Diagnostics/MoveChurn.h"   // [move_churn]: bots that start and stop their moves far too often
 #include "MoveSpline.h"
 #include "MotionMaster.h"
@@ -941,6 +942,15 @@ size_t V2::Module::DrainIntents()
                 break;  // stop draining this bot this tick to avoid loop
             }
             const auto intent_t0 = std::chrono::steady_clock::now();
+            if (auto const* go = std::get_if<MoveToIntent>(&intent.body); go && !p->IsInCombat())
+            {
+                static Diagnostics::ToAndFro::Tracker s_fro;
+                Diagnostics::ToAndFro::Report r;
+                char const* rule = entry.ai ? entry.ai->last_rule_fired() : nullptr;
+                if (s_fro.Note(id, go->x, go->y, rule && *rule ? rule : "-", drain_now_ms, r))
+                    TC_LOG_INFO("playerbot.v2", "[to_and_fro] {} {} ({:.0f},{:.0f}) <-> {} ({:.0f},{:.0f}), {:.0f} y apart, bot at ({:.0f},{:.0f})",
+                                p->GetName(), r.a.rule, r.a.x, r.a.y, r.b.rule, r.b.x, r.b.y, r.apart, p->GetPositionX(), p->GetPositionY());
+            }
             uint32 const churn_sid0 = p->movespline->GetId();
             try
             {

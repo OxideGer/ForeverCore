@@ -3,7 +3,8 @@
 -- "Bring me 20 Copper Ore": a bot of your guild or your group gathers, hunts or makes the item and mails it to you. A bot of your group
 -- leaves it for the order and comes back when the order is over or when it dies. Left: the bots that would take an order. Right: a new
 -- order, the running ones and the log of what happened, and a bot of another guild taken into yours. "Choose Item" lists what the
--- professions make and need, and finds every item by name (ORDER_ITEMS_REQ): a click puts it into the new order.
+-- professions make and need, and finds every item by name (ORDER_ITEMS_REQ): a click puts it into the new order. "Recipes" is what the
+-- picked bot can make, with materials, plan and craft (ForeverBotsPanel_Professions.lua); your own bots are listed for it as well.
 
 local ADDON, ns = ...
 local K = ns.Manager and ns.Manager.Kit
@@ -129,6 +130,27 @@ local function PickTurn(d)
     pk.page = pk.page + d
     RequestItems()
 end
+-- a bot of the left list by its id
+local function BotOf(id)
+    for _, b in ipairs(od.bots) do if b.id == id then return b end end
+    return nil
+end
+-- The left list: who takes orders (ORDER_LIST), then your other bots online. Those take no order, but make what they know (Recipes).
+local function MergeBots()
+    local seen, out = {}, {}
+    for _, b in ipairs(od.takers or {}) do seen[b.id] = true; out[#out + 1] = b end
+    for _, b in ipairs(ns.Recipes.Bots()) do
+        if not seen[b.bot] then
+            out[#out + 1] = { id = b.bot, name = b.name, class = b.class, level = b.level, own = true, profs = b.profs }
+        end
+    end
+    od.bots = out
+end
+local function ShowRecipes()
+    od.view = "recipes"
+    Refresh()
+    ns.Recipes.SetBot(od.picked)
+end
 -- a click on an item of the list: it is the item of the new order
 local function PickItem(it)
     local p = Frame()
@@ -147,7 +169,7 @@ local function RequestList()
         function(res, why)
             od.asking, od.fail = false, not res and why or nil
             if res then
-                od.bots, od.orders = {}, {}
+                od.takers, od.orders = {}, {}
                 for _, rec in ipairs(res.recs) do
                     local f = R.Split(rec)
                     if N(f[2]) and f[3] then R.names[N(f[2])] = f[3] end
@@ -156,7 +178,7 @@ local function RequestList()
                         for s, v, m in (f[8] or ""):gmatch("(%d+):(%d+):(%d+)") do
                             if s ~= "762" then profs[#profs + 1] = { skill = N(s), value = N(v), max = N(m) } end
                         end
-                        od.bots[#od.bots + 1] = { id = N(f[2]), name = f[3], class = R.ClassToken(f[4]), level = N(f[5]) or 0, guild = f[6] == "1",
+                        od.takers[#od.takers + 1] = { id = N(f[2]), name = f[3], class = R.ClassToken(f[4]), level = N(f[5]) or 0, guild = f[6] == "1",
                                                   group = f[7] == "1", profs = profs }
                     elseif f[1] == "O" then
                         od.orders[#od.orders + 1] = { bot = N(f[2]), name = f[3], item = N(f[4]) or 0, have = N(f[5]) or 0, want = N(f[6]) or 0,
@@ -164,6 +186,7 @@ local function RequestList()
                             zone = table.concat(f, ",", 12) }
                     end
                 end
+                MergeBots()
             end
             Refresh()
         end)
@@ -193,6 +216,10 @@ local function Request()
     end)
     RequestList()
     K.After(0.4, function() RequestLog() end)
+    K.After(0.8, function()
+        ns.Recipes.RequestList(function() MergeBots(); Refresh() end)
+        if od.view == "recipes" and od.picked then ns.Recipes.SetBot(od.picked) end
+    end)
 end
 local function Act(mtype, args, okText)
     local f = { R.Token() }
@@ -281,7 +308,9 @@ local function Build(p)
         r:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -LIST_TOP - (i - 1) * ROW_H)
         r:SetScript("OnClick", function(self)
             od.picked = self.bot
-            if od.view == "pick" then RequestItems() else Refresh() end   -- the list marks what this bot can make
+            if od.view == "pick" then RequestItems()   -- the list marks what this bot can make
+            elseif od.view == "recipes" then ShowRecipes()
+            else Refresh() end
         end)
         p.bots[i] = r
     end
@@ -341,6 +370,8 @@ local function Build(p)
             local name = (od.itemText or ""):gsub("|", "")
             name = strtrim(name)
             if not od.picked then Say(T("Pick a bot on the left first."), UI().THEME.bad); Refresh(); return end
+            local b = BotOf(od.picked)
+            if b and b.own then Say(T("Orders go to bots of your guild or group. This bot makes what it knows: Recipes, then Craft."), UI().THEME.bad); Refresh(); return end
             if not od.item and name == "" then Say(T("Name an item first: choose one from the list, shift-click one, drag it here or type its name."), UI().THEME.bad); Refresh(); return end
             local args = { od.picked, od.item or 0, math.max(1, od.count) }
             args[4] = not od.item and name or ""     -- the bot looks the name up
@@ -377,15 +408,18 @@ local function Build(p)
     p.toBank = K.Button(right, 82, 20, "Guild Bank", th.gold, "The bot puts it into the guild bank. If the bank does not take it, it is mailed.", function() od.bank = true; Refresh() end)
     p.toBank:SetPoint("LEFT", p.toMail, "RIGHT", 4, 0)
     p.toMail.isSegment, p.toBank.isSegment = true, true
-    local third = math.floor((K.PANE_W - 8) / 3)
-    p.tabPick = K.Button(right, third, 22, "Choose Item", th.gold, "Items by profession, and a search over all items. A click puts one into the order.",
+    local tabW = math.floor((K.PANE_W - 12) / 4)
+    p.tabPick = K.Button(right, tabW, 22, "Choose Item", th.gold, "Items by profession, and a search over all items. A click puts one into the order.",
         function() od.view = "pick"; if od.pick.res then Refresh() else RequestItems() end end)
     p.tabPick:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -92)
-    p.tabOrders = K.Button(right, third, 22, "Running Orders", th.gold, nil, function() od.view, od.rightOff = "orders", 0; Refresh() end)
-    p.tabOrders:SetPoint("LEFT", p.tabPick, "RIGHT", 4, 0)
-    p.tabLog = K.Button(right, K.PANE_W - 2 * third - 8, 22, "Order Log", th.gold, nil, function() od.view, od.rightOff = "log", 0; Refresh() end)
+    p.tabRecipes = K.Button(right, tabW, 22, "Recipes", th.gold,
+        "What the picked bot can make: craftable now, the materials and who of your bots has them, a plan, and Craft.", ShowRecipes)
+    p.tabRecipes:SetPoint("LEFT", p.tabPick, "RIGHT", 4, 0)
+    p.tabOrders = K.Button(right, tabW, 22, "Running Orders", th.gold, nil, function() od.view, od.rightOff = "orders", 0; Refresh() end)
+    p.tabOrders:SetPoint("LEFT", p.tabRecipes, "RIGHT", 4, 0)
+    p.tabLog = K.Button(right, K.PANE_W - 3 * tabW - 12, 22, "Order Log", th.gold, nil, function() od.view, od.rightOff = "log", 0; Refresh() end)
     p.tabLog:SetPoint("LEFT", p.tabOrders, "RIGHT", 4, 0)
-    p.tabPick.isSegment, p.tabOrders.isSegment, p.tabLog.isSegment = true, true, true
+    p.tabPick.isSegment, p.tabRecipes.isSegment, p.tabOrders.isSegment, p.tabLog.isSegment = true, true, true, true
     p.lines = {}
     local nRight = math.floor((K.FULL_H - BODY - 20) / ROW_H)
     for i = 1, nRight do
@@ -403,6 +437,7 @@ local function Build(p)
     right:EnableMouseWheel(true)
     right:SetScript("OnMouseWheel", function(_, d)
         if od.view == "pick" then return PickTurn(-d) end
+        if od.view == "recipes" then return end   -- it scrolls its own lists
         od.rightOff = math.max(0, od.rightOff - d)
         Refresh()
     end)
@@ -495,6 +530,16 @@ local function Build(p)
     p.found:SetWidth(K.PANE_W - 100)
     p.found:SetJustifyH("LEFT")
     p.found:SetWordWrap(false)
+
+    -- Recipes: what the picked bot can make
+    p.recipes = CreateFrame("Frame", nil, right)
+    p.recipes:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -BODY)
+    p.recipes:SetSize(K.PANE_W, K.FULL_H - BODY - 20)
+    p.recipes:Hide()
+    ns.Recipes.Build(p.recipes, K.PANE_W, K.FULL_H - BODY - 20, {
+        count = function() return od.count end,
+        pick = function(entry, name) PickItem({ entry = entry, name = name }) end,
+    })
 
     p.msg = UI().NewText(right, 9, th.muted)
     p.msg:SetPoint("BOTTOMLEFT", right, "BOTTOMLEFT", 2, 4)
@@ -594,7 +639,10 @@ function Refresh()
             r.name:SetText(b.name)
             local c = K.ClassColor(b.class) or th.text
             r.name:SetTextColor(c[1] or c.r, c[2] or c.g, c[3] or c.b)
-            r.sub:SetText((b.group and T("your group")) or T("your guild"))
+            r.sub:SetText(T(b.group and "your group" or b.own and "your bot" or "your guild"))
+            local parts = {}
+            for _, pr in ipairs(b.profs or {}) do parts[#parts + 1] = ns.ProfessionInfo.Name(pr.skill) .. " " .. pr.value end
+            r.tip = { b.name, #parts > 0 and table.concat(parts, "\n") or T("no profession") }
             r.right:SetText(T("Level %d"):format(b.level))
             r.bg:SetAlpha(r.on and 1 or 0)
         end
@@ -627,6 +675,15 @@ function Refresh()
     UI().Paint(p.toBank)
 
     if od.view == "pick" and od.caps and not od.caps.items then od.view = "orders" end   -- a server without the lists
+    if od.caps and not on and od.view ~= "recipes" and #od.bots > 0 then od.view = "recipes" end   -- no orders here: the recipes still work
+    local recipes = od.view == "recipes"
+    local was = p.recipes:IsShown()
+    p.recipes:SetShown(recipes)
+    if recipes then if was then ns.Recipes.Refresh() else ns.Recipes.SetBot(od.picked) end end
+    p.tabRecipes.active = recipes
+    UI().Paint(p.tabRecipes)
+    K.Enable(p.tabOrders, on)
+    K.Enable(p.tabLog, on)
     local pick = od.view == "pick"
     p.pane:SetShown(pick)
     p.tabPick.active, p.tabOrders.active, p.tabLog.active = pick, od.view == "orders", od.view == "log"
@@ -635,7 +692,7 @@ function Refresh()
     if pick then RefreshPick(p) end
     UI().Paint(p.tabOrders)
     UI().Paint(p.tabLog)
-    local list = pick and {} or od.view == "log" and od.log or od.orders
+    local list = (pick or recipes) and {} or od.view == "log" and od.log or od.orders
     od.rightOff = math.min(od.rightOff, math.max(0, #list - #p.lines))
     for i, r in ipairs(p.lines) do
         local e = list[i + od.rightOff]
@@ -669,7 +726,7 @@ function Refresh()
         end
     end
     local c = od.msgColor or th.muted
-    local text = od.msg or (on and not pick and #list == 0 and T(od.view == "log" and "Nothing has happened yet." or "No order is running.")) or ""
+    local text = od.msg or (on and not pick and not recipes and #list == 0 and T(od.view == "log" and "Nothing has happened yet." or "No order is running.")) or ""
     p.msg:SetText(text)
     p.msg:SetTextColor(c[1], c[2], c[3])
 end
@@ -678,4 +735,4 @@ ns.Orders = { state = od, Refresh = function() Refresh() end, Request = Request,
 
 ns.Manager.AddSection("orders", { every = 15, build = Build, refresh = function() Refresh() end, request = Request },
     "Guild Orders", I .. "INV_Misc_Note_01",
-    "Bots of your guild or group get items for you and mail them. With a log of what they do, and bots of other guilds taken into yours.")
+    "Bots of your guild or group get items for you and mail them. With your bots' recipes, a log of what they do, and bots of other guilds taken into yours.")

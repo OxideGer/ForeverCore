@@ -1,6 +1,6 @@
 ForeverBots Panel — Leggimi
 ===========================
-Versione 2.12.0-beta12 · WoW Forever / PlayerbotV2
+Versione 2.12.0-beta13 · WoW Forever / PlayerbotV2
 Autore: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 CHE COSA FA
@@ -13,7 +13,7 @@ FOREVERBOTS REMOTE (NOVITÀ 2.12.0-beta12)
 ----------------------------------
 Con un server che usa ForeverBots Remote, la Finestra bot ottiene la scheda Inventario e tre nuove sezioni nella barra
 laterale: Equipaggiamento (tutti i tuoi bot, anche gli alt, con livello oggetto, durabilità e le loro borse),
-Professioni (ricette, cosa può creare ora un bot, chi ha i reagenti, ordini di creazione) e Accampamento (elementi del
+Ordini di gilda (ricette, cosa può creare ora un bot, chi ha i reagenti, ordini di creazione) e Accampamento (elementi del
 campo, scorte e Prepara l’avventura). Il server controlla ogni azione; senza Remote il pannello segnala che la funzione
 è disattivata.
 

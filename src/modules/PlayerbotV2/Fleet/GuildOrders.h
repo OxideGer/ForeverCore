@@ -40,6 +40,9 @@ bool Goal(std::uint64_t bot_low, std::uint32_t& map, float& x, float& y, float& 
 // The bot works an order (also while its mail goes out). Any thread.
 bool HasOrder(std::uint64_t bot_low);
 
+// The order knows a spawn that is up and Goal() is that spawn (Playerbot.GuildOrders.KnowSpawns): the bot goes right to it. Any thread.
+bool Seeking(std::uint64_t bot_low);
+
 // The present step of the order is done standing at its spot (buying, making, taking mail): how close, 0 = it roams there. Any thread.
 float StandWithin(std::uint64_t bot_low);
 

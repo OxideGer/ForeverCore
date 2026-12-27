@@ -180,6 +180,102 @@ inline std::vector<Spot> PickSpots(std::span<Spawn const> spawns, float bx, floa
     return out;
 }
 
+// ---- The spawns that are up (Playerbot.GuildOrders.KnowSpawns) ---------------------------------------------------------------------
+
+// A spawn of the order's nodes or creatures: its spawn id and where it is.
+// `extra`: how much longer the walk is than the straight line, where it was measured (a node behind a mountain).
+struct Known { std::uint64_t id = 0; float x = 0.f, y = 0.f, z = 0.f; float extra = 0.f; bool measured = false; };
+
+constexpr std::uint32_t kSeekEveryMs = 60000;                 // how often the bot looks which spawns are up
+constexpr std::uint32_t kSeekNearMs  = 40000;                 // this long beside one without getting it: left alone
+constexpr std::uint32_t kSeekSkipMs  = 10u * 60u * 1000u;     // ... for this long
+constexpr float kSeekNear = 40.0f;
+constexpr float kSeekMeasure = 300.0f;                        // so near the way is measured with the pathfinder
+constexpr std::uint32_t kSeekPaths = 5;                       // ... for so many spawns a look
+constexpr float kSeekNoWay = 500.0f;                          // no way found: as if it was this much further off
+constexpr std::size_t kNoTarget = std::size_t(-1);
+
+// The way there may take this long: a minute and nearly three times the time of a straight run.
+constexpr std::uint32_t SeekWayMs(float dist)
+{
+    return 60000u + std::uint32_t((dist < 0.f ? 0.f : dist > 6000.f ? 6000.f : dist) * 400.f);
+}
+
+// Which of the spawns that are up a bot at (bx, by, bz) goes for: the nearest, where a spawn far above or below counts as further off
+// and one with others around it as nearer. The one it is going for (`current`) stays unless another is clearly better, so it does not
+// turn round on the way. Index into `up`, kNoTarget when nothing is up.
+inline std::size_t PickTarget(std::span<Known const> up, float bx, float by, float bz, std::uint64_t current = 0)
+{
+    struct Cand { std::size_t i; float score; };
+    std::vector<Cand> c;
+    c.reserve(up.size());
+    for (std::size_t i = 0; i < up.size(); ++i)
+    {
+        float const dx = up[i].x - bx, dy = up[i].y - by, dz = std::fabs(up[i].z - bz);
+        c.push_back({ i, std::sqrt(dx * dx + dy * dy) + (up[i].measured ? up[i].extra : dz > 15.f ? 2.f * (dz - 15.f) : 0.f) });
+    }
+    std::size_t const n = std::min<std::size_t>(c.size(), 60);   // company is only counted among the nearest
+    std::partial_sort(c.begin(), c.begin() + std::ptrdiff_t(n), c.end(), [](Cand const& l, Cand const& r) { return l.score < r.score; });
+    std::size_t best = kNoTarget, mine = kNoTarget;
+    float best_score = 0.f, mine_score = 0.f;
+    for (std::size_t k = 0; k < n; ++k)
+    {
+        Known const& a = up[c[k].i];
+        std::uint32_t company = 0;
+        for (std::size_t m = 0; m < n; ++m)
+        {
+            float const ex = up[c[m].i].x - a.x, ey = up[c[m].i].y - a.y;
+            if (m != k && ex * ex + ey * ey <= 80.f * 80.f)
+                ++company;
+        }
+        float const score = c[k].score - 12.f * float(std::min(company, 5u));
+        if (best == kNoTarget || score < best_score)
+        {
+            best = c[k].i;
+            best_score = score;
+        }
+        if (current && a.id == current)
+        {
+            mine = c[k].i;
+            mine_score = score;
+        }
+    }
+    return mine != kNoTarget && best_score + 40.f >= mine_score ? mine : best;
+}
+
+// ---- A way that leads nowhere ------------------------------------------------------------------------------------------------------
+
+// A walk straight at a far place ends at the first mountain: the bot ran to and fro on its slope. Once it has come no nearer for
+// kWayStuckMs it takes the roads (the travel graph), and stays with them until the goal is another one.
+constexpr std::uint32_t kWayStuckMs = 25000;
+struct WayWatch
+{
+    float x = 0.f, y = 0.f, best = 0.f;
+    std::uint32_t since_ms = 0, seen_ms = 0;
+    bool roads = false;
+
+    // True once, when the bot has to change over to the roads.
+    bool Look(float gx, float gy, float dist, std::uint32_t now_ms)
+    {
+        bool const other = !seen_ms || (gx - x) * (gx - x) + (gy - y) * (gy - y) > 100.f;
+        bool const pause = now_ms - seen_ms > 5000u;   // a fight, a meal
+        seen_ms = now_ms ? now_ms : 1u;
+        if (other)
+        {
+            x = gx; y = gy; best = dist; since_ms = now_ms; roads = false;
+            return false;
+        }
+        if (pause || dist < best - 10.f)
+        {
+            since_ms = now_ms;
+            best = dist < best ? dist : best;
+        }
+        if (roads || now_ms - since_ms < kWayStuckMs)
+            return false;
+        return roads = true;
+    }
+};
+
 // ---- What the order does next ------------------------------------------------------------------------------------------------------
 
 constexpr std::uint32_t kSpotNoGainMs  = 15u * 60u * 1000u;   // a spot that gave nothing for this long: next spot

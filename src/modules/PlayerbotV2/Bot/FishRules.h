@@ -45,6 +45,7 @@ constexpr float kWorthFishing = 0.03f;   // under 3 % of the casts: nobody stand
 struct Point { float x = 0.f, y = 0.f; };
 
 constexpr float kApart = 2.5f;           // yards between two bots at the water
+constexpr float kApartTight = 1.2f;      // the same where the bank is short
 
 inline bool FarEnough(std::vector<Point> const& taken, Point const& p, float apart = kApart)
 {

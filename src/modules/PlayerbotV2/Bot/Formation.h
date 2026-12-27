@@ -63,6 +63,10 @@ constexpr float FormationSpacingYards(FormationSpacing s)
 bool ParseFormationSpacing(char const* token, FormationSpacing& out);
 char const* FormationSpacingName(FormationSpacing s);
 
+// Place of follower `index` of `count` in a group with no formation (Playerbot.Behavior.FollowSpread): loose rows in the half circle
+// behind the leader, `gap` yards from one to the next, the first ones nearest. Without it every follower has the same point.
+FormationOffset ComputeLooseFollowOffset(uint32_t index, uint32_t count, float gap, uint64_t guid);
+
 // Duty row of a member for slot ordering: tanks in front, healers at the back.
 enum class FormationRank : uint8_t { Tank = 0, Melee = 1, Ranged = 2, Healer = 3 };
 

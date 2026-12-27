@@ -5,6 +5,16 @@
 
 namespace Playerbot
 {
+// Rules that walk a bot off after its own quests or to a grinding spot. While it works on a guild order they rest, also in the order's
+// short breaks (a fight just over, a corpse to loot, a meal): a quest far away pulled it off its spot in each of them. Handing in or
+// taking a quest it stands beside goes on.
+inline bool YieldsToGuildOrder(std::string_view name)
+{
+    return name.starts_with("idle:pursue_quest_") || name == "idle:wander" || name == "idle:wander_to_quest_hub" || name == "idle:far_same_map_travel"
+        || name == "idle:walk_to_known_hub" || name == "idle:walk_to_quest_ender"
+        || name == "idle:grind_roam" || name == "idle:quest_site_share";
+}
+
 // Rules a companion in its owner's group must not run: each sends the bot about the world on its own business. Upkeep
 // (food, buffs, heals, rez, supplies, loot, rolls, equipping), survival, owner orders and assisting the group stay, and
 // so do accepting the group's LFG proposal or BG port and playing the dungeon/BG once inside (bg_*, dungeon_dispatch,

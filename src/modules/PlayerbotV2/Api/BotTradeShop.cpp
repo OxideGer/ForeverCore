@@ -4,6 +4,7 @@
 #include "BotItemScorer.h"
 #include "BotTrade.h"
 #include "PlayerbotAPI.h"
+#include "RemoteInventoryRules.h"
 #include "AuctionHouseMgr.h"
 #include "GameTime.h"
 #include "Item.h"
@@ -716,6 +717,7 @@ Result Step(Player* bot, TradeData* mine, TradeData* his, bool gift_ok, bool fro
     v.bot_gold = bot->GetMoney();
     v.his_accepted = his->IsAccepted();
     v.my_accepted = mine->IsAccepted();
+    v.bot_partner = V2::RemoteInventory::TransferExpected(bot->GetGUID().GetCounter(), partner->GetGUID().GetCounter(), GameTime::GetGameTimeMS());
     v.bot_has_room = true;
 
     Offer order;

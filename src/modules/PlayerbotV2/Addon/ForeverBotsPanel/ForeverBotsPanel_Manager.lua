@@ -3,7 +3,7 @@ ForeverBots Panel: the bot window (TEAM tab -> "Bot Window", or /fbp bots), laid
 counters, a side bar with the sections, a footer.
 
 Sections (side bar):
-  My Bots   every companion you own: search, filter (all / online / group), class icon, level, role icon, status, saved mark.
+  My Bots   every companion you own: search, filter (all / online / group / saved), class icon, level, role icon, status, saved mark.
             A box on each row marks it (Shift-click the row does the same); under the list: mark all shown / none, delete the
             marked bots or all of them at once (asks first: type the number). The delete lines go out in paced batches.
             Right: a card with the bot's 3D model (while it is in your group, else its class crest), level, race, class, spec,
@@ -15,7 +15,6 @@ Sections (side bar):
     Quests    its quest log with every objective and progress; Accept, Turn In, Share, Drop
     Spec      its spec and role; give it another role or spec, hand the role back to its talents, re-pick talents
     Class     blessings, totems, aspects, demons, portals ... with the spells' icons
-  Saved     the same, only the bots on your saved list
   Alts      the characters of your account: log one in as a bot (it comes to you) or out again (ALTS_REQ / SUMMON / LOGOUT_REQ)
   Overview  your bots in numbers: online, with you, saved, roles in your group, classes
 
@@ -405,13 +404,13 @@ local function SelectedBot()
 end
 M.SelectedBot = SelectedBot
 
--- the roster as the list shows it: the section (all or saved), the filter chip and the search text
+-- the roster as the list shows it: the filter chip and the search text
 local function Visible()
     local out = {}
     local needle = (M.search or ""):lower()
     for _, b in ipairs(M.bots) do
         local ok = true
-        if M.section == "saved" and not b.saved then ok = false end
+        if M.filter == "saved" and not b.saved then ok = false end
         if M.filter == "online" and not b.online then ok = false end
         if M.filter == "group" and not b.grouped then ok = false end
         if ok and needle ~= "" and not b.name:lower():find(needle, 1, true) then ok = false end
@@ -478,7 +477,7 @@ local function RefreshList()
     end
     win.empty:SetShown(#list == 0)
     win.empty:SetText(#M.bots == 0 and T("You have no bots yet. Add one on the TEAM tab of the panel.")
-        or (M.section == "saved" and M.filter == "all" and M.search == "") and T("No bot on your saved list yet: Save on a bot's card puts it there.")
+        or (M.filter == "saved" and M.search == "") and T("No bot on your saved list yet: Save on a bot's card puts it there.")
         or T("No bot matches."))
     win.scroll:SetText(#list > ROWS and ((M.offset + 1) .. "-" .. math.min(#list, M.offset + ROWS) .. " / " .. #list) or tostring(#list))
     RefreshCounters()
@@ -2375,7 +2374,6 @@ sections.stats = {
 ---------------------------------------------------------------------------------------------------- window
 local NAV = {
     { key = "bots",  label = "My Bots",  icon = I .. "INV_Misc_Head_ClockworkGnome_01", tip = "Every bot you own: pick one to see its gear, quests, spec and class options." },
-    { key = "saved", label = "Saved",    icon = I .. "INV_Letter_15", tip = "Only the bots on your saved list (Call Saved on the TEAM tab brings them)." },
     { key = "gquests", label = "Group Quests", icon = I .. "INV_Misc_Book_08", tip = "Every quest of you and your bots in the group: who has it, how far each bot is, who is done. Share, accept, turn in, use the quest item." },
     { key = "alts",  label = "Alts",     icon = I .. "INV_Misc_GroupNeedMore", tip = "The other characters of your account: log one in as a bot or out again." },
     { key = "stats", label = "Overview", icon = I .. "INV_Misc_Spyglass_02", tip = "Your bots in numbers: online, with you, roles in your group, classes." },
@@ -2398,7 +2396,7 @@ local function ShowSection(key)
     if not win then return end
     local previous = M.section
     M.section = key
-    local roster = (key == "bots" or key == "saved")
+    local roster = (key == "bots")
     win.botView:SetShown(roster)
     for k, fr in pairs(win.full) do fr:SetShown(k == key) end
     PaintNav()
@@ -2662,11 +2660,15 @@ local function Build()
     end)
     f.searchBox = eb
 
-    -- filter chips: all / online / in your group
+    -- filter chips: all / online / in your group / on your saved list
     f.chips = {}
-    local cw = math.floor((LIST_W - 8) / 3)
-    for i, def in ipairs({ { "all", "All" }, { "online", "Online" }, { "group", "Group" } }) do
-        local b = UI.MakeButton(view, (i == 3) and (LIST_W - 2 * (cw + 4)) or cw, 22, def[2], th.gold)
+    local cw = math.floor((LIST_W - 12) / 4)
+    for i, def in ipairs({ { "all", "All" }, { "online", "Online" }, { "group", "Group" },
+        { "saved", "Saved", "Only the bots on your saved list (Call Saved on the TEAM tab brings them)." } }) do
+        local w = (i == 4) and (LIST_W - 3 * (cw + 4)) or cw
+        local b = UI.MakeButton(view, w, 22, def[2], th.gold)
+        if UI.FitLabel and b.label then UI.FitLabel(b.label, w - 6, { 10, 9, 8, 7 }) end
+        if def[3] then b.tipFn = function(self) UI.ShowTip(self, T(def[2]), T(def[3]), th.gold) end end
         b.isSegment = true
         UI.Register(b)
         b:SetPoint("TOPLEFT", f, "TOPLEFT", LIST_X + (i - 1) * (cw + 4), -(BODY_TOP + PAD + 30))

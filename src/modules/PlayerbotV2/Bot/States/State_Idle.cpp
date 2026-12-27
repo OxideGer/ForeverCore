@@ -20366,14 +20366,19 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
             float best_qdistSq = kQuestAttractSq + 1.f;
             float best_qx = 0.f, best_qy = 0.f, best_qz = 0.f;
             bool  qfound = false;
+            uint64 at_giver = 0;   // it stands at this one: done here first, before the next one draws it away
+            auto& stop = ai.giver_stop();
 
             auto consider = [&](ObjectGuid giver)
             {
+                if (stop.Skipped(giver.GetCounter(), s.published_at_ms()))
+                    return;
                 for (auto const& u : s.raw().combat.nearby_friends)
                     if (u.guid == giver)
                     {
                         const float dx = u.x - bx, dy = u.y - by, dz = u.z - bz;
                         const float dsq = dx*dx + dy*dy + dz*dz;
+                        if (dsq <= kQuestNoAct) at_giver = giver.GetCounter();
                         if (dsq > kQuestAttractSq || dsq <= kQuestNoAct) return;
                         if (dsq < best_qdistSq)
                         { best_qdistSq = dsq; best_qx = u.x; best_qy = u.y; best_qz = u.z; qfound = true; }
@@ -20384,6 +20389,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
                     {
                         const float dx = o.x - bx, dy = o.y - by, dz = o.z - bz;
                         const float dsq = dx*dx + dy*dy + dz*dz;
+                        if (dsq <= kQuestNoAct) at_giver = giver.GetCounter();
                         if (dsq > kQuestAttractSq || dsq <= kQuestNoAct) return;
                         if (dsq < best_qdistSq)
                         { best_qdistSq = dsq; best_qx = o.x; best_qy = o.y; best_qz = o.z; qfound = true; }
@@ -20396,6 +20402,11 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
             {
                 for (auto const& off : s.raw().quest_discovery.quest_offers)   consider(off.giver);
                 for (auto const& tin : s.raw().quest_discovery.quest_turnins) consider(tin.giver);
+            }
+            if (qfound && at_giver && stop.Stay(at_giver, s.published_at_ms()))
+            {
+                ai.set_last_rule_fired("idle:at_quest_giver");
+                return true;
             }
             if (qfound)
             {

@@ -65,6 +65,7 @@ struct IdleRule
     // bit-set short-circuit refactor — only the few high-cost
     // low-urgency rules opt in; everything else keeps its responsiveness.
     uint32 min_interval_ms = 0;
+    bool   order_yields = false;   // walks the bot off on its own quests: not while it works on a guild order (IdleRuleErrands.h)
 
     // Which entry of the bot's own throttle table this rule uses (-1 = no throttle). Set by finalize(). The clock is per bot: BotAI keeps
     // the next time each throttled rule may be looked at for that bot.

@@ -2974,6 +2974,7 @@ struct BotSnapshot
     // (or a companion whose owner is not in the group). Same duty as a companion: it does what the group does, no errands, and the
     // controller's orders reach it. controller_guid is that player (the group leader when human, else the first human member).
     bool led_by_player = false;
+    bool world_group = false;    // a bot of the world in a group of nothing but such bots (no person in it, no owner)
     ObjectGuid controller_guid;
     // The bot starts no fight of its own and must not tag a pack with an AoE (stance Passive, or no stance picked while led by a
     // player): mirrored from BotAI by the builder. Read by the AoE gate (ThreatDiscipline FindAoeHazard).
@@ -3313,6 +3314,7 @@ struct BotSnapshot
         self_home_fits = false;
         self_dest.clear();
         led_by_player = false;
+        world_group = false;
         controller_guid = ObjectGuid::Empty;
         no_tag_stance = false;
         holding_position = false;

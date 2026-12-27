@@ -45,6 +45,8 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "PathGenerator.h"
+#include "PoolMgr.h"
 #include "Player.h"
 #include "SharedDefines.h"
 #include "CreatureData.h"
@@ -96,6 +98,11 @@ bool WhileOfflineAlts()
     return sConfigMgr->GetBoolDefault("Playerbot.GuildOrders.WhileOfflineAlts", false, true);
 }
 
+bool KnowSpawns()
+{
+    return sConfigMgr->GetBoolDefault("Playerbot.GuildOrders.KnowSpawns", false, true);
+}
+
 namespace go = ::Playerbot::V2::GuildOrder;
 
 constexpr std::uint32_t kMailWaitMs = 15000;
@@ -115,6 +122,14 @@ struct Order
     std::vector<go::Spot> spots;
     std::unordered_set<std::uint32_t> nodes;   // node entries that give the item
     std::unordered_set<std::uint32_t> mobs;    // creature entries that drop it (a hunt order: no node gives it, or none the bot can pick)
+    // KnowSpawns: every spawn of those nodes or mobs in range, and the one that is up and that it goes for (target 0 = none).
+    std::shared_ptr<std::vector<go::Known> const> known;
+    std::uint64_t target = 0;
+    float tx = 0.f, ty = 0.f, tz = 0.f;
+    std::uint32_t seek_ms = 0, look_ms = 0;            // last step; last look at what is up (0 = look now)
+    std::uint32_t target_ms = 0, near_ms = 0;          // set out for it; beside it since (0 = not yet)
+    float target_way = 0.f;                            // how far it was
+    std::unordered_map<std::uint64_t, std::uint32_t> skip;   // spawn -> left alone until
     std::size_t spot = 0;
     std::uint32_t started_ms = 0;
     std::uint32_t last_gain_ms = 0;
@@ -376,12 +391,21 @@ Nodes UsableNodes(Player const* bot, std::vector<NodeKind> const& kinds)
     return out;
 }
 
-std::vector<go::Spot> FarmSpots(Player const* bot, std::unordered_set<std::uint32_t> const& entries)
+using KnownSpawns = std::shared_ptr<std::vector<go::Known> const>;
+
+std::vector<go::Spot> FarmSpots(Player const* bot, std::unordered_set<std::uint32_t> const& entries, KnownSpawns* known = nullptr)
 {
     std::vector<go::Spawn> spawns;
+    std::vector<go::Known> all;
     for (auto const& [low, d] : sObjectMgr->GetAllGameObjectData())
         if (d.mapId == bot->GetMapId() && entries.count(d.id))
+        {
             spawns.push_back({ d.spawnPoint.GetPositionX(), d.spawnPoint.GetPositionY(), d.spawnPoint.GetPositionZ() });
+            if (known && bot->GetExactDist2d(spawns.back().x, spawns.back().y) <= float(kMaxRange))
+                all.push_back({ low, spawns.back().x, spawns.back().y, spawns.back().z });
+        }
+    if (known)
+        *known = std::make_shared<std::vector<go::Known> const>(std::move(all));
     return go::PickSpots(spawns, bot->GetPositionX(), bot->GetPositionY(), float(kMaxRange));
 }
 
@@ -424,6 +448,7 @@ struct Hunt
 {
     std::unordered_set<std::uint32_t> mobs;   // the creature entries hunted
     std::vector<go::Spot> spots;
+    KnownSpawns known;
     std::string mob_name;                     // the best dropper, for the reply
     bool too_strong = false;                  // droppers exist on the bot's map, all above its level
 };
@@ -462,6 +487,7 @@ Hunt PlanHunt(Player const* bot, std::unordered_map<std::uint32_t, float> const&
     FactionTemplateEntry const* mine = bot->GetFactionTemplateEntry();
     std::uint32_t const max_level = bot->GetLevel() + kHuntOverLevel;
     std::vector<go::Spawn> spawns;
+    std::vector<go::Known> known;
     std::unordered_map<std::uint32_t, std::uint32_t> spawns_of;
     for (auto const& [spawn_id, data] : sObjectMgr->GetAllCreatureData())
     {
@@ -487,9 +513,12 @@ Hunt PlanHunt(Player const* bot, std::unordered_map<std::uint32_t, float> const&
         if (only_skin.count(data.id) && skinning < SkinningFor(level))
             continue;
         spawns.push_back({ data.spawnPoint.GetPositionX(), data.spawnPoint.GetPositionY(), data.spawnPoint.GetPositionZ() });
+        if (bot->GetExactDist2d(spawns.back().x, spawns.back().y) <= float(kMaxRange))
+            known.push_back({ spawn_id, spawns.back().x, spawns.back().y, spawns.back().z });
         h.mobs.insert(data.id);
         ++spawns_of[data.id];
     }
+    h.known = std::make_shared<std::vector<go::Known> const>(std::move(known));
     h.spots = go::PickSpots(spawns, bot->GetPositionX(), bot->GetPositionY(), float(kMaxRange));
     if (h.spots.empty())
     {
@@ -903,6 +932,9 @@ bool NextGoal(Player* bot, Order& o, std::uint32_t now_ms, std::vector<std::uint
     o.spots.clear();
     o.nodes.clear();
     o.mobs.clear();
+    o.known.reset();
+    o.target = 0;
+    o.look_ms = 0;
     o.npcs.clear();
     o.spot = 0;
     o.stand = 0.f;
@@ -916,12 +948,13 @@ bool NextGoal(Player* bot, Order& o, std::uint32_t now_ms, std::vector<std::uint
     {
         case cp::Source::Gather:
             o.nodes = UsableNodes(bot, *of.kinds).entries;
-            o.spots = FarmSpots(bot, o.nodes);
+            o.spots = FarmSpots(bot, o.nodes, &o.known);
             break;
         case cp::Source::Hunt:
             of.hunt = PlanHunt(bot, of.drops, of.skins);   // again, from where the bot is now
             o.mobs = of.hunt->mobs;
             o.spots = of.hunt->spots;
+            o.known = of.hunt->known;
             break;
         case cp::Source::Vendor:
         {
@@ -1442,7 +1475,7 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
     else if (!n.entries.empty())
     {
         o.nodes = n.entries;
-        o.spots = FarmSpots(bot, n.entries);
+        o.spots = FarmSpots(bot, n.entries, &o.known);
         if (o.spots.empty())
         {
             refuse(fmt::format("There's nowhere on this continent near me where I can gather {}.", Link(item)));
@@ -1482,6 +1515,7 @@ void Plan(ObjectGuid player_guid, ObjectGuid bot_guid, std::uint32_t item, std::
         }
         o.mobs = std::move(h.mobs);
         o.spots = std::move(h.spots);
+        o.known = std::move(h.known);
         Say(bot, to, fmt::format("On it: {} x{}. I have {}, I'll hunt {} in {} for the rest and mail them to you.", Link(item), want, have,
                                  h.mob_name.empty() ? std::string("for it") : h.mob_name, ZoneName(bot, o.spots.front())));
     }
@@ -1792,6 +1826,135 @@ void Submit(ObjectGuid player, ObjectGuid bot, std::string const& text)
         g_inbox.push_back({ player, bot, text });
 }
 
+namespace {
+
+// Is this spawn there now? The server knows it for the whole continent, also where nobody is: when it comes back and which of a pool is
+// out. Where the ground is loaded the object itself is asked, and `k` moves to where a creature stands now.
+bool IsUp(Map* map, go::Known& k, bool node)
+{
+    SpawnObjectType const type = node ? SPAWN_TYPE_GAMEOBJECT : SPAWN_TYPE_CREATURE;
+    SpawnData const* d = node ? static_cast<SpawnData const*>(sObjectMgr->GetGameObjectData(k.id)) : sObjectMgr->GetCreatureData(k.id);
+    if (!d || map->GetRespawnTime(type, k.id) > GameTime::GetGameTime())
+        return false;
+    if (node)
+    {
+        auto const [from, to] = map->GetGameObjectBySpawnIdStore().equal_range(k.id);
+        for (auto it = from; it != to; ++it)
+            return it->second->isSpawned() && it->second->getLootState() == GO_READY;
+    }
+    else
+    {
+        auto const [from, to] = map->GetCreatureBySpawnIdStore().equal_range(k.id);
+        for (auto it = from; it != to; ++it)
+        {
+            it->second->GetPosition(k.x, k.y, k.z);
+            return it->second->IsAlive();
+        }
+    }
+    if (d->poolId && !map->GetPoolData().IsSpawnedObject(type, k.id))
+        return false;
+    if (d->spawnGroupData && !map->IsSpawnGroupActive(d->spawnGroupData->groupId))
+        return false;
+    return !map->IsGridLoaded(k.x, k.y);   // loaded and not there: an event's, or gone
+}
+
+// KnowSpawns: which spawn the bot goes for. Looks every minute what is up, at once when its target is gone. `g_mutex` is held.
+void Seek(Player* bot, Order& o, std::uint32_t now_ms)
+{
+    if (o.seek_ms && now_ms - o.seek_ms < 1000)
+        return;
+    std::uint32_t const step = o.seek_ms ? now_ms - o.seek_ms : 0;
+    o.seek_ms = std::max(now_ms, 1u);
+    if (!KnowSpawns() || !o.known || o.known->empty() || o.stand > 0.f || !o.boxes.empty() || o.mailing || bot->GetMapId() != o.map
+        || !bot->IsInWorld() || !bot->IsAlive())
+    {
+        o.target = 0;
+        return;
+    }
+    bool const node = !o.nodes.empty();
+    Map* map = bot->GetMap();
+    if (o.target)
+    {
+        if (bot->IsInCombat() || bot->IsSitState() || bot->IsNonMeleeSpellCast(false) || bot->IsInFlight())
+        {
+            o.target_ms += step;   // that time does not count
+            if (o.near_ms)
+                o.near_ms += step;
+        }
+        go::Known k{ o.target, o.tx, o.ty, o.tz };
+        if (!IsUp(map, k, node))
+        {
+            o.target = 0;
+            o.look_ms = 0;
+        }
+        else
+        {
+            o.tx = k.x;
+            o.ty = k.y;
+            o.tz = k.z;
+            if (bot->GetExactDist2d(k.x, k.y) > go::kSeekNear)
+                o.near_ms = 0;
+            else if (!o.near_ms)
+                o.near_ms = std::max(now_ms, 1u);
+            if ((o.near_ms && std::int32_t(now_ms - o.near_ms) > std::int32_t(go::kSeekNearMs))
+                || std::int32_t(now_ms - o.target_ms) > std::int32_t(go::SeekWayMs(o.target_way)))
+            {
+                TC_LOG_INFO("playerbot.v2", "[guild_order] {} can't get at spawn {} ({:.0f},{:.0f},{:.0f}), {:.0f} yards off: leaves it alone",
+                            bot->GetName(), o.target, k.x, k.y, k.z, bot->GetExactDist(k.x, k.y, k.z));
+                o.skip[o.target] = now_ms + go::kSeekSkipMs;
+                o.target = 0;
+                o.look_ms = 0;
+            }
+        }
+    }
+    if (o.look_ms && now_ms - o.look_ms < go::kSeekEveryMs)
+        return;
+    o.look_ms = std::max(now_ms, 1u);
+    std::erase_if(o.skip, [&](auto const& s) { return std::int32_t(now_ms - s.second) >= 0; });
+    std::unordered_set<std::uint64_t> taken;   // another bot is on its way there
+    for (auto const& [low, other] : g_orders)
+        if (low != o.bot && other.target && other.map == o.map && !other.nodes.empty() == node)
+            taken.insert(other.target);
+    std::vector<go::Known> up;
+    for (go::Known k : *o.known)
+        if (!o.skip.count(k.id) && !taken.count(k.id) && bot->GetExactDist2d(k.x, k.y) <= float(kMaxRange) && IsUp(map, k, node))
+            up.push_back(k);
+    std::size_t i = go::kNoTarget;
+    for (std::uint32_t paths = 0;; ++paths)
+    {
+        i = go::PickTarget(up, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.target);
+        if (i == go::kNoTarget || up[i].measured || paths >= go::kSeekPaths)
+            break;
+        go::Known& k = up[i];
+        float const straight = bot->GetExactDist2d(k.x, k.y);
+        if (straight > go::kSeekMeasure)
+            break;
+        PathGenerator path(bot);
+        bool const way = path.CalculatePath(k.x, k.y, k.z)
+            && !(path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORT | PATHFIND_SHORTCUT));
+        k.extra = way ? std::max(0.f, path.GetPathLength() - straight) : go::kSeekNoWay;
+        k.measured = true;
+    }
+    if (i == go::kNoTarget)
+    {
+        o.target = 0;   // nothing is up: the spots, as without this
+        return;
+    }
+    if (up[i].id == o.target)
+        return;
+    o.target = up[i].id;
+    o.tx = up[i].x;
+    o.ty = up[i].y;
+    o.tz = up[i].z;
+    o.target_ms = now_ms;
+    o.near_ms = 0;
+    o.target_way = bot->GetExactDist2d(o.tx, o.ty);
+    TC_LOG_INFO("playerbot.v2", "[guild_order] {} heads for {} spawn {} at ({:.0f},{:.0f},{:.0f}), {:.0f} yards, {} of {} up", bot->GetName(),
+                node ? "node" : "creature", o.target, o.tx, o.ty, o.tz, o.target_way, up.size(), o.known->size());
+}
+
+} // namespace
+
 void Tick(std::uint32_t now_ms)
 {
     std::vector<Inbox> inbox;
@@ -1938,6 +2101,7 @@ void Tick(std::uint32_t now_ms)
                 s.spot = o.spot;
                 s.spots = o.spots.size();
             }
+            Seek(bot, o, now_ms);
             // On its way the time at the spot does not run yet.
             if (o.spot < o.spots.size())
             {
@@ -2140,6 +2304,8 @@ std::vector<View> OrdersOf(ObjectGuid player)
         v.seconds = (now_ms - o.started_ms) / 1000u;
         if (bot && o.box < o.boxes.size())
             v.zone = ZoneName(bot, o.boxes[o.box]);
+        else if (bot && o.target)
+            v.zone = ZoneName(bot, go::Spot{ o.tx, o.ty, o.tz, 1 });
         else if (bot && o.spot < o.spots.size())
             v.zone = ZoneName(bot, o.spots[o.spot]);
         out.push_back(std::move(v));
@@ -2279,6 +2445,13 @@ bool Goal(std::uint64_t bot_low, std::uint32_t& map, float& x, float& y, float& 
     if (!to_box && o.spot >= o.spots.size())
         return false;
     map = to_box ? o.box_map : o.map;
+    if (!to_box && o.target)
+    {
+        x = o.tx;
+        y = o.ty;
+        z = o.tz;
+        return true;
+    }
     go::Spot const& s = to_box ? o.boxes[o.box] : o.spots[o.spot];
     x = s.x;
     y = s.y;
@@ -2290,6 +2463,13 @@ bool HasOrder(std::uint64_t bot_low)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_orders.count(bot_low) != 0;
+}
+
+bool Seeking(std::uint64_t bot_low)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_orders.find(bot_low);
+    return it != g_orders.end() && it->second.target != 0 && !it->second.mailing && it->second.boxes.empty();
 }
 
 float StandWithin(std::uint64_t bot_low)

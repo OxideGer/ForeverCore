@@ -42,6 +42,18 @@ constexpr Profession const* Find(std::uint32_t skill)
     return nullptr;
 }
 
+// First Aid has a line of its own for the bandages in this client (2942, below 129): its trainers and recipes name that one, while value and
+// cap that count are those of 129 (Player::SetSkill). Every other profession uses its main line only.
+constexpr std::uint32_t MainLine(std::uint32_t skill)
+{
+    return skill == 2942 ? 129u : skill;
+}
+
+// Bandages no trainer teaches: Linen comes with the profession, the others from the book or the quest that also gives the rank, and a bot
+// is given the rank without them (DueRank).
+struct Bandage { std::uint32_t spell = 0, skill = 0; };
+inline constexpr Bandage kBandages[] = { { 3275, 1 }, { 7929, 180 }, { 10840, 210 }, { 10841, 240 }, { 18629, 260 }, { 18630, 290 } };
+
 // The rank (1 = Apprentice .. 4 = Artisan) a rank spell stands for, 0 for any other spell.
 constexpr std::uint32_t RankOf(Profession const& p, std::uint32_t spell)
 {

@@ -1,6 +1,6 @@
 ForeverBots Panel — README
 =========================
-Version 2.12.0-beta12 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta13 · WoW Forever / PlayerbotV2
 Author: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 WHAT IT DOES
@@ -12,7 +12,7 @@ It uses the server's normal ForeverBots commands; the panel does not replace the
 FOREVERBOTS REMOTE (NEW IN 2.12.0-beta12)
 ----------------------------------
 With a server that runs ForeverBots Remote, the Bot Window gets an Inventory tab and three new sidebar sections:
-Equipment (every bot of yours, alts too, with item level, durability and their bags), Professions (recipes, what a bot
+Equipment (every bot of yours, alts too, with item level, durability and their bags), Guild Orders (recipes, what a bot
 can craft now, who has the reagents, craft orders) and Camp (camp features, supplies and Prepare for Adventure). The
 server checks every action; without Remote the panel tells you the feature is switched off.
 

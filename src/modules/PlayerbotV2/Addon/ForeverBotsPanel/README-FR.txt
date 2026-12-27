@@ -1,6 +1,6 @@
 ForeverBots Panel — Lisez-moi
 ============================
-Version 2.12.0-beta12 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta13 · WoW Forever / PlayerbotV2
 Auteur : Tempritscher · Discord : https://discord.gg/QJBM6tR3E4
 
 À QUOI SERT L’ADDON ?
@@ -14,7 +14,7 @@ FOREVERBOTS REMOTE (NOUVEAU EN 2.12.0-beta12)
 --------------------------------------
 Avec un serveur qui utilise ForeverBots Remote, la Fenêtre bots reçoit l’onglet Inventaire et trois nouvelles sections
 dans la barre latérale : Équipement (tous vos bots, rerolls compris, avec niveau d’objet, durabilité et leurs sacs),
-Métiers (recettes, ce qu’un bot peut fabriquer maintenant, qui a les composants, commandes de fabrication) et Camp
+Commandes (recettes, ce qu’un bot peut fabriquer maintenant, qui a les composants, commandes de fabrication) et Camp
 (éléments du camp, provisions et Préparer l’aventure). Le serveur vérifie chaque action ; sans Remote, le panneau
 indique que la fonction est désactivée.
 
