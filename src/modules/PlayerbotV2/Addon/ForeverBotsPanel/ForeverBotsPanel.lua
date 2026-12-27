@@ -1,4 +1,4 @@
--- ForeverBots Panel — movable bot orders panel, v2.12.0-beta13 (formerly FBPanelEN).
+-- ForeverBots Panel — movable bot orders panel, v2.12.0-beta14 (formerly FBPanelEN).
 -- Companion addon for ForeverBots on WoW Forever servers (PlayerbotV2).
 -- Credits: Tempritscher
 --
@@ -35,7 +35,7 @@ local ADDON_NAME, ns = ...
 ns = ns or {}
 
 local PREFIX  = "FBOTS"          -- same prefix as ForeverBots (ForeverBots.lua:300)
-local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)(ADDON_NAME, "Version") or "2.12.0-beta13"   -- from the .toc, so every window shows the same
+local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)(ADDON_NAME, "Version") or "2.12.0-beta14"   -- from the .toc, so every window shows the same
 ns.VERSION = VERSION
 local CREDITS = "Tempritscher"
 

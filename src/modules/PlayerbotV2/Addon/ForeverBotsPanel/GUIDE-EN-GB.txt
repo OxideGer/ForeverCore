@@ -1,6 +1,6 @@
 ForeverBots Panel — User Guide
 ==============================
-Version 2.12.0-beta13 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta14 · WoW Forever / PlayerbotV2
 
 1. OPENING AND MOVING THE PANEL
 ------------------------------
@@ -140,7 +140,8 @@ Stop Fishing. They need Fishing and a pole; Prepare for Adventure can buy one.
 
 ENCHANTING (sidebar, /fbp enchant) — pick a bot and an enchant. It opens a trade: put your item into the bottom slot, which is not
 traded, and accept. The materials are the bot's; trade it what is missing first. "Disenchant My Items": give the bot the items, it
-brings you the materials. The items are gone for good.
+brings you the materials. The items are gone for good. "Collect & Disenchant" does that for the whole group: all bots bring the picked
+enchanter what nobody can use, after you confirmed the list. The enchanter keeps the materials.
 
 GUILD BANK — a guild order can go into the guild bank instead of the mail, and Raid Inventory has a "Guild Bank" button for bots of
 your guild near a vault. The guild needs a bank tab, and the bot's rank the right to use it.

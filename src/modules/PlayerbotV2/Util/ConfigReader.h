@@ -408,6 +408,7 @@ public:
     std::string const& region_pet_families() const { return region_pet_families_; }
     bool behavior_formation()          const { return bhv_formation_; }
     float behavior_follow_spread()     const { return bhv_follow_spread_; }
+    bool  behavior_long_walks_on_path() const { return bhv_long_walks_on_path_; }
     bool behavior_distance_order()      const { return bhv_distance_order_; }
     bool behavior_owner_main_tank()     const { return bhv_owner_main_tank_; }
     bool behavior_heal_claims()         const { return bhv_heal_claims_; }
@@ -797,6 +798,7 @@ private:
     std::string region_pet_families_;
     bool   bhv_formation_            = true;
     float  bhv_follow_spread_        = 0.0f;
+    bool   bhv_long_walks_on_path_   = false;
     bool   bhv_distance_order_       = true;
     bool   bhv_owner_main_tank_      = true;
     bool   bhv_heal_claims_          = true;

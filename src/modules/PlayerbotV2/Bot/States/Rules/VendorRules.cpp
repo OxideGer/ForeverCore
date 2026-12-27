@@ -37,6 +37,7 @@
 #include "Bot/TownErrandConfig.h"
 #include "Bot/TravelForm.h"
 #include "Util/ConfigReader.h"
+#include "Bot/LongWalk.h"
 #include "Bot/World/ZonePicker.h"
 #include "Services.h"
 #include "Travel/RepairVendorIndex.h"
@@ -135,7 +136,8 @@ bool ChunkedWalkToward(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& em
     float full_leg = 60.0f;
     if (::Playerbot::V2::TownErrand::Cfg().smooth_walk && ::Playerbot::V2::World::IsVanillaCapitalZone(s.zone_id()))
         full_leg = std::max(full_leg, ::Playerbot::V2::TownErrand::Cfg().smooth_walk_yards);
-    if (dist <= full_leg && strikes == 0 && s.path_blocked_count() == 0)
+    if (::Playerbot::V2::LongWalk::WholeWay(Services::Config().behavior_long_walks_on_path(), dist, full_leg, 0)
+        && strikes == 0 && s.path_blocked_count() == 0)
     {
         emit.move_to(tx, ty, tz, /*run*/ true);
         ai.set_last_rule_fired(tag);

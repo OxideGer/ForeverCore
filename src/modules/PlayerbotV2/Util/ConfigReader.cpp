@@ -267,6 +267,7 @@ void ConfigReader::apply_from_loaded_config()
     region_pet_families_      = c.GetStringDefault("Playerbot.HunterPet.Region.Families", "12:4,40:1", true);
     bhv_formation_            = c.GetBoolDefault("Playerbot.Behavior.Formation", true, true);
     bhv_follow_spread_        = std::clamp(float(c.GetFloatDefault("Playerbot.Behavior.FollowSpread", 0.0f, true)), 0.0f, 10.0f);
+    bhv_long_walks_on_path_   = c.GetBoolDefault("Playerbot.Behavior.LongWalksOnPath", false, true);
     bhv_distance_order_       = c.GetBoolDefault("Playerbot.Behavior.DistanceOrder", true, true);
     bhv_owner_main_tank_      = c.GetBoolDefault("Playerbot.Behavior.OwnerMainTank", true, true);
     bhv_heal_claims_          = c.GetBoolDefault("Playerbot.Behavior.HealClaims", true, true);

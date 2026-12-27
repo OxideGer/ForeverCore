@@ -16,6 +16,7 @@
 //            actions  SELL_ONE <bot>|<item guid>|<container>|<slot>|<count>      SELL_ALL <entry,entry,...> (at most 32)
 //                     GEAR_SHARE                                                QUEST_SHARE
 //                     GET_ITEMS <entry[:count],...>|<trade/mail/bank>  (to you, or the guild bank; no count = all; at most 32 items)
+//                     DISENCHANT_ALL <enchanter>  (what nobody would wear goes to him; he takes it apart once everything is there)
 //            flags  1 better than grey, 2 soulbound, 4 binds when equipped. The same request id reads the same plan (pages).
 //   GROUP_RUN <token>|<plan id>       ->  GROUP_RUN_RESP <token>|<answer>|<plan id>|<tasks>
 //   GROUP_STATUS <plan id, 0 = last>|<page>
@@ -34,7 +35,7 @@
 //
 // Switches (playerbot.conf): Playerbot.Remote.Sales.Enable (+ .Single.Enable, .All.Enable), Playerbot.Remote.GearShare.Enable
 // (+ .Auto.Enable), Playerbot.Remote.QuestShare.Enable (+ .Auto.Enable), Playerbot.Remote.QuestLoot.Enable,
-// Playerbot.Remote.GetItems.Enable. All default 0.
+// Playerbot.Remote.GetItems.Enable, Playerbot.Enchanter.Collect. All default 0.
 
 #pragma once
 
