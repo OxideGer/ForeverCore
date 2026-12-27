@@ -17,6 +17,7 @@
 #include "../Bot/GuildOrder.h"
 #include "../Session/RemoteSupply.h"
 #include "../Services.h"
+#include "../Util/ConfigReader.h"
 #include "../Threading/IntentQueue.h"
 #include "OwnerRegistry.h"
 
@@ -88,6 +89,11 @@ namespace {
 bool WhileOffline()
 {
     return sConfigMgr->GetBoolDefault("Playerbot.GuildOrders.WhileOffline", false, true);
+}
+
+bool WhileOfflineAlts()
+{
+    return sConfigMgr->GetBoolDefault("Playerbot.GuildOrders.WhileOfflineAlts", false, true);
 }
 
 namespace go = ::Playerbot::V2::GuildOrder;
@@ -166,6 +172,8 @@ constexpr std::uint32_t kHomeGiveUpMs = 60u * 60u * 1000u;   // a player in a ba
 // Orders of the database whose bot or player is not here (after a restart or a logout). World thread only.
 struct Saved { std::uint64_t bot = 0; ObjectGuid player; std::uint32_t item = 0, want = 0; bool away = false; std::uint32_t ready_ms = 0; bool to_bank = false; std::uint32_t login_ms = 0; bool needs_player = false; };
 std::vector<Saved> g_saved;
+std::unordered_map<std::uint64_t, std::uint32_t> g_self_login;   // own characters that logged in for their order -> done since (0 = at work)
+constexpr std::uint32_t kSelfLogoutMs = 60000;                   // the last mail and the last save go out first
 bool g_loaded = false;
 constexpr std::uint32_t kSavedDays = 7;
 constexpr std::uint32_t kLoginAfterStartMs = 90000, kLoginRetryMs = 5u * 60u * 1000u;
@@ -1556,6 +1564,62 @@ std::vector<Place> Mailboxes(Player const* bot)
     return ObjectPlaces(bot, [](GameObjectTemplate const& t) { return t.type == GAMEOBJECT_TYPE_MAILBOX; });
 }
 
+// May this bot log in by itself for its order? A companion always. A player's own character only with the switch, within the realm's
+// limit of alts played as bots, and never while its player stands at the character list: the same character would load twice.
+bool MayLoginAlone(std::uint64_t low, bool& own)
+{
+    std::uint32_t const account = sCharacterCache->GetCharacterAccountIdByGuid(PlayerGuid(low));
+    own = account && !Services::Accounts().is_pool_account(account);
+    if (!own)
+        return account != 0;
+    if (!WhileOfflineAlts() || Services::SessionMgr().HeadlessCountOnAccount(account) >= Services::Config().max_alts_as_bots())
+        return false;
+    WorldSession const* person = sWorld->FindSession(account);
+    return !person || (person->GetPlayer() && person->GetPlayer()->IsInWorld());
+}
+
+// An own character that logged in for its order logs out again when the order is over and nobody of its account plays.
+void SendSelfLoginsHome(std::uint32_t now_ms)
+{
+    for (auto it = g_self_login.begin(); it != g_self_login.end();)
+    {
+        std::uint64_t const low = it->first;
+        bool busy = std::any_of(g_saved.begin(), g_saved.end(), [&](Saved const& w) { return w.bot == low; });
+        Player* bot = ObjectAccessor::FindConnectedPlayer(PlayerGuid(low));
+        WorldSession const* person = sWorld->FindSession(sCharacterCache->GetCharacterAccountIdByGuid(PlayerGuid(low)));
+        if ((person && person->GetPlayer()) || (!bot && !busy))
+        {
+            it = g_self_login.erase(it);   // its player is here and decides, or it is gone already
+            continue;
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            busy = busy || g_orders.count(low) || g_planning.count(low);
+        }
+        if (busy || !bot)
+        {
+            it->second = 0;
+            ++it;
+            continue;
+        }
+        if (!it->second)
+            it->second = std::max(now_ms, 1u);
+        // a fight only puts it off: a bot that wanders about fights again and again
+        if (now_ms - it->second < kSelfLogoutMs || bot->IsInCombat())
+        {
+            ++it;
+            continue;
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_home.erase(low);
+        }
+        TC_LOG_INFO("playerbot.v2", "[guild_order] {} logs out again: its order is over and its player is offline", bot->GetName());
+        Services::SessionMgr().LogoutBot(PlayerGuid(low));
+        it = g_self_login.erase(it);
+    }
+}
+
 // Orders of the database: read once, taken up again when the bot and the player are both here.
 void ResumeSaved(std::uint32_t now_ms)
 {
@@ -1586,12 +1650,15 @@ void ResumeSaved(std::uint32_t now_ms)
         if (!bot || (!player && !alone) || !bot->IsInWorld() || (player && !player->IsInWorld()) || !Services::Registry().has(it->bot))
         {
             it->ready_ms = 0;
-            // After a restart nobody calls the bot while its player is away: it logs in by itself. Never a player's own character.
+            // After a restart nobody calls the bot while its player is away: it logs in by itself.
+            bool own = false;
             if (!bot && alone && now_ms > kLoginAfterStartMs && (!it->login_ms || now_ms - it->login_ms >= kLoginRetryMs)
-                && Services::Accounts().is_pool_account(sCharacterCache->GetCharacterAccountIdByGuid(PlayerGuid(it->bot))))
+                && MayLoginAlone(it->bot, own))
             {
                 it->login_ms = now_ms;
                 auto const r = Services::SessionMgr().LoginBot(PlayerGuid(it->bot));
+                if (own && r.ok)
+                    g_self_login[it->bot] = 0;
                 TC_LOG_INFO("playerbot.v2", "[guild_order] bot {} logs in for its order while the player is offline{}{}", it->bot,
                             r.ok ? "" : ": ", r.reason);
             }
@@ -1737,6 +1804,7 @@ void Tick(std::uint32_t now_ms)
     g_queries.ProcessReadyCallbacks();
     GuildBankStock::Tick();
     ResumeSaved(now_ms);
+    SendSelfLoginsHome(now_ms);
     BringHome(now_ms);
     AcceptInvites(now_ms);
 

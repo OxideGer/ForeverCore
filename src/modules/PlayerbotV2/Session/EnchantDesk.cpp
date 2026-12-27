@@ -362,7 +362,7 @@ void WorkAuto(Player* bot, std::vector<Player*> const& users)
     uint64 const low = bot->GetGUID().GetCounter();
     std::set<uint64>& marked = g_marked[low];
     uint32 const skill = bot->GetSkillValue(SKILL_ENCHANTING);
-    bool const alt = !Services::Owners().GetOwner(BotId(low)).account_id;
+    bool const alt = SelfCare::OwnCharacter(bot);
     Item* next = nullptr;
     std::set<uint64> still;
     ForEachBagItem(bot, [&](Item* it)
@@ -524,7 +524,7 @@ void Tick(uint32 now_ms)
             if (CanDisenchant(b) && !g_services.count(b->GetGUID().GetCounter()) && SelfCare::Idle(b))
                 WorkAuto(b, h.users);
         for (Player* b : h.bots)
-            if (b != best && Services::Owners().GetOwner(BotId(b->GetGUID().GetCounter())).account_id
+            if (b != best && !SelfCare::OwnCharacter(b)
                 && !(b->GetGroup() && b->GetGroup() == best->GetGroup()) && SelfCare::Idle(b))
                 MailSpare(b, best, h.users, now_ms);
     }

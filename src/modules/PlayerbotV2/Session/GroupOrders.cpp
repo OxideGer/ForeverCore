@@ -111,6 +111,7 @@ bool GearOn() { return On() && Services::Config().remote_gearshare_enable(); }
 bool QuestShareOn() { return On() && Services::Config().remote_questshare_enable(); }
 bool GetOn() { return On() && Services::Config().remote_getitems_enable(); }
 bool SupplyShareOn() { return Services::Initialized() && sConfigMgr->GetBoolDefault("Playerbot.SelfCare.ShareSupplies", false, true); }
+bool SupplyShareAlts() { return sConfigMgr->GetBoolDefault("Playerbot.SelfCare.ShareSuppliesAlts", false, true); }
 bool QuestLootOn() { return On() && Services::Config().remote_questloot_enable(); }
 
 bool ActionOn(std::string const& a)
@@ -592,7 +593,7 @@ char const* PlanGear(WorldSession* sess, Plan& plan)
 // SUPPLY_SHARE: a bot without bandages, healing or mana potions it can use gets some from the bot that has the most.
 char const* PlanSupplies(WorldSession* sess, Plan& plan)
 {
-    std::vector<Player*> const group = GroupBots(sess);
+    std::vector<Player*> const group = GroupBots(sess, SupplyShareAlts());
     plan.bots = uint32(group.size());
     for (char const* kind : { "Bandage", "Healing Potion", "Mana Potion" })
     {
@@ -1872,7 +1873,7 @@ void AutoTick(uint32 now)
         AutoState& st = g_auto[account];
         if (now - st.last_run < kAutoGapMs)
             continue;
-        std::vector<Player*> const group = GroupBots(me->GetSession());
+        std::vector<Player*> const group = GroupBots(me->GetSession(), supply && SupplyShareAlts());   // each plan picks its own bots
         if (group.empty() || me->IsInCombat())
             continue;
         bool calm = true;
