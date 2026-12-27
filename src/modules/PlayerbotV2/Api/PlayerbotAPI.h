@@ -17,6 +17,7 @@
 #include <vector>
 
 class Item;
+struct Position;
 class Player;
 class Unit;
 class Aura;
@@ -68,6 +69,8 @@ uint32 KnownFishingCast(Player const* p);
 // direction (Spell.cpp TARGET_DEST_CASTER_FISHING: the cast's range, 17.5 degrees either side) has liquid at least 0.75 deep, and the
 // bot stands on dry land. World thread (map reads). False when there is no such water.
 bool FishingWaterAngle(Player const* p, uint32 spell_id, float& angle);
+// The same for a player standing at `from` (a place it could walk to) instead of where it is now; the facing of `from` is tried first.
+bool FishingWaterAngleFrom(Player const* p, Position const& from, uint32 spell_id, float& angle);
 
 using Ms = std::chrono::milliseconds;
 
@@ -1144,7 +1147,8 @@ public:
     uint32 learn_weapon_skills_free();
     // Classic riding for a bot: Riding skill 75 from level 40 and 150 at 60 (what MountCapability's ReqRidingSkill
     // checks), and its race's vanilla mount (the swift one at 60) when it knows no mount at all. Returns what changed.
-    uint32 learn_riding_free();
+    // `shared`: the riding skill of its player (Fleet/RidingShare), learned whatever the bot's level.
+    uint32 learn_riding_free(uint16 shared = 0);
     // Puts a bot into the outfit its character was created with (playercreateinfo_item): each piece straight into its slot, the old piece in that
     // slot destroyed just before; a piece that cannot be worn leaves the old one on. The slots the outfit does not use are cleared only when
     // every piece went on (`complete`). Returns the number of equipped items removed. For a world bot under level 10 that wears a generated set.

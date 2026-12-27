@@ -22,10 +22,13 @@ struct RidingFix
     bool strip_mounts = false;     // below 40: every mount spell and riding tier spell goes
 };
 
-constexpr RidingFix PlanRiding(std::uint8_t level, std::uint16_t skill)
+// `shared`: the riding skill the bot has from its player (Playerbot.Riding.ShareWithBots), whatever its level; 0 = none.
+constexpr RidingFix PlanRiding(std::uint8_t level, std::uint16_t skill, std::uint16_t shared = 0)
 {
     RidingFix fix;
-    fix.skill = RidingSkillForLevel(level);
+    std::uint16_t const own = RidingSkillForLevel(level);
+    std::uint16_t const given = shared >= 150 ? 150 : shared >= 75 ? 75 : 0;
+    fix.skill = own > given ? own : given;
     fix.set_skill = skill != fix.skill;
     fix.strip_mounts = fix.skill == 0;
     return fix;

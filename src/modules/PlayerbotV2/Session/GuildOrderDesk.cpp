@@ -13,6 +13,7 @@
 #include "Services.h"
 #include "Util/ConfigReader.h"
 
+#include "DB2Stores.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "Guild.h"
@@ -58,6 +59,17 @@ void PushLog(ObjectGuid player, GuildOrders::LogRow const& r)
         g_wire.push(p->GetSession(), "info", std::to_string(r.bot), "order", fmt::format("{}:{}:{}:{}", r.event, r.item, r.have, r.want));
 }
 
+// "skill:value:max;..." of every profession, First Aid, Cooking and Fishing too.
+std::string Professions(Player const* bot)
+{
+    std::string out;
+    for (SkillLineEntry const* line : sSkillLineStore)
+        if (line && !line->ParentSkillLineID && (line->CategoryID == SKILL_CATEGORY_PROFESSION || line->CategoryID == SKILL_CATEGORY_SECONDARY)
+            && bot->HasSkill(line->ID))
+            out += fmt::format("{}{}:{}:{}", out.empty() ? "" : ";", line->ID, bot->GetSkillValue(line->ID), bot->GetMaxSkillValue(line->ID));
+    return out;
+}
+
 // Bots that would take an order of the player: of the guild or the group, not another player's, not in another group.
 std::vector<std::string> Candidates(Player* me)
 {
@@ -75,8 +87,8 @@ std::vector<std::string> Candidates(Player* me)
         uint32 const owner = Services::Owners().GetOwner(id).account_id;
         if ((!grouped && !guild) || (bot->GetGroup() && !grouped) || (owner && owner != account))
             return;
-        rows.push_back({ grouped, bot->GetName(), fmt::format("C,{},{},{},{},{},{}", id, bot->GetName(), uint32(bot->GetClass()),
-            uint32(bot->GetLevel()), guild ? 1 : 0, grouped ? 1 : 0) });
+        rows.push_back({ grouped, bot->GetName(), fmt::format("C,{},{},{},{},{},{},{}", id, bot->GetName(), uint32(bot->GetClass()),
+            uint32(bot->GetLevel()), guild ? 1 : 0, grouped ? 1 : 0, Professions(bot)) });
     });
     std::sort(rows.begin(), rows.end(), [](Row const& a, Row const& b) { return a.grouped != b.grouped ? a.grouped : a.name < b.name; });
     if (rows.size() > kMaxBots)
@@ -96,7 +108,7 @@ void HandleCaps(WorldSession* sess, uint32 seq, AddonRemote::Wire const& wire)
         if (Guild::Member const* m = guild->GetMember(me->GetGUID()))
             may = guild->HasAnyRankRight(m->GetRankId(), GR_RIGHT_INVITE);
     wire.send(sess, seq, "ORDER_CAPS_RESP", { std::to_string(kProtocol), On() ? RI::Answer::Ok : RI::Answer::Off,
-        std::to_string(GuildOrders::MaxCount()), wire.escape(guild ? guild->GetName() : std::string()), may ? "1" : "0", "2" });   // last: version of ORDER_ITEMS_REQ
+        std::to_string(GuildOrders::MaxCount()), wire.escape(guild ? guild->GetName() : std::string()), may ? "1" : "0", "2", GuildOrders::GuildBank() ? "1" : "0" });   // last: version of ORDER_ITEMS_REQ
 }
 
 void HandleList(WorldSession* sess, uint32 seq, uint32 page, AddonRemote::Wire const& wire)
@@ -144,19 +156,20 @@ char const* New(Player* me, std::vector<std::string> const& f)
     uint32 const count = uint32(std::clamp<uint64>(ParseU64(f, 3), 1, GuildOrders::MaxCount()));
     if (!bot || bot == me || !Services::Registry().has(bot->GetGUID().GetCounter()))
         return RI::Answer::Offline;
+    char const* const bank = ParseU64(f, 5) == 1 && GuildOrders::GuildBank() ? "bank " : "";   // where it goes: the guild bank, else the mail
     if (!item)   // named, not linked: the bot looks the name up, as for a whispered order
     {
         std::string name = f.size() > 4 ? f[4].substr(0, 80) : std::string();
         std::erase_if(name, [](unsigned char c) { return c == '|' || c < 32; });
         if (name.find_first_not_of(' ') == std::string::npos)
             return RI::Answer::BadArgs;
-        GuildOrders::Submit(me->GetGUID(), bot->GetGUID(), fmt::format("order {} x{}", name, count));
+        GuildOrders::Submit(me->GetGUID(), bot->GetGUID(), fmt::format("order {}{} x{}", bank, name, count));
         return RI::Answer::Ok;
     }
     if (!sObjectMgr->GetItemTemplate(item))
         return RI::Answer::BadArgs;
     // The same words a player whispers: every check and the bot's reply are the order's own.
-    GuildOrders::Submit(me->GetGUID(), bot->GetGUID(), fmt::format("order |Hitem:{}::::|h[x]|h x{}", item, count));
+    GuildOrders::Submit(me->GetGUID(), bot->GetGUID(), fmt::format("order {}|Hitem:{}::::|h[x]|h x{}", bank, item, count));
     return RI::Answer::Ok;
 }
 

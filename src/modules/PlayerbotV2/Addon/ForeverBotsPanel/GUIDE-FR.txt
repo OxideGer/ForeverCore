@@ -1,6 +1,6 @@
 ForeverBots Panel — Guide d’utilisation
 ========================================
-Version 2.12.0-beta11 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta12 · WoW Forever / PlayerbotV2
 
 OUVRIR ET CONFIGURER
 --------------------
@@ -114,6 +114,16 @@ ordre montre d'abord un aperçu : Confirmer l'exécute, Abandonner l'annule, Sto
 
 ALLEZ PILLER — envoie chaque bot vers son propre cadavre près de vous, une fois ; Pillage oui/non le répète après chaque
 combat. Les règles de butin du groupe s'appliquent. Commandes : /fbp goloot, /fbp goloot on, /fbp goloot off.
+
+PÊCHER ICI (onglet utilitaires, /fbp fish 20) : tes bots pêchent là où tu es jusqu'au nombre voulu, ou jusqu'à ce que tu t'éloignes ou
+les appelles. Il leur faut la Pêche et une canne.
+
+ENCHANTEMENT (barre latérale, /fbp enchant) : choisis un bot et un enchantement. Il ouvre un échange : pose ton objet dans la case du
+bas, qui n'est pas échangée, et accepte. Les matériaux sont ceux du bot ; donne-lui d'abord ce qui manque. « Désenchanter mes objets » :
+donne les objets au bot, il t'apporte les matériaux. Les objets sont perdus pour de bon.
+
+BANQUE DE GUILDE : une commande peut aller dans la banque au lieu du courrier, et l'inventaire de raid a un bouton pour les bots de ta
+guilde près d'un coffre. Il faut un onglet de banque et le droit du rang. Le serveur doit activer tout cela.
 
 TRANSMO (onglet de Mes bots et bouton du Creator) — donne à un bot une apparence fixe : choisissez un emplacement, tapez
 une partie du nom d'un objet et cliquez sur un résultat. Ctrl-clic l'essaie sur vous, clic droit sur l'emplacement

@@ -3834,6 +3834,7 @@ private:
     bool           corpse_recovery_emitted_ = false;
     uint32         ghost_since_ms_   = 0;
     uint32         swimming_since_ms_ = 0;
+    uint32         wade_since_ms_ = 0, wade_seen_ms_ = 0;   // wades_on
     bool           breath_refill_ = false;
     ObjectGuid     stuck_chase_victim_;
     uint16         stuck_chase_ticks_ = 0;
@@ -4412,8 +4413,14 @@ public:
         uint32 buy_walk_ms = 0;   // idle:fishing_buy_pole set off for the vendor (0 = not on the way)
         uint32 move_fail_ms = 0;  // the walk (to the water or the vendor) first found no way on; 0 = the last try moved
         uint32 buy_ms = 0;        // the last pole buy went out: no other for a minute (the snapshot sees the pole up to 20 s late)
+        bool   job = false;       // idle:fish_job: it fishes because it was told to (Fleet/FishJobs), until the job is gone
+        uint32 job_end_ms = 0;    // the job is gone since: the weapon goes back, then this ends
+        uint32 job_main = 0, job_off = 0;   // the items the hands held before: they go back
     };
     FishSession& fish_session() { return fish_session_; }
+    // idle:guild_order_farm: the node or creature it walks to and since when; one it cannot reach is left alone after a while.
+    struct OrderChase { uint64 target = 0; uint32 since_ms = 0; uint32 seen_ms = 0; uint64 skip = 0; uint32 skip_until_ms = 0; };
+    OrderChase& order_chase() { return order_chase_; }
     // [quest_party_why]: this bot was last counted (once a minute per bot).
     uint32 quest_party_why_ms = 0;
 private:
@@ -4445,6 +4452,7 @@ private:
     std::array<uint32, 19> ah_upgrade_bought_ms_{};   // EQUIPMENT_SLOT_END
     FishScan         fish_scan_{};
     FishSession      fish_session_{};
+    OrderChase       order_chase_{};
     bool   spellbook_diag_logged_   = false;
     uint8  spellbook_diag_level_    = 0;
     uint64 last_quest_log_signature_ = 0;
@@ -5704,6 +5712,22 @@ public:
     // directive 2026-05-16 — short water crossings (river/lake fords)
     // shouldn't trip the rule.
     static constexpr uint32 kSwimStuckTimeoutMs = 120u * 1000u;
+    // On the way for a guild order: true while it may wade on through water its way leads through (a ford, a brook). kWadeMs in one go,
+    // then idle:water_escape takes it to dry ground; a few seconds on land start the time anew.
+    bool wades_on(bool in_water, uint32 now_ms)
+    {
+        constexpr uint32 kWadeMs = 25000, kDryMs = 4000;
+        if (!in_water)
+        {
+            if (wade_since_ms_ && now_ms - wade_seen_ms_ > kDryMs)
+                wade_since_ms_ = 0;
+            return false;
+        }
+        wade_seen_ms_ = now_ms;
+        if (!wade_since_ms_)
+            wade_since_ms_ = now_ms ? now_ms : 1u;
+        return now_ms - wade_since_ms_ < kWadeMs;
+    }
     uint32 swimming_since_ms() const { return swimming_since_ms_; }
     void update_swim_state(bool currently_swimming, uint32 now_ms)
     {

@@ -256,6 +256,7 @@ void ConfigReader::apply_from_loaded_config()
     remote_questloot_enable_  = c.GetBoolDefault("Playerbot.Remote.QuestLoot.Enable", false, true);
     remote_getitems_enable_   = c.GetBoolDefault("Playerbot.Remote.GetItems.Enable", false, true);
     remote_goloot_enable_     = c.GetBoolDefault("Playerbot.Remote.GoLoot.Enable", false, true);
+    remote_fishhere_enable_   = c.GetBoolDefault("Playerbot.Remote.FishHere.Enable", false, true);
     remote_wardrobe_enable_   = c.GetBoolDefault("Playerbot.Remote.Wardrobe.Enable", false, true);
     remote_wardrobe_altbots_  = c.GetBoolDefault("Playerbot.Remote.Wardrobe.AltBots.Enable", false, true);
     remote_wardrobe_own_outfit_ = c.GetBoolDefault("Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed", true, true);

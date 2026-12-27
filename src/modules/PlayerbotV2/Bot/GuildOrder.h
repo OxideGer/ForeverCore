@@ -30,6 +30,7 @@ struct Request
     std::uint32_t count = 1;
     std::uint32_t item_entry = 0;   // from an item link, else 0
     std::string name;               // lower case free text, empty for a link
+    bool to_bank = false;           // "order bank ...": into the guild bank instead of the mail
 };
 
 namespace detail {
@@ -71,7 +72,15 @@ inline Request ParseRequest(std::string_view text, std::uint32_t max_count)
     std::string_view t = text;
     while (!t.empty() && (t.front() == ' ' || t.front() == '\t'))
         t.remove_prefix(1);
-    PlayerCraft::Request const c = PlayerCraft::ParseRequest("craft" + std::string(t.substr(std::min<std::size_t>(5, t.size()))), max_count);
+    t = t.substr(std::min<std::size_t>(5, t.size()));
+    if (rest.rfind("bank ", 0) == 0)
+    {
+        while (!t.empty() && (t.front() == ' ' || t.front() == '\t'))
+            t.remove_prefix(1);
+        t.remove_prefix(4);
+        r.to_bank = true;
+    }
+    PlayerCraft::Request const c = PlayerCraft::ParseRequest("craft" + std::string(t), max_count);
     if (c.type != PlayerCraft::Kind::Craft)
         return r;
     r.type = Kind::Get;
@@ -174,6 +183,7 @@ inline std::vector<Spot> PickSpots(std::span<Spawn const> spawns, float bx, floa
 // ---- What the order does next ------------------------------------------------------------------------------------------------------
 
 constexpr std::uint32_t kSpotNoGainMs  = 15u * 60u * 1000u;   // a spot that gave nothing for this long: next spot
+constexpr std::uint32_t kWayMs         = 40u * 60u * 1000u;   // the way to a spot may take this long (ships, flights) before its time runs
 constexpr std::uint32_t kNoGainEndMs   = 60u * 60u * 1000u;   // nothing new for an hour: the order ends
 constexpr std::uint32_t kOrderMaxMs    = 3u * 60u * 60u * 1000u;
 constexpr std::uint32_t kOfflineKeepMs = 30u * 60u * 1000u;   // a bot that logged out keeps its order this long

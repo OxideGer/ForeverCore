@@ -397,6 +397,7 @@ public:
     bool remote_questloot_enable()  const { return remote_questloot_enable_; }
     bool remote_getitems_enable()  const { return remote_getitems_enable_; }
     bool remote_goloot_enable()    const { return remote_goloot_enable_; }
+    bool remote_fishhere_enable()  const { return remote_fishhere_enable_; }
     bool remote_wardrobe_enable()  const { return remote_wardrobe_enable_; }
     bool remote_wardrobe_altbots() const { return remote_wardrobe_altbots_; }
     bool remote_wardrobe_own_outfit() const { return remote_wardrobe_own_outfit_; }
@@ -784,6 +785,7 @@ private:
     bool   remote_prep_potion_delivery_ = false;
     uint32 remote_prep_min_free_slots_ = 4;
     bool   remote_getitems_enable_ = false;
+    bool   remote_fishhere_enable_ = false;
     bool   remote_goloot_enable_ = false, remote_wardrobe_enable_ = false, remote_wardrobe_altbots_ = false, remote_wardrobe_own_outfit_ = true;
     bool   remote_sales_enable_ = false, remote_sales_single_ = true, remote_sales_all_ = true;
     bool   remote_gearshare_enable_ = false, remote_gearshare_auto_ = false;

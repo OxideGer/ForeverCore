@@ -105,6 +105,7 @@
 #include "ObjectMgr.h"
 #include "Bot/ClassTables.h"   // IsVanillaRealm()
 #include "Bot/World/RidingTier.h"
+#include "Fleet/RidingShare.h"
 #include "DB2Stores.h"
 #include "ReputationMgr.h"
 #include "LFGMgr.h"
@@ -9180,11 +9181,16 @@ uint32 KnownFishingCast(Player const* p)
 
 bool FishingWaterAngle(Player const* p, uint32 spell_id, float& angle)
 {
+    return p && FishingWaterAngleFrom(p, p->GetPosition(), spell_id, angle);
+}
+
+bool FishingWaterAngleFrom(Player const* p, Position const& from, uint32 spell_id, float& angle)
+{
     SpellInfo const* si = p && p->IsInWorld() ? sSpellMgr->GetSpellInfo(spell_id, DIFFICULTY_NONE) : nullptr;
     Map* map = p ? p->GetMap() : nullptr;
     if (!si || !map)
         return false;
-    float const px = p->GetPositionX(), py = p->GetPositionY(), pz = p->GetPositionZ();
+    float const px = from.GetPositionX(), py = from.GetPositionY(), pz = from.GetPositionZ();
     if (map->GetLiquidStatus(p->GetPhaseShift(), px, py, pz, {}, nullptr, p->GetCollisionHeight()) != LIQUID_MAP_NO_WATER)
         return false;   // already in the water: fish from the bank
     auto [min_d, max_d] = si->GetMinMaxRange(true);
@@ -9193,7 +9199,7 @@ bool FishingWaterAngle(Player const* p, uint32 spell_id, float& angle)
     min_d = std::max(min_d, 1.0f);
     float const spread = float(M_PI) * 17.5f / 180.f;
     // The facing nearest the one the bot has first, so a bot already at the water turns as little as it can.
-    float const start = p->GetOrientation();
+    float const start = from.GetOrientation();
     for (int step = 0; step < 16; ++step)
     {
         float const turn = float((step + 1) / 2) * float(M_PI) / 8.f * (step % 2 ? 1.f : -1.f);
@@ -12974,11 +12980,26 @@ bool API::RacePermitsMount(uint8 race, uint32 spell_id)
     return !RaceMountSpells(race, normal, swift) && Player::TeamForRace(mount_race) == Player::TeamForRace(race);
 }
 
-uint32 API::learn_riding_free()
+// A race without rows above (the Skyborne of Classic 1.60): its mounts are the rewards of its own quest "Your First Riding ...".
+static uint32 QuestMountOf(uint8 race)
+{
+    if (race != RACE_SKYBORNE_ALLIANCE && race != RACE_SKYBORNE_HORDE)
+        return 0;
+    for (uint32 const item : { 269681u, 274930u, 269683u })   // the Galestriders of quest 96996
+        if (ItemTemplate const* t = sObjectMgr->GetItemTemplate(item))
+            for (ItemEffectEntry const* e : t->Effects)
+                if (e && e->SpellID > 0)
+                    if (SpellInfo const* si = sSpellMgr->GetSpellInfo(uint32(e->SpellID), DIFFICULTY_NONE); si && si->HasAura(SPELL_AURA_MOUNTED))
+                        return si->Id;
+    return 0;
+}
+
+uint32 API::learn_riding_free(uint16 shared)
 {
     if (!p_) return 0;
+    shared = std::max(shared, ::Playerbot::V2::RidingShare::KeptSkill(p_));   // what it has from its player already stays
     uint32 changed = 0;
-    ::Playerbot::V2::World::RidingFix const fix = ::Playerbot::V2::World::PlanRiding(p_->GetLevel(), p_->GetSkillValue(SKILL_RIDING));
+    ::Playerbot::V2::World::RidingFix const fix = ::Playerbot::V2::World::PlanRiding(p_->GetLevel(), p_->GetSkillValue(SKILL_RIDING), shared);
     // Below level 40 a bot has no riding and no mount (a bot of an earlier build, or a retail trainer pass, may have both).
     if (fix.strip_mounts)
     {
@@ -13034,8 +13055,14 @@ uint32 API::learn_riding_free()
 
     uint32 normal = 0, swift = 0;
     if (!RaceMountSpells(p_->GetRace(), normal, swift))
-        return changed;
-    bool const epic = p_->GetLevel() >= 60;
+    {
+        uint32 const own = QuestMountOf(p_->GetRace());
+        if (!own || p_->HasSpell(own))
+            return changed;
+        p_->LearnSpell(own, false);
+        return changed + (p_->HasSpell(own) ? 1u : 0u);
+    }
+    bool const epic = target >= 150;
     uint32 want = epic ? swift : normal;
     if (known == want || (known && !epic) || p_->HasSpell(swift))
         return changed;

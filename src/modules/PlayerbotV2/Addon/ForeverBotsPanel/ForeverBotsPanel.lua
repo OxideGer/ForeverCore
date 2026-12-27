@@ -1,4 +1,4 @@
--- ForeverBots Panel — movable bot orders panel, v2.12.0-beta11 (formerly FBPanelEN).
+-- ForeverBots Panel — movable bot orders panel, v2.12.0-beta12 (formerly FBPanelEN).
 -- Companion addon for ForeverBots on WoW Forever servers (PlayerbotV2).
 -- Credits: Tempritscher
 --
@@ -35,7 +35,7 @@ local ADDON_NAME, ns = ...
 ns = ns or {}
 
 local PREFIX  = "FBOTS"          -- same prefix as ForeverBots (ForeverBots.lua:300)
-local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)(ADDON_NAME, "Version") or "2.12.0-beta11"   -- from the .toc, so every window shows the same
+local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)(ADDON_NAME, "Version") or "2.12.0-beta12"   -- from the .toc, so every window shows the same
 ns.VERSION = VERSION
 local CREDITS = "Tempritscher"
 
@@ -226,6 +226,8 @@ local PAGES = {
             O("loot all",  "Loot All",  "Bot rolls for itself and takes everything, greys included. Kept across relog and Call."),
             F("Go Loot",      "Once: each bot runs to a corpse of its own around you and takes what the group's loot rules let it take.", function() ns.Remote.GoLoot("once") end, nil, nil, true),
             F("Go Loot On/Off", "Keeps it on: your bots loot every corpse around you after each fight, until you switch it off or log out.", function() ns.Remote.GoLoot("toggle") end, nil, nil, true),
+            F("Fish Here",    "Your bots fish where you stand, if there is water. Asks how many. It ends when they are caught, when you walk away or call the bots.", function() ns.Remote.AskFish() end, nil, nil, true),
+            F("Stop Fishing", "The bots put the rods away and follow again.", function() ns.Remote.Fish("off") end, nil, nil, true),
         } },
         { name = "QUESTS", color = VIOLET, items = {
             O("quests",     "Quests",     "Quest command: the bots report on their quests (answers arrive as whispers)."),
@@ -2708,6 +2710,10 @@ SlashCmdList.FBP = function(msg)
         ns.Shortcuts.Run(arg)
     elseif verb == "goloot" then
         ns.Remote.GoLoot((arg == "on" or arg == "off") and arg or "once")
+    elseif verb == "fish" then
+        if arg == "off" or arg == "stop" then ns.Remote.Fish("off") elseif tonumber(arg) then ns.Remote.Fish("on", tonumber(arg)) else ns.Remote.AskFish() end
+    elseif verb == "enchant" then
+        ns.Manager.OpenSection("enchant")
     elseif verb == "orders" then
         ns.Manager.OpenSection("orders")
     elseif verb == "hire" then
