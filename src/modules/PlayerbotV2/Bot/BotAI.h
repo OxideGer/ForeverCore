@@ -5284,6 +5284,8 @@ public:
     // bot-worker-only (like travel_plan_): no cross-thread synchronization.
     uint32 last_leg_skip_ms() const { return last_leg_skip_ms_; }
     void   set_last_leg_skip_ms(uint32 ms) { last_leg_skip_ms_ = ms; }
+    uint32 last_travel_replan_ms() const { return last_travel_replan_ms_; }        // the plan was thrown away for a wedged leg
+    void   set_last_travel_replan_ms(uint32 ms) { last_travel_replan_ms_ = ms; }
     // One-shot escalation: the next driveTravelPlanTo for ANY goal routes
     // through graph A* (RouteRequest::skip_trivial). Armed by the executor
     // when a single-direct-walk plan wedges; cleared when a plan plants.
@@ -5932,6 +5934,7 @@ private:
     uint32               transport_wait_logged_ms_ = 0;
     uint64               travel_plan_goal_ = 0;
     uint32               last_leg_skip_ms_ = 0;   // leg-skip rate-limit (see accessor)
+    uint32               last_travel_replan_ms_ = 0;
     // Oscillation leash backing (see note_position_leash). Goal-agnostic, so it
     // is NOT cleared when the StuckTracker resets on a goal change.
     float  osc_anchor_x_ = 0.f, osc_anchor_y_ = 0.f;

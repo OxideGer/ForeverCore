@@ -271,6 +271,7 @@ void ConfigReader::apply_from_loaded_config()
 >>>>>>> ce9a94defb (Raid Inventory: picked items of all group bots go to a player by trade or mail)
     bhv_formation_            = c.GetBoolDefault("Playerbot.Behavior.Formation", true, true);
     bhv_follow_spread_        = std::clamp(float(c.GetFloatDefault("Playerbot.Behavior.FollowSpread", 0.0f, true)), 0.0f, 10.0f);
+    bhv_long_walks_on_path_   = c.GetBoolDefault("Playerbot.Behavior.LongWalksOnPath", false, true);
     bhv_distance_order_       = c.GetBoolDefault("Playerbot.Behavior.DistanceOrder", true, true);
     bhv_owner_main_tank_      = c.GetBoolDefault("Playerbot.Behavior.OwnerMainTank", true, true);
     bhv_heal_claims_          = c.GetBoolDefault("Playerbot.Behavior.HealClaims", true, true);

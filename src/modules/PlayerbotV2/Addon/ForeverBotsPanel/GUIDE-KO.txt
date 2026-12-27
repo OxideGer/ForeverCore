@@ -1,6 +1,6 @@
 ForeverBots Panel — 사용자 안내서
 ==================================
-버전 2.12.0-beta13 · WoW Forever / PlayerbotV2
+버전 2.12.0-beta14 · WoW Forever / PlayerbotV2
 
 패널 열기와 설정
 ----------------

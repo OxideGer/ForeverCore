@@ -751,10 +751,13 @@ Playerbot.SelfCare.SellOldSuppliesAlts = 0
 # AutoDisenchant = green, blue and purple gear that no bot of the player and not the player would wear, now or within ten levels, goes to
 # the best enchanter among the bots, who takes it apart. By trade inside the group, by mail when a bot elsewhere stands at a mailbox. A
 # player's own characters never give anything away. There is no way back: a piece taken apart is gone.
+# Collect = the same at the player's word (panel, Enchanting): the bots of the group, the player's own characters among them, bring the
+# enchanter he picks what nobody would wear. A preview shows every piece first. The enchanter keeps the materials. Needs Service.
 # MaxQuality = the best quality that is taken apart: 2 green, 3 blue, 4 purple (default).
 Playerbot.Enchanter.Service = 0
 Playerbot.Enchanter.BuyReagents = 0
 Playerbot.Enchanter.AutoDisenchant = 0
+Playerbot.Enchanter.Collect = 0
 Playerbot.Enchanter.MaxQuality = 4
 
 # Riding. ShareWithBots 1 = when a player has learned Riding, that player's bots and own characters played as bots learn the same rank,
@@ -1018,6 +1021,9 @@ Playerbot.Raid.ResistPotions = 0
 #   FollowSpread      yards between the bots of a group that follow their leader without a formation (a group of bots among themselves,
 #                     or "formation none"): each has its own place in loose rows behind the leader, walking and standing. A bot at a
 #                     vendor or a quest giver is not affected. 3 is a good value; 0 = off, all follow at the same point.
+#   LongWalksOnPath   a walk longer than one navmesh path (about 290 yards) follows the way there piece by piece instead of straight steps
+#                     of 35 yards, which left the road at the first bend (from Stormwind's gate into the moat). A bot stuck on a leg of its
+#                     journey also keeps its plan instead of planning anew in every tick. Off: straight steps, as before.
 #   OwnerMainTank     the owner's "set main tank <name>" order (sets the raid's Main Tank flag).
 #   HealClaims        healers' in-flight heal dedupe, HoT claims and preheal rules. Off: each
 #                     healer picks its target from current health only.
@@ -1392,6 +1398,7 @@ Playerbot.Behavior.AmmoSupply = 1
 Playerbot.Behavior.SellOutclassedGear = 1
 Playerbot.Behavior.Formation = 1
 Playerbot.Behavior.FollowSpread = 0
+Playerbot.Behavior.LongWalksOnPath = 0
 Playerbot.Behavior.DistanceOrder = 1
 Playerbot.Behavior.OwnerMainTank = 1
 Playerbot.Behavior.HealClaims = 1

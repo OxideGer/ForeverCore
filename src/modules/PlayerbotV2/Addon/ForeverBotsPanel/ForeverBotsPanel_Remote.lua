@@ -59,11 +59,19 @@ R.ANSWER = {
     faction = "That character belongs to the other faction.",
     tooffline = "That player is not online.",
     notmine = "That bot is not yours or not in your group.",
+    nobanktab = "Your guild has no bank tab yet. The guild master buys the first one at a guild vault.",
+    noguild = "You are not in a guild.",
+    noenchanter = "This bot cannot do that.",
+    nospare = "Your bots carry nothing to take apart: every green or better item is still useful to someone, soulbound, or needs more Enchanting skill.",
     notnear = "For a trade the player must be in your group or near you. Mail works everywhere.",
 }
 function R.AnswerText(code, detail)
     local key = R.ANSWER[code or ""]
-    local text = key and T(key) or (T("The server answered: %s")):format(tostring(code))
+    local text = key and T(key)
+    if not text then   -- a reason a single order can have as well
+        local reason = ns.GroupReason and ns.GroupReason(code)
+        text = reason and reason ~= tostring(code or "") and reason or (T("The server answered: %s")):format(tostring(code))
+    end
     if code == "far" and detail and detail ~= "" then text = text .. " (" .. T("%d yd"):format(tonumber(detail) or 0) .. ")" end
     return text
 end

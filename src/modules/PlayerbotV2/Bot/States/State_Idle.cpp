@@ -3,6 +3,7 @@
 #include "../WanderRule.h"
 #include "StateBase.h"
 #include "Bot/BotAI.h"
+#include "Bot/LongWalk.h"
 #include "Bot/TravelForm.h"
 #include "Bot/TownLife.h"
 #include "Bot/SpellFamily.h"
@@ -64,6 +65,7 @@
 #include "Diagnostics/PerfCounters.h"
 #include "Player.h"
 #include "ObjectAccessor.h"
+#include "Item.h"
 #include "ObjectMgr.h"      // sObjectMgr->GetGameObjectQuestItemList / GetCreatureQuestItemList
 #include "Bot/QuestObjectiveLocations.h"   // QuestItemDropsFrom* (loot-template quest item sources)
 #include "Bot/Guide/GuideFollower.h"       // IsQuestTargetMob: a questing self bot fights quest targets only (Scoon)
@@ -18174,7 +18176,13 @@ void EnsureTravelPlan(BotSnapshotView const& s, BotAI& ai,
                     ai.blacklist_objective_now(s.current_quest_id(),
                         s.current_objective().id, s.published_at_ms());
                 }
+                bool const from_behind = Services::Config().behavior_long_walks_on_path() && !ai.travel_force_graph() && legs.size() >= 2 &&
+                    legs[0].kind == 1 && legs[1].kind == 1 && legs[0].to_map == s.map_id() && legs[1].to_map == s.map_id() &&
+                    ::Playerbot::V2::LongWalk::SkipFirstLeg(std::hypot(legs[0].to_x - bx, legs[0].to_y - by),
+                        std::hypot(legs[1].to_x - legs[0].to_x, legs[1].to_y - legs[0].to_y), std::hypot(legs[1].to_x - bx, legs[1].to_y - by));
                 ai.set_travel_plan(std::move(legs), goalKey);
+                if (from_behind)
+                    ai.advance_travel_leg();
                 ai.set_travel_force_graph(false);
             }
 }
@@ -18224,9 +18232,10 @@ bool DriveTravelPlanTo(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& em
                     // the bot starts moving. WALK legs only: a taxi/portal/ship
                     // from-anchor is REQUIRED (skipping strands the boarding).
                     const uint32 sk_now = s.published_at_ms();
-                    if (lg->kind == 1 /*Walk*/ &&
-                        ai.travel_plan_leg_index() + 1 < ai.travel_plan().size() &&
-                        (sk_now - ai.last_leg_skip_ms()) > 6000)
+                    auto const act = ::Playerbot::V2::LongWalk::OnWedge(Services::Config().behavior_long_walks_on_path(), lg->kind == 1 /*Walk*/,
+                        ai.travel_plan_leg_index(), ai.travel_plan().size(), ai.travel_force_graph(), sk_now, ai.last_leg_skip_ms(),
+                        ai.last_travel_replan_ms());
+                    if (act == ::Playerbot::V2::LongWalk::Wedged::Skip)
                     {
                         ai.advance_travel_leg();
                         ai.set_last_leg_skip_ms(sk_now);
@@ -18236,8 +18245,9 @@ bool DriveTravelPlanTo(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& em
                     // No skippable leg (non-walk, or last leg): discard the plan
                     // and force the next plant through graph A* so the
                     // elevator/teleport route composes (trivial-branch trap).
-                    if (ai.current_travel_leg() && !ai.travel_force_graph())
+                    if (act == ::Playerbot::V2::LongWalk::Wedged::Replan)
                     {
+                        ai.set_last_travel_replan_ms(sk_now);
                         ai.set_travel_force_graph(true);
                         ai.clear_travel_plan();
                     }
@@ -18259,7 +18269,8 @@ bool DriveTravelPlanTo(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& em
                 // staying under the ~292y FindSmoothPath length where a single
                 // move_to path starts getting budget-truncated.
                 constexpr float kFullWaypointDist = 250.0f;
-                if (dist <= kFullWaypointDist)
+                if (::Playerbot::V2::LongWalk::WholeWay(Services::Config().behavior_long_walks_on_path(), dist, kFullWaypointDist,
+                                                        s.path_blocked_count()))
                 {
                     emit.move_to(wx, wy, wz, /*run*/ true);
                 }
@@ -18281,14 +18292,27 @@ bool DriveTravelPlanTo(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& em
                 case 2: // Taxi
                 {
                     ObjectGuid fm;
+                    float fm_x = 0.f, fm_y = 0.f, fm_z = 0.f, fm_dist = 0.f;
                     for (auto const& u : s.raw().combat.nearby_friends)
                     {
                         if ((u.npc_flags & UNIT_NPC_FLAG_FLIGHTMASTER) == 0) continue;
                         const float fdx = u.x - bx, fdy = u.y - by;
-                        if (fdx*fdx + fdy*fdy <= 12.0f * 12.0f) { fm = u.guid; break; }
+                        if (fdx*fdx + fdy*fdy <= 12.0f * 12.0f)
+                        {
+                            fm = u.guid; fm_x = u.x; fm_y = u.y; fm_z = u.z; fm_dist = std::hypot(fdx, fdy);
+                            break;
+                        }
                     }
                     if (!fm.IsEmpty() && lg->to_taxi_node != 0)
                     {
+                        // The graph's node can lie 11 yards from the flight master (Stormwind): a bot that stopped there asked for its
+                        // flight four times a second for minutes and was refused every time. It walks up to it first.
+                        if (fm_dist > ::Playerbot::V2::LongWalk::kTaxiTalk && s.path_blocked_count() == 0)
+                        {
+                            emit.move_to(fm_x, fm_y, fm_z, /*run*/ true);
+                            ai.set_last_rule_fired("idle:travel_plan_to_fm");
+                            return true;
+                        }
                         emit.fly_to_node(fm, lg->to_taxi_node);
                         ai.set_last_rule_fired("idle:travel_plan_fly");
                         return true;
@@ -22475,7 +22499,8 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
         //      not worth a swap. The 10-ilvl margin keeps potential
         //      sidegrades safe.
         // Quest-locked items are always skipped (server refuses anyway).
-        if (s.knows_spell(13262) && s.is_ready(13262) && !s.raw().movement.is_mounted)
+        // Bots of the world only: what a player's bot carries is taken apart at the player's word or by EnchantDesk's rules.
+        if (!s.belongs_to_player() && s.knows_spell(13262) && s.is_ready(13262) && !s.raw().movement.is_mounted)
         {
             uint16 const my_ilvl = s.average_item_level();
             for (auto const& it : s.raw().inventory.bag_items)
@@ -22495,6 +22520,11 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
                     if (my_ilvl == 0) continue;
                     if (it.item_level + 10 > my_ilvl) continue;
                 }
+                // What the game has no result for (ore, a marked holiday hat) or asks more skill for is refused for ever: Barolt stood
+                // casting at one hat all evening (170 refusals, beta 2026-12-27).
+                ItemTemplate const* de_item = sObjectMgr->GetItemTemplate(it.entry);
+                ItemDisenchantLootEntry const* de = de_item ? Item::GetBaseDisenchantLoot(de_item, it.quality, it.item_level) : nullptr;
+                if (!de || de->SkillRequired > s.skill_value(333)) continue;
                 emit.cast_on_item(13262, it.guid);
                 ai.set_last_rule_fired("idle:disenchant");
                 return true;

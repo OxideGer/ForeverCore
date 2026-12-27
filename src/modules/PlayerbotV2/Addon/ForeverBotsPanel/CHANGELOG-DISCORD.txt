@@ -1,3 +1,11 @@
+# 🎒 ForeverBots Panel 2.12.0-beta14
+
+✨ **Collect & Disenchant**: one click and your bots bring the enchanter you picked every green or better item nobody can use. You check the list first, then the bot takes them apart one by one.
+🏦 **Materials to the guild bank**: the bot keeps the materials, and the Raid Inventory puts them into the guild bank.
+💬 **Clear answers**: if an order is refused, the panel tells you why.
+
+Needs the matching server version.
+
 # 🎒 ForeverBots Panel 2.12.0-beta13
 
 - **Recipes** moved into **Guild Orders**, the old Professions page is gone

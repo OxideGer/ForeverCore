@@ -412,6 +412,7 @@ public:
 >>>>>>> ce9a94defb (Raid Inventory: picked items of all group bots go to a player by trade or mail)
     bool behavior_formation()          const { return bhv_formation_; }
     float behavior_follow_spread()     const { return bhv_follow_spread_; }
+    bool  behavior_long_walks_on_path() const { return bhv_long_walks_on_path_; }
     bool behavior_distance_order()      const { return bhv_distance_order_; }
     bool behavior_owner_main_tank()     const { return bhv_owner_main_tank_; }
     bool behavior_heal_claims()         const { return bhv_heal_claims_; }
@@ -797,6 +798,7 @@ private:
     bool   remote_questshare_enable_ = false, remote_questshare_auto_ = false, remote_questloot_enable_ = false;
     bool   bhv_formation_            = true;
     float  bhv_follow_spread_        = 0.0f;
+    bool   bhv_long_walks_on_path_   = false;
     bool   bhv_distance_order_       = true;
     bool   bhv_owner_main_tank_      = true;
     bool   bhv_heal_claims_          = true;

@@ -104,6 +104,8 @@ public:
     uint16 completed_quest_count()     const { return s_->quest_log.completed_quest_count; }
     std::string const& owner_name() const { return s_->owner_name; }
     bool   has_owner_character()   const { return !s_->owner_name.empty(); }
+    // The bot's things are a player's: a companion, or a player's own character played as a bot.
+    bool   belongs_to_player()     const { return s_->belongs_to_player; }
     bool   is_companion_with_owner() const { return s_->owner_in_group; }
     // In a group with a player who commands it: a companion, or a world bot a player invited. Neither runs world errands.
     bool   is_led_by_player() const { return s_->owner_in_group || s_->led_by_player; }

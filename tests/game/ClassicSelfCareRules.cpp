@@ -33,6 +33,14 @@ TEST_CASE("SelfCareRules: healing supplies are shared", "[selfcare]")
         CHECK((Share(n, 0) == 0 || n - Share(n, 0) >= kReserve));
 }
 
+TEST_CASE("SelfCareRules: room at the enchanter", "[selfcare]")
+{
+    CHECK(Room(0) == 0);
+    CHECK(Room(kDustSlots) == 0);
+    CHECK(Room(kDustSlots + 1) == 1);
+    CHECK(Room(20) == 20 - kDustSlots);
+}
+
 TEST_CASE("SelfCareRules: what goes to the enchanter", "[selfcare]")
 {
     Piece p;

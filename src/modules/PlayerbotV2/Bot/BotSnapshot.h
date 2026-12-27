@@ -2955,6 +2955,7 @@ struct BotSnapshot
     // rule so the bot worker can address mail without round-tripping the
     // owner registry + character cache from the worker thread.
     std::string owner_name;
+    bool belongs_to_player = true;        // a companion, or a player's own character played as a bot
     // Owner character guid (Empty when unowned or account-only ownership).
     // Drives idle:owner_escort for an owned bot that isn't grouped.
     ObjectGuid owner_guid;
@@ -3312,6 +3313,7 @@ struct BotSnapshot
         published_at_ms = 0;
         guid = ObjectGuid::Empty;
         owner_name.clear();
+        belongs_to_player = true;
         owner_guid = ObjectGuid::Empty;
         owner_in_group = false;
         players_own_character = false;

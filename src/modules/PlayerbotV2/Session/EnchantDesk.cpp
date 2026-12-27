@@ -76,6 +76,10 @@ struct Service
     Step step = Step::Coming;
     uint32 since_ms = 0, moved_ms = 0;
     std::set<uint64> pieces;                 // handed over to be taken apart
+    std::map<uint64, uint32> tries;          // casts on each of them so far
+    std::map<uint32, uint32> stuck;          // entry -> pieces the game would not take apart
+    uint32 total = 0;                        // pieces when it began
+    bool keep = false;                       // the materials stay with the bot
     std::map<uint32, uint32> before;         // the bot's own enchanting materials when it began
 };
 std::unordered_map<uint64, Service> g_services;            // bot
@@ -249,7 +253,7 @@ Recipe ReadRecipe(Player* bot, SpellInfo const* si, Sellers* sellers)
 
 void HandleCaps(WorldSession* sess, uint32 seq, AddonRemote::Wire const& wire)
 {
-    std::vector<std::string> out = { RemoteOn() ? RI::Answer::Ok : RI::Answer::Off, ServiceOn() ? "1" : "0", AutoOn() ? "1" : "0" };
+    std::vector<std::string> out = { RemoteOn() ? RI::Answer::Ok : RI::Answer::Off, ServiceOn() ? "1" : "0", std::to_string((AutoOn() ? 1 : 0) + (CollectOn() ? 2 : 0)) };
     if (ServiceOn())
         for (Access const& a : AddonRemote::OwnOnlineBots(sess))
             if (a.bot->HasSkill(SKILL_ENCHANTING))
@@ -433,6 +437,7 @@ bool StepService(uint64 low, Service& s, uint32 now)
                 if (ItemDisenchantLootEntry const* de = LootOf(it, bot); de && de->SkillRequired <= bot->GetSkillValue(SKILL_ENCHANTING))
                     s.pieces.insert(g.GetCounter());
         s.before = Materials(bot);
+        s.total = uint32(s.pieces.size());
         s.step = Step::Work;
         s.since_ms = now;
         Release(low);   // it follows again, and works whenever everybody stands
@@ -449,8 +454,28 @@ bool StepService(uint64 low, Service& s, uint32 now)
         return true;
     if (!s.pieces.empty())
     {
-        Push(bot, CastSpellOnItemIntent{ kDisenchant, ObjectGuid::Create<HighGuid::Item>(*s.pieces.begin()) });
+        uint64 const piece = *s.pieces.begin();
+        if (++s.tries[piece] > SR::kApartTries)
+        {
+            Item const* it = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(piece));
+            TC_LOG_INFO("playerbot.v2", "[enchant] {} gives up on item {}: not taken apart in {} tries", bot->GetName(), it->GetEntry(), SR::kApartTries);
+            ++s.stuck[it->GetEntry()];
+            s.pieces.erase(piece);
+            return true;
+        }
+        Push(bot, CastSpellOnItemIntent{ kDisenchant, ObjectGuid::Create<HighGuid::Item>(piece) });
         return true;
+    }
+    uint32 stuck = 0;
+    for (auto const& [entry, n] : s.stuck)
+        stuck += n;
+    if (s.keep)
+    {
+        TC_LOG_INFO("playerbot.v2", "[enchant] {} took {} of {} pieces apart and keeps the materials", bot->GetName(), s.total - std::min(stuck, s.total), s.total);
+        if (stuck)
+            Tell(s.player, low, fmt::format("stuck:{}", stuck));
+        Tell(s.player, low, fmt::format("kept:{}", s.total - std::min(stuck, s.total)));
+        return false;
     }
     if (!me || !me->IsInWorld() || me->GetMap() != bot->GetMap())
         return true;   // it keeps the materials until the player is there
@@ -458,8 +483,13 @@ bool StepService(uint64 low, Service& s, uint32 now)
     for (auto const& [item, n] : Materials(bot))
         if (uint32 const had = s.before.count(item) ? s.before[item] : 0; n > had)
             gained[item] = n - had;
+    for (auto const& [entry, n] : s.stuck)   // the player's pieces that stayed whole go back too
+        gained[entry] += n;
     if (!gained.empty() && !GroupOrders::HandOver(me, bot, gained))
         return true;   // busy with something else: again on the next step
+    TC_LOG_INFO("playerbot.v2", "[enchant] {} took {} of {} pieces apart", bot->GetName(), s.total - std::min(stuck, s.total), s.total);
+    if (stuck)
+        Tell(s.player, low, fmt::format("stuck:{}", stuck));
     Tell(s.player, low, gained.empty() ? "apart" : "back");
     return false;
 }
@@ -517,9 +547,46 @@ bool AutoOn()
     return Services::Initialized() && sConfigMgr->GetBoolDefault("Playerbot.Enchanter.AutoDisenchant", false, true);
 }
 
-bool CanDisenchant(Player const* bot)
+bool CollectOn()
 {
-    return bot && bot->HasSkill(SKILL_ENCHANTING) && bot->HasSpell(kDisenchant);
+    return ServiceOn() && sConfigMgr->GetBoolDefault("Playerbot.Enchanter.Collect", false, true);
+}
+
+bool CanDisenchant(Player* bot)
+{
+    if (!bot || !bot->HasSkill(SKILL_ENCHANTING))
+        return false;
+    if (!bot->HasSpell(kDisenchant))
+    {
+        bot->LearnSpell(kDisenchant, false);
+        TC_LOG_INFO("playerbot.v2", "[enchant] {} has Enchanting without Disenchant: {}", bot->GetName(), bot->HasSpell(kDisenchant) ? "learned" : "NOT learned");
+    }
+    return bot->HasSpell(kDisenchant);
+}
+
+bool Busy(uint64 bot_low)
+{
+    return g_services.count(bot_low) != 0;
+}
+
+void TakeApart(Player* bot, ObjectGuid player, std::set<uint64> pieces)
+{
+    uint64 const low = bot->GetGUID().GetCounter();
+    if (pieces.empty() || Busy(low))
+    {
+        TC_LOG_INFO("playerbot.v2", "[enchant] {}: {} collected pieces stay whole ({})", bot->GetName(), pieces.size(), pieces.empty() ? "nothing came" : "busy");
+        return;
+    }
+    Service s;
+    s.player = player;
+    s.step = Step::Work;
+    s.since_ms = GameTime::GetGameTimeMS();
+    s.keep = true;
+    s.total = uint32(pieces.size());
+    s.pieces = std::move(pieces);
+    TC_LOG_INFO("playerbot.v2", "[enchant] {} has all it was brought and takes {} pieces apart", bot->GetName(), s.total);
+    Tell(player, low, fmt::format("took:{}", s.total));
+    g_services[low] = std::move(s);
 }
 
 bool Spare(Item* it, std::vector<Player*> const& users, uint32 enchanter_skill, bool handed)
@@ -590,6 +657,8 @@ void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vec
     }
     else
         answer = RI::Answer::State;
+    if (start && std::string_view(answer) != RI::Answer::Ok)
+        TC_LOG_INFO("playerbot.v2", "[enchant] {} asks bot {} for {}: {} {}", sess->GetPlayer()->GetName(), ParseU64(f, 1), ParseU64(f, 2), answer, detail);
     if (start)
         wire.send(sess, seq, "ENCH_START_RESP", { wire.escape(token), answer, wire.escape(detail) });
     else
