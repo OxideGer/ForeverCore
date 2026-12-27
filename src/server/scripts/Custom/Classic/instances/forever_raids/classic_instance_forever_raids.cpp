@@ -186,7 +186,7 @@ public:
             if (IsRootspireBoss(creature->GetEntry()))
             {
                 _rootspireBosses.push_back(creature->GetGUID());
-                if (!WingsCleared())
+                if (!IsRootspireBossOpen(creature->GetEntry()))
                     creature->SetImmuneToPC(true, false);
             }
         }
@@ -194,6 +194,8 @@ public:
         // Live: the three wings (north Undergrove, east Verdant Labyrinth, south Southern Peaks; nine bosses) must all be
         // cleared before "the circle under Bandalar" opens the way to the last three (Council of Thorns, Nythus, the Wild
         // King; Warcraft Tavern's guide). No door or object for it is known, so until then the last three cannot be attacked.
+        // They open one after the other: Nythus lies at the edge of the council's platform and wakes when the council is dead, the
+        // way to the Wild King opens when Nythus is dead (player report and world first video, 24 Dec).
         // GMs: .instance setbossstate <id> 3 marks a boss done.
         static bool IsRootspireBoss(uint32 entry)
         {
@@ -217,18 +219,30 @@ public:
             return true;
         }
 
+        bool IsRootspireBossOpen(uint32 entry) const
+        {
+            if (!WingsCleared())
+                return false;
+            switch (entry)
+            {
+                case 250078:                                           // Nythus the Dreambound
+                    return GetBossState(CHS_COUNCIL_OF_THORNS) == DONE;
+                case 250079:                                           // the Wild King
+                    return GetBossState(CHS_NYTHUS) == DONE;
+                default:
+                    return true;
+            }
+        }
+
         void UpdateRootspireGate()
         {
-            if (_rootspireOpen || !WingsCleared())
-                return;
-            _rootspireOpen = true;
             for (ObjectGuid const& guid : _rootspireBosses)
                 if (Creature* boss = instance->GetCreature(guid))
-                    boss->SetImmuneToPC(false, false);
+                    if (boss->IsImmuneToPC() && IsRootspireBossOpen(boss->GetEntry()))
+                        boss->SetImmuneToPC(false, false);
         }
 
         GuidVector _rootspireBosses;
-        bool _rootspireOpen = false;
 
         void OnCreatureRemove(Creature* creature) override
         {
