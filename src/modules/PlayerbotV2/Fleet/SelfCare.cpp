@@ -17,6 +17,7 @@
 #include "BotPool.h"
 #include "FishJobs.h"
 #include "GuildOrders.h"
+#include "OldSupplies.h"
 #include "OwnerRegistry.h"
 
 #include "CellImpl.h"
@@ -204,7 +205,8 @@ bool Idle(Player* bot)
     uint64 const low = bot->GetGUID().GetCounter();
     if (!bot->IsAlive() || bot->IsInCombat() || bot->isMoving() || bot->IsMounted() || bot->IsInFlight() || bot->GetTradeData()
         || bot->IsNonMeleeSpellCast(false) || bot->IsBeingTeleported() || !bot->GetLootGUID().IsEmpty() || bot->IsInWater()
-        || bot->InBattleground() || GuildOrders::HasOrder(low) || FishJobs::Has(low) || GroupOrders::Busy(low))
+        || bot->InBattleground() || GuildOrders::HasOrder(low) || FishJobs::Has(low) || GroupOrders::Busy(low)
+        || OldSupplies::Busy(low))
         return false;
     // with a player in the group only while that player stands there too, so the bot never stays behind
     if (Group const* g = bot->GetGroup())

@@ -59,3 +59,27 @@ TEST_CASE("SelfCareRules: what goes to the enchanter", "[selfcare]")
     p.quest = true;
     CHECK_FALSE(ToDisenchant(p, 300, 4, true));
 }
+
+TEST_CASE("SelfCareRules: old supplies", "[selfcare]")
+{
+    using Use = std::vector<Effect>;
+    Use const minor{ { 10, 0, 0, 80 } }, healing{ { 10, 0, 0, 160 } }, mana{ { 30, 0, 0, 160 } };
+    Use const rejuvenation{ { 10, 0, 0, 1500 }, { 30, 0, 0, 1500 } };
+    CHECK(Better(healing, minor));
+    CHECK_FALSE(Better(minor, healing));
+    CHECK_FALSE(Better(minor, minor));
+    CHECK_FALSE(Better(mana, minor));            // another power
+    CHECK_FALSE(Better(rejuvenation, healing));  // another kind, whatever it heals
+    CHECK_FALSE(Better(healing, {}));            // an item that does nothing we know of stays
+    CHECK_FALSE(Better({}, {}));
+    CHECK_FALSE(Better({ { 6, 29, 1, 25 } }, { { 6, 29, 0, 8 } }));    // agility against strength
+    CHECK_FALSE(Better({ { 6, 29, 1, 25 }, { 6, 52, 0, 1 } }, { { 6, 29, 1, 15 }, { 6, 52, 0, 2 } }));   // more here, less there
+    CHECK(SameKind(healing, minor));
+
+    CHECK(OldToSell(10, 10) == 5);               // nothing better made yet: five stay
+    CHECK(OldToSell(10, 13) == 8);
+    CHECK(OldToSell(10, 15) == 10);              // five better ones: all old ones go
+    CHECK(OldToSell(10, 60) == 10);
+    CHECK(OldToSell(3, 3) == 0);
+    CHECK(OldToSell(3, 0) == 0);                 // it cannot use any of them: nothing is certain, it keeps them
+}

@@ -41,6 +41,7 @@
 #include "Fleet/GoLoot.h"
 #include "Fleet/RidingShare.h"
 #include "Fleet/SelfCare.h"
+#include "Fleet/OldSupplies.h"
 #include "Session/EnchantDesk.h"
 #include "Session/BotWardrobe.h"
 #include "Fleet/GuildOrders.h"
@@ -3062,6 +3063,7 @@ void Module::OnWorldUpdate(std::chrono::milliseconds diff)
             ::Playerbot::V2::GuildOrders::Tick(GameTime::GetGameTimeMS());   // "order <item> x20" from a guild member
             ::Playerbot::V2::RidingShare::Tick(GameTime::GetGameTimeMS());   // the player rides: its bots learn it
             ::Playerbot::V2::SelfCare::Tick(GameTime::GetGameTimeMS());      // bandages and cooking by themselves
+            ::Playerbot::V2::OldSupplies::Tick(GameTime::GetGameTimeMS());   // potions it can make better: to the auction house
             ::Playerbot::V2::EnchantDesk::Tick(GameTime::GetGameTimeMS());   // enchanting and disenchanting for the player
             ::Playerbot::V2::FishJobs::Tick(GameTime::GetGameTimeMS());      // "Fish here"
             ::Playerbot::V2::GoLoot::Tick(GameTime::GetGameTimeMS());        // "Go Loot": the group's bots to the corpses

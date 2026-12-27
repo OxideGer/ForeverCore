@@ -757,9 +757,14 @@ Playerbot.GuildOrders.WhileOffline = 0
 # FirstAid = make bandages from the cloth they carry (up to 10) and bandage wounded members of the group when no healer is near.
 # Cooking = cook what they carry, at a fire near them or a campfire of their own.
 # ShareSupplies = a bot without bandages, healing or mana potions gets some from the bot of the group that has the most; the giver keeps 3.
+# SellOldSupplies = a bot that can make a better potion, elixir, flask or bandage of the same kind sells the old ones: 1 = at the auction
+# house, when an auctioneer is within 60 yards and the player stands still, 2 = also to a vendor near when there is no auctioneer. 5 of a
+# kind always stay in its bags, and so does what a quest, a guild order or a recipe that still teaches it something needs. The money is the
+# bot's. A player's own characters sell nothing.
 Playerbot.SelfCare.FirstAid = 0
 Playerbot.SelfCare.Cooking = 0
 Playerbot.SelfCare.ShareSupplies = 0
+Playerbot.SelfCare.SellOldSupplies = 0
 
 # Bots with Enchanting. Service = they enchant and disenchant for their player over a trade window (panel). An enchant costs the bot's own
 # materials; what a disenchant gives goes back to the player.

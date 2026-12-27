@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace Playerbot::V2::SelfCareRules {
 
@@ -42,6 +43,52 @@ constexpr bool ToDisenchant(Piece const& p, std::uint32_t skill, std::uint32_t m
 {
     return p.gear && p.can_be && !p.quest && !p.wanted && p.quality >= 2 && p.quality <= max_quality && p.quality <= 4 && skill >= p.skill_needed
         && !(handed && p.bound);
+}
+
+// ---- Old supplies for the auction house (Fleet/OldSupplies) ----
+constexpr std::uint32_t kKeepOfKind = 5;       // of one kind of potion, elixir or bandage this many stay, old or new
+
+// One effect of using an item.
+struct Effect
+{
+    std::uint32_t effect = 0;   // SpellEffectName
+    std::uint32_t aura = 0;     // AuraType
+    std::int32_t misc = 0;      // which stat, power, school
+    std::int32_t value = 0;
+};
+
+// Both do the same thing, one perhaps more of it. Nothing known about an item: never the same.
+inline bool SameKind(std::vector<Effect> const& a, std::vector<Effect> const& b)
+{
+    if (a.empty() || a.size() != b.size())
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (a[i].effect != b[i].effect || a[i].aura != b[i].aura || a[i].misc != b[i].misc)
+            return false;
+    return true;
+}
+
+// `a` does what `b` does, more of it in at least one effect and less in none.
+inline bool Better(std::vector<Effect> const& a, std::vector<Effect> const& b)
+{
+    if (!SameKind(a, b))
+        return false;
+    bool more = false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        std::int32_t const x = a[i].value < 0 ? -a[i].value : a[i].value, y = b[i].value < 0 ? -b[i].value : b[i].value;
+        if (x < y)
+            return false;
+        more = more || x > y;
+    }
+    return more;
+}
+
+// How many of an old stack are sold while `of_kind` of that kind (this stack too, if the bot can use it) are in the bags.
+constexpr std::uint32_t OldToSell(std::uint32_t stack, std::uint32_t of_kind)
+{
+    std::uint32_t const spare = of_kind > kKeepOfKind ? of_kind - kKeepOfKind : 0;
+    return stack < spare ? stack : spare;
 }
 
 } // namespace Playerbot::V2::SelfCareRules
