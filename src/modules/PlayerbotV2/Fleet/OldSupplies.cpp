@@ -355,8 +355,8 @@ void Tick(uint32 now_ms)
     for (Player* bot : SelfCare::PlayersBots())
     {
         uint64 const low = bot->GetGUID().GetCounter();
-        // a player's own characters keep what they have
-        if (!Services::Accounts().is_pool_account(bot->GetSession()->GetAccountId()) || g_visits.contains(low))
+        // a player's own characters keep what they have, unless the realm says otherwise
+        if (g_visits.contains(low) || (SelfCare::OwnCharacter(bot) && !sConfigMgr->GetBoolDefault("Playerbot.SelfCare.SellOldSuppliesAlts", false, true)))
             continue;
         if (auto const n = g_next_ms.find(low); n != g_next_ms.end() && int32(now_ms - n->second) < 0)
             continue;

@@ -200,6 +200,11 @@ std::vector<Player*> PlayersBots()
     return out;
 }
 
+bool OwnCharacter(Player const* bot)
+{
+    return bot && bot->GetSession() && !Services::Accounts().is_pool_account(bot->GetSession()->GetAccountId());
+}
+
 bool Idle(Player* bot)
 {
     uint64 const low = bot->GetGUID().GetCounter();

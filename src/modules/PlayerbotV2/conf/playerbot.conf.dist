@@ -749,9 +749,12 @@ Playerbot.GuildOrders.AuctionMaxGold = 0
 # bank does not take is mailed. Also turns on "Guild Bank" as a target in the panel's Raid Inventory (with Playerbot.Remote.GetItems).
 # WhileOffline 1 = after a server restart a bot goes on with its order while its player is offline (the bot logs in for it), and it is not
 # pressed for time. An order that is running when the player logs out goes on in any case.
+# WhileOfflineAlts 1 = the same for a player's own characters played as bots (within PlayerbotV2.MaxAltsAsBots). They log out again a
+# minute after the order, as long as nobody plays on the account.
 Playerbot.GuildOrders.Fish = 0
 Playerbot.GuildOrders.GuildBank = 0
 Playerbot.GuildOrders.WhileOffline = 0
+Playerbot.GuildOrders.WhileOfflineAlts = 0
 
 # What the bots of a player do by themselves while everybody stands still and nobody fights. All 0 = off (default).
 # FirstAid = make bandages from the cloth they carry (up to 10) and bandage wounded members of the group when no healer is near.
@@ -760,11 +763,14 @@ Playerbot.GuildOrders.WhileOffline = 0
 # SellOldSupplies = a bot that can make a better potion, elixir, flask or bandage of the same kind sells the old ones: 1 = at the auction
 # house, when an auctioneer is within 60 yards and the player stands still, 2 = also to a vendor near when there is no auctioneer. 5 of a
 # kind always stay in its bags, and so does what a quest, a guild order or a recipe that still teaches it something needs. The money is the
-# bot's. A player's own characters sell nothing.
+# bot's.
+# ShareSuppliesAlts, SellOldSuppliesAlts 1 = the same for a player's own characters played as bots; 0 = they keep their things.
 Playerbot.SelfCare.FirstAid = 0
 Playerbot.SelfCare.Cooking = 0
 Playerbot.SelfCare.ShareSupplies = 0
 Playerbot.SelfCare.SellOldSupplies = 0
+Playerbot.SelfCare.ShareSuppliesAlts = 0
+Playerbot.SelfCare.SellOldSuppliesAlts = 0
 
 # Bots with Enchanting. Service = they enchant and disenchant for their player over a trade window (panel). An enchant costs the bot's own
 # materials; what a disenchant gives goes back to the player.
