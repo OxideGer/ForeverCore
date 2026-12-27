@@ -166,7 +166,8 @@ redistributing. Source files of the module do not carry per-file headers; this n
   hits, casts and the spots where players fought them): data from [Efficient Games](https://efficient.games)
   (https://github.com/JIVESCORP/eg-link-output-wowf), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   Changed: picked, converted to our tables, and mixed with our own best-guess placements and timers.
-- Hyjal Summit trash on its live spots in `sql/custom/world/2027_01_08_05_world_forever_hyjal_summit_live_trash.sql` (spots, creature
+- Hyjal Summit trash on its live spots in `sql/custom/world/2027_01_08_05_world_forever_hyjal_summit_live_trash.sql` and the hippogryph in
+  `2027_01_08_06_world_forever_hyjal_summit_undergrove_bosses.sql` (spots, creature
   names, displays, health, difficulty values, melee hits and casts): data from [Efficient Games](https://efficient.games)
   (https://github.com/JIVESCORP/eg-link-output-wowf), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   Changed: picked, converted to our tables, heights from our navmesh, own timers. Further spots and drop counts from Wowhead.
