@@ -755,6 +755,9 @@ Playerbot.GuildOrders.Fish = 0
 Playerbot.GuildOrders.GuildBank = 0
 Playerbot.GuildOrders.WhileOffline = 0
 Playerbot.GuildOrders.WhileOfflineAlts = 0
+# KnowSpawns 1 = a bot that gathers or hunts for an order knows which nodes and creatures are up right now. It looks once a minute and goes
+# straight to the nearest one, and two bots never go for the same one. 0 = it walks about at a farm spot until it sees something.
+Playerbot.GuildOrders.KnowSpawns = 0
 
 # What the bots of a player do by themselves while everybody stands still and nobody fights. All 0 = off (default).
 # FirstAid = make bandages from the cloth they carry (up to 10) and bandage wounded members of the group when no healer is near.
@@ -774,11 +777,14 @@ Playerbot.SelfCare.SellOldSuppliesAlts = 0
 
 # Bots with Enchanting. Service = they enchant and disenchant for their player over a trade window (panel). An enchant costs the bot's own
 # materials; what a disenchant gives goes back to the player.
+# BuyReagents 1 = what an enchant is missing (the rod too) the bot buys itself, from its own money, when vendors within
+# Playerbot.Remote.Supply.VendorYards sell all of it; then it comes and enchants.
 # AutoDisenchant = green, blue and purple gear that no bot of the player and not the player would wear, now or within ten levels, goes to
 # the best enchanter among the bots, who takes it apart. By trade inside the group, by mail when a bot elsewhere stands at a mailbox. A
 # player's own characters never give anything away. There is no way back: a piece taken apart is gone.
 # MaxQuality = the best quality that is taken apart: 2 green, 3 blue, 4 purple (default).
 Playerbot.Enchanter.Service = 0
+Playerbot.Enchanter.BuyReagents = 0
 Playerbot.Enchanter.AutoDisenchant = 0
 Playerbot.Enchanter.MaxQuality = 4
 
@@ -1045,6 +1051,9 @@ Playerbot.Raid.ResistPotions = 0
 #                     orders: bots follow a slot around the owner out of combat, and the spacing
 #                     preset scales the raid ranged / pre-pull arc spacing. Off: plain follow, the
 #                     default (close) spacing.
+#   FollowSpread      yards between the bots of a group that follow their leader without a formation (a group of bots among themselves,
+#                     or "formation none"): each has its own place in loose rows behind the leader, walking and standing. A bot at a
+#                     vendor or a quest giver is not affected. 3 is a good value; 0 = off, all follow at the same point.
 #   OwnerMainTank     the owner's "set main tank <name>" order (sets the raid's Main Tank flag).
 #   HealClaims        healers' in-flight heal dedupe, HoT claims and preheal rules. Off: each
 #                     healer picks its target from current health only.
@@ -1174,7 +1183,10 @@ Playerbot.Remote.GetItems.Enable = 0
 Playerbot.Remote.GoLoot.Enable = 0
 #   Playerbot.Remote.FishHere.Enable     "Fish here" in the panel: the bots of the group fish where the player stands, if there is water,
 #                                        until the chosen number is caught, the player walks away or calls them. Default 0.
+#   Playerbot.Remote.FishHere.Outfit     1 = a bot of the group that cannot fish learns Fishing when it is told to fish, and one without a
+#                                        fishing pole gets one for the vendor's price out of its own purse. Default 0.
 Playerbot.Remote.FishHere.Enable = 0
+Playerbot.Remote.FishHere.Outfit = 0
 Playerbot.Remote.Wardrobe.Enable = 0
 Playerbot.Remote.Wardrobe.AltBots.Enable = 0
 Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed = 1
@@ -1409,6 +1421,7 @@ Playerbot.Behavior.AmmoSupply = 1
 #                     inside an instance. Off: such pieces stay in the bags (greys and unusable soulbound pieces are sold as before).
 Playerbot.Behavior.SellOutclassedGear = 1
 Playerbot.Behavior.Formation = 1
+Playerbot.Behavior.FollowSpread = 0
 Playerbot.Behavior.DistanceOrder = 1
 Playerbot.Behavior.OwnerMainTank = 1
 Playerbot.Behavior.HealClaims = 1

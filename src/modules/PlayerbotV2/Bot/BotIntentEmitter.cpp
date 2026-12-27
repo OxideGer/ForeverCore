@@ -1031,6 +1031,13 @@ void BotIntentEmitter::hold_casts_for_mana_item()
         ai_->note_mana_break(GameTime::GetGameTimeMS());
 }
 
+bool BotIntentEmitter::equip_item(uint8 from_bag, uint8 from_slot, uint8 to_slot)
+{
+    if (ai_ && !ai_->swap_guard().Take(from_bag, from_slot, to_slot, GameTime::GetGameTimeMS()))
+        return false;
+    return emit(EquipItemIntent{from_bag, from_slot, to_slot});
+}
+
 void BotIntentEmitter::end_mana_break()
 {
     if (ai_)

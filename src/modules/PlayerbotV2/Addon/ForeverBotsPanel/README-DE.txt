@@ -1,6 +1,6 @@
 ForeverBots Panel — README
 =========================
-Version 2.12.0-beta12 · WoW Forever / PlayerbotV2
+Version 2.12.0-beta13 · WoW Forever / PlayerbotV2
 Autor: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 WAS DAS ADDON MACHT
@@ -13,7 +13,7 @@ es ersetzt nicht das Servermodul.
 FOREVERBOTS REMOTE (NEU IN 2.12.0-beta12)
 ----------------------------------
 Läuft auf dem Server ForeverBots Remote, bekommt das Bot-Fenster den Reiter Inventar und drei neue Bereiche in der
-Seitenleiste: Ausrüstung (alle deine Bots, auch Twinks, mit Itemlevel, Haltbarkeit und ihren Taschen), Berufe (Rezepte,
+Seitenleiste: Ausrüstung (alle deine Bots, auch Twinks, mit Itemlevel, Haltbarkeit und ihren Taschen), Gildenaufträge (Rezepte,
 was ein Bot jetzt herstellen kann, wer die Reagenzien hat, Herstellungsaufträge) und Camp (Camp-Features, Vorräte und
 Abenteuer vorbereiten). Jede Aktion prüft der Server; ohne Remote meldet das Panel, dass die Funktion aus ist.
 

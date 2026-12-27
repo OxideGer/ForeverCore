@@ -486,8 +486,8 @@ public:
     { return emit(VendorIntent{RepairAllIntent{vendor, from_guild_bank}}); }
     bool vendor_buy_category(ObjectGuid vendor, uint8 item_class, uint8 item_subclass, uint8 total_count)
     { return emit(VendorIntent{VendorBuyByCategoryIntent{vendor, item_class, item_subclass, total_count}}); }
-    bool equip_item(uint8 from_bag, uint8 from_slot, uint8 to_slot)
-    { return emit(EquipItemIntent{from_bag, from_slot, to_slot}); }
+    // False when the same swap went out a moment ago (Bot/SwapGuard.h): sent twice it undoes itself.
+    bool equip_item(uint8 from_bag, uint8 from_slot, uint8 to_slot);
     bool give_item(uint32 entry, uint16 count = 1)
     { return emit(GiveItemIntent{entry, count}); }
     bool learn_spell(uint32 spell_id)

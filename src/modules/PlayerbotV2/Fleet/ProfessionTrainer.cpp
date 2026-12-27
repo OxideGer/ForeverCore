@@ -82,9 +82,10 @@ std::unordered_map<std::uint32_t, std::vector<Lesson>> const& Lessons()
             for (Trainer::Spell const& s : trainer.GetSpells())
             {
                 SpellInfo const* si = sSpellMgr->GetSpellInfo(s.SpellId, DIFFICULTY_NONE);
-                if (!si || !pt::Find(s.ReqSkillLine) || IsSpecialisation(s.SpellId) || RaisesSkill(si))
+                std::uint32_t const line = pt::MainLine(s.ReqSkillLine);
+                if (!si || !pt::Find(line) || IsSpecialisation(s.SpellId) || RaisesSkill(si))
                     continue;
-                out[s.ReqSkillLine].push_back({ id, s });   // once per trainer: each can ask for another level or condition
+                out[line].push_back({ id, s });   // once per trainer: each can ask for another level or condition
                 seen.insert(s.SpellId);
             }
         }
@@ -164,6 +165,8 @@ std::unordered_map<std::uint32_t, std::uint32_t> TaughtSpells()
                     if (eff.Effect == SPELL_EFFECT_LEARN_SPELL && eff.TriggerSpell)
                         add(eff.TriggerSpell, l.spell.ReqSkillRank);
         }
+    for (pt::Bandage const& b : pt::kBandages)
+        add(b.spell, b.skill);
     return out;
 }
 
@@ -189,10 +192,17 @@ std::uint32_t Teach(Player* bot)
             TC_LOG_INFO("playerbot.v2", "[profession] {} (level {}) takes rank {} of skill {}: {}/{}", bot->GetName(), bot->GetLevel(), rank,
                         p.skill, bot->GetPureSkillValue(p.skill), bot->GetPureMaxSkillValue(p.skill));
         }
+        std::uint32_t recipes = 0;
+        if (p.skill == 129)
+            for (pt::Bandage const& b : pt::kBandages)
+                if (bot->GetPureSkillValue(p.skill) >= b.skill && !bot->HasSpell(b.spell) && sSpellMgr->GetSpellInfo(b.spell, DIFFICULTY_NONE))
+                {
+                    bot->LearnSpell(b.spell, false);
+                    recipes += bot->HasSpell(b.spell) ? 1 : 0;
+                }
         auto const it = Lessons().find(p.skill);
         if (it == Lessons().end())
             continue;
-        std::uint32_t recipes = 0;
         for (Lesson const& l : it->second)
         {
             SpellInfo const* si = sSpellMgr->GetSpellInfo(l.spell.SpellId, DIFFICULTY_NONE);

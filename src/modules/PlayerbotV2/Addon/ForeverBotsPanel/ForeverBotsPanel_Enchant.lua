@@ -1,7 +1,8 @@
 -- ForeverBots Panel: a bot with Enchanting works for you (ENCH_* of the server module PlayerbotV2, Session/EnchantDesk).
 --
 -- Enchant: pick the bot and one of its enchants; it walks up, opens a trade, and you lay the piece into the slot at the bottom that is
--- not traded. The materials are the bot's own; what it is missing stands in the list, trade it over first.
+-- not traded. The materials are the bot's own. What it is missing it buys from vendors nearby when they sell all of it (orange); else it
+-- stands in the list: trade it over first.
 -- Disenchant: the bot opens a trade, takes the pieces you give it apart and brings you the materials.
 
 local ADDON, ns = ...
@@ -15,7 +16,7 @@ local ROW_H = 26
 local ANSWER = {
     off = "Enchanting by bots is not enabled on this realm.", noenchanter = "This bot cannot do that.", unknown = "The bot does not know this enchant.",
     reagents = "The bot is missing materials. Trade them to it first.", far = "The bot is too far away.", trading = "One of you is already trading.",
-    state = "The bot is busy right now.",
+    state = "The bot is busy right now.", money = "The bot cannot afford the missing materials.",
 }
 -- what the bot says on the way (EVENT_PUSH ... enchant)
 local EVENT = {
@@ -23,7 +24,7 @@ local EVENT = {
     openDis = "The trade is open: give the bot what it shall take apart, then accept.",
     wrong = "This enchant does not go on that item.", done = "Done: your item is enchanted.", left = "Cancelled, nothing was changed.",
     far = "The bot could not get to you.", took = "The bot takes %d items apart.", apart = "The bot is done, there was nothing to bring back.",
-    back = "The bot is done and brings you the materials.",
+    back = "The bot is done and brings you the materials.", nobuy = "The bot could not buy the missing materials.",
 }
 local en = { caps = nil, bot = nil, list = {}, fail = nil, spell = nil, search = "", off = 0, sure = 0 }
 local Refresh
@@ -58,7 +59,12 @@ local function RequestEnchants()
                 local spell, ready, parts = rec:match("^(%d+),(%d),(.*)$")
                 if spell then
                     local e = { spell = N(spell), ready = ready == "1", parts = {} }
-                    for item, need, have in parts:gmatch("(%d+):(%d+):(%d+)") do e.parts[#e.parts + 1] = { item = N(item), need = N(need), have = N(have) } end
+                    e.buy = not e.ready   -- a vendor nearby sells everything that is missing
+                    for item, need, have, sold in parts:gmatch("(%d+):(%d+):(%d+):?(%d*)") do
+                        local part = { item = N(item), need = N(need), have = N(have) }
+                        e.parts[#e.parts + 1] = part
+                        if part.have < part.need and sold ~= "1" then e.buy = false end
+                    end
                     en.list[#en.list + 1] = e
                 end
             end
@@ -90,7 +96,7 @@ local function Start(spell)
     Refresh()
     ns.Net.Request("ENCH_START", { R.Token(), tostring(en.bot), tostring(spell) }, function(f, why)
         local code = f and f[2] or why or "timeout"
-        Say(code == "ok" and T("The bot is on its way to you.") or Answer(code), code == "ok" and UI().THEME.ok or UI().THEME.bad)
+        Say(code == "ok" and T(f[3] == "shop" and "The bot buys the missing materials first, then it comes to you." or "The bot is on its way to you.") or Answer(code), code == "ok" and UI().THEME.ok or UI().THEME.bad)
         Refresh()
     end)
 end
@@ -101,7 +107,7 @@ function R.onEnchantEvent(e)
     if not text then return end
     text = T(text)
     if word == "took" then text = text:format(N(n) or 0) end
-    local bad = word == "wrong" or word == "left" or word == "far"
+    local bad = word == "wrong" or word == "left" or word == "far" or word == "nobuy"
     Say(text, bad and UI().THEME.bad or UI().THEME.ok)
     if ns.Print then ns.Print(R.BotName(e.bot) .. ": " .. text) end
     if word == "done" or word == "back" or word == "apart" then RequestEnchants() else Refresh() end
@@ -254,17 +260,17 @@ function Refresh()
             r.spell, r.on = e.spell, e.spell == en.spell
             r.icon:SetTexture(I .. "Trade_Engraving")
             r.name:SetText(SpellName(e.spell))
-            local c = e.ready and th.text or th.muted
+            local c = (e.ready or e.buy) and th.text or th.muted
             r.name:SetTextColor(c[1], c[2], c[3])
-            r.sub:SetText(e.ready and Parts(e) or T("missing: %s"):format(Parts(e, true)))
-            c = e.ready and th.ok or th.muted
+            r.sub:SetText(e.ready and Parts(e) or T(e.buy and "buys at a vendor: %s" or "missing: %s"):format(Parts(e, true)))
+            c = e.ready and th.ok or e.buy and UI().AMBER or th.muted
             r.sub:SetTextColor(c[1], c[2], c[3])
             r.bg:SetAlpha(r.on and 1 or 0)
             r.tip = { SpellName(e.spell), Parts(e) }
         end
     end
     p.pickLine:SetText(picked and SpellName(picked.spell) or "")
-    K.Enable(p.enchant, picked ~= nil and picked.ready)
+    K.Enable(p.enchant, picked ~= nil and (picked.ready or picked.buy))
     K.Enable(p.dis, en.bot ~= nil)
     local text, c = en.msg, en.msgColor or th.muted
     if not text then

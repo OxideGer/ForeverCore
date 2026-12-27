@@ -83,6 +83,8 @@ constexpr uint32 kProtocol      = 1;
 constexpr uint32 kMaxIds        = 32;
 constexpr uint32 kPlanValidMs   = 60000;
 constexpr uint32 kTaskTimeoutMs = 120000;   // one bot's walk and work
+constexpr float  kMeetYd        = 60.0f;    // a hand-over begins this close; further off both go on following you until they are
+constexpr uint32 kMeetWaitMs    = 300000;   // ... for at most this long
 constexpr uint32 kTradeWaitMs   = 15000;    // a hand-over trade
 constexpr uint32 kOwnerTradeMs  = 60000;    // you have this long to accept a Get Items trade
 constexpr float  kOutsiderYd    = 60.0f;    // a trade with a player outside the group: only this close to you
@@ -949,6 +951,7 @@ struct Task
     uint32 started_ms = 0;
     uint32 wait_until = 0;
     uint32 last_move = 0;
+    uint32 apart_ms = 0;     // waits since for the two to come together (0 = does not)
     ObjectGuid vendor;
     uint64 copper_before = 0;
     uint32 count_before = 0;
@@ -1160,6 +1163,23 @@ Item* SplitOff(Player* bot, Item* it, uint32 count, char const*& why)
     return part;
 }
 
+// The two are close enough to begin. Else neither is held: they follow the player and meet at him. Walking to one far off, whom the job
+// itself kept standing, ran a giver up and down at a mine the pathfinder found no way into (Rosalie and Freya, 860 yards, 2026-12-27).
+// False: not yet, or the task is over.
+bool Together(Job& job, Task& t, Player* giver, Player* taker, uint32 now)
+{
+    if (giver->GetMap() == taker->GetMap() && giver->IsWithinDistInMap(taker, kMeetYd))
+        return true;
+    if (!t.apart_ms)
+    {
+        t.apart_ms = std::max(now, 1u);
+        TC_LOG_INFO("playerbot.v2", "[group_orders] plan {} task {}: {} waits for {} to come near", job.plan, t.id, giver->GetName(), taker->GetName());
+    }
+    else if (now - t.apart_ms > kMeetWaitMs)
+        Finish(job, t, "skipped", "far");
+    return false;
+}
+
 void StepGive(Job& job, Task& t, Player* giver, uint32 now)
 {
     Player* taker = BotByLow(t.partner);
@@ -1180,6 +1200,8 @@ void StepGive(Job& job, Task& t, Player* giver, uint32 now)
             return Finish(job, t, "skipped", t.equip ? "noupgrade" : "nothing");
         if (!t.plain && !t.equip && UpgradeGain(giver, it) > 0)
             return Finish(job, t, "skipped", "own");
+        if (!Together(job, t, giver, taker, now))
+            return;
         t.started_ms = now;
         Hold(t.bot, now);
         Hold(t.partner, now);
@@ -1303,7 +1325,7 @@ void StepHand(Job& job, Task& t, Player* bot, uint32 now)
         return Finish(job, t, t.state == "planned" ? "skipped" : "failed", "tooffline");
     if (t.state == "planned")
     {
-        if (BotInJobs(t.bot))
+        if (BotInJobs(t.bot) || !Together(job, t, bot, me, now))
             return;
         t.started_ms = now;
         Hold(t.bot, now);

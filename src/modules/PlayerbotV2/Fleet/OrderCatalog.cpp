@@ -151,10 +151,17 @@ void Load()
                         it->second = std::min(it->second, t.GetRequiredSkillRank());
                 }
 
+    // Bolt of Linen Cloth, Smelt Copper, Minor Healing Potion ...: they come with the profession, no trainer has them.
+    auto const with_skill = [](SkillLineAbilityEntry const& row)
+    {
+        return row.GetAcquireMethod() == SkillLineAbilityAcquireMethod::AutomaticSkillRank
+            || row.GetAcquireMethod() == SkillLineAbilityAcquireMethod::AutomaticCharLevel;
+    };
     for (SkillLineAbilityEntry const* row : sSkillLineAbilityStore)
     {
         std::uint32_t const spell = std::uint32_t(std::max(row->Spell, 0));
-        if (!pt::Find(row->SkillLine) || (!taught.count(spell) && !scrolls.count(spell)))
+        std::uint32_t const line = pt::MainLine(row->SkillLine);
+        if (!pt::Find(line) || (!taught.count(spell) && !scrolls.count(spell) && !with_skill(*row)))
             continue;
         SpellInfo const* si = sSpellMgr->GetSpellInfo(spell, DIFFICULTY_NONE);
         if (!si)
@@ -169,7 +176,7 @@ void Load()
         }
         if (!recipe)
             continue;
-        List& list = g_lists[row->SkillLine];
+        List& list = g_lists[line];
         // What the trainer or the recipe item asks for; the spell's own number is 1 for many recipes and only the last resort.
         auto const by_trainer = taught.find(spell);
         auto const by_item = scrolls.find(spell);
@@ -183,7 +190,7 @@ void Load()
                 parts = true;
             }
         if (made && parts)
-            Add(list.made, made, skill, taught.count(spell) != 0, spell);
+            Add(list.made, made, skill, taught.count(spell) != 0 || with_skill(*row), spell);
     }
     LoadNodes();
     LoadSkins();

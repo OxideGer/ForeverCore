@@ -318,3 +318,49 @@ TEST_CASE("GuildOrder: into the guild bank", "[guildorder]")
     CHECK_FALSE(Playerbot::V2::GuildOrder::ParseRequest("order linen cloth x5", 100).to_bank);
     CHECK_FALSE(Playerbot::V2::GuildOrder::ParseRequest("order bankers note x5", 100).to_bank);
 }
+
+TEST_CASE("GuildOrder: goes for a spawn that is up", "[guildorder]")
+{
+    using V = std::vector<Known>;
+    CHECK(PickTarget(V{}, 0.f, 0.f, 0.f) == kNoTarget);
+    CHECK(PickTarget(V{ { 1, 300.f, 0.f, 0.f }, { 2, 100.f, 0.f, 0.f } }, 0.f, 0.f, 0.f) == 1);
+    // far above the bot counts as further off
+    CHECK(PickTarget(V{ { 1, 100.f, 0.f, 90.f }, { 2, 160.f, 0.f, 0.f } }, 0.f, 0.f, 0.f) == 1);
+    // three together beat a lone one that is a little nearer
+    CHECK(PickTarget(V{ { 1, -100.f, 0.f, 0.f }, { 2, 110.f, 0.f, 0.f }, { 3, 130.f, 0.f, 0.f }, { 4, 140.f, 0.f, 0.f } }, 0.f, 0.f, 0.f) == 1);
+    // on its way it does not turn round for a little, only for a lot
+    CHECK(PickTarget(V{ { 1, 100.f, 0.f, 0.f }, { 2, -70.f, 0.f, 0.f } }, 0.f, 0.f, 0.f, 1) == 0);
+    CHECK(PickTarget(V{ { 1, 300.f, 0.f, 0.f }, { 2, -70.f, 0.f, 0.f } }, 0.f, 0.f, 0.f, 1) == 1);
+    // its target is gone: the nearest of the rest
+    CHECK(PickTarget(V{ { 2, -70.f, 0.f, 0.f } }, 0.f, 0.f, 0.f, 1) == 0);
+    CHECK(SeekWayMs(0.f) == 60000u);
+    CHECK(SeekWayMs(1000.f) == 460000u);
+}
+
+TEST_CASE("GuildOrder: no nearer for a while means the roads", "[guildorder]")
+{
+    WayWatch w;
+    CHECK_FALSE(w.Look(500.f, 0.f, 500.f, 1000));
+    std::uint32_t t = 1000;
+    for (int i = 0; i < 40; ++i)                        // it walks on: nothing
+        CHECK_FALSE(w.Look(500.f, 0.f, 500.f - 11.f * float(i + 1), t += 1000));
+    int turns = 0;
+    for (int i = 0; i < 60; ++i)                        // to and fro on a slope: once
+        turns += w.Look(500.f, 0.f, 60.f + float(i % 2) * 20.f, t += 1000) ? 1 : 0;
+    CHECK(turns == 1);
+    CHECK(w.roads);
+    CHECK_FALSE(w.Look(900.f, 0.f, 400.f, t += 1000));  // another goal: straight again
+    CHECK_FALSE(w.roads);
+    CHECK_FALSE(w.Look(900.f, 0.f, 400.f, t += 60000)); // a long fight is no failed way
+}
+
+TEST_CASE("GuildOrder: a spawn behind a mountain", "[guildorder]")
+{
+    std::vector<Known> up{ { 1, 60.f, 0.f, 40.f, 700.f, true }, { 2, 200.f, 0.f, 0.f } };
+    CHECK(PickTarget(up, 0.f, 0.f, 0.f) == 1);
+    up[0].extra = 20.f;
+    CHECK(PickTarget(up, 0.f, 0.f, 0.f) == 0);
+    // the one it goes for turns out to lie behind the mountain
+    up[0].extra = 700.f;
+    CHECK(PickTarget(up, 0.f, 0.f, 0.f, 1) == 1);
+}

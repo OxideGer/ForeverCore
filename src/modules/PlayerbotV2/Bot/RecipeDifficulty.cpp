@@ -1,4 +1,5 @@
 #include "RecipeDifficulty.h"
+#include "ProfessionTraining.h"
 #include "DB2Stores.h"
 #include "DB2Structure.h"
 #include <mutex>
@@ -25,7 +26,7 @@ void BuildIndex()
         if (!row) continue;
         if (row->Spell <= 0) continue;
         RecipeMeta meta;
-        meta.skill_line_id       = row->SkillLine;
+        meta.skill_line_id       = uint16(V2::ProfessionTraining::MainLine(row->SkillLine));
         meta.min_skill_line_rank = row->MinSkillLineRank;
         meta.trivial_low         = row->TrivialSkillLineRankLow;
         meta.trivial_high        = row->TrivialSkillLineRankHigh;

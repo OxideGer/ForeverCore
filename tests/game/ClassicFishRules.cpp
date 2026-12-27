@@ -20,10 +20,23 @@
 #include <catch2/catch_approx.hpp>
 
 #include "../../src/modules/PlayerbotV2/Bot/FishRules.h"
+#include "../../src/modules/PlayerbotV2/Bot/SwapGuard.h"
 
 #include <string>
 
 using namespace Playerbot::V2::FishRules;
+
+TEST_CASE("SwapGuard: the same swap is not sent twice on one picture of the bags", "[fishrules]")
+{
+    Playerbot::SwapGuard g;
+    REQUIRE_FALSE(g.Settling(1000));
+    REQUIRE(g.Take(255, 23, 15, 1000));
+    REQUIRE(g.Settling(1000));
+    REQUIRE_FALSE(g.Take(255, 23, 15, 1200));       // would put the weapon back
+    REQUIRE(g.Take(255, 24, 16, 1300));             // another piece may go on meanwhile
+    REQUIRE_FALSE(g.Settling(1300 + Playerbot::SwapGuard::kSettleMs));
+    REQUIRE(g.Take(255, 24, 16, 1300 + Playerbot::SwapGuard::kSettleMs));
+}
 
 TEST_CASE("FishRules: the chance of a cast", "[fishrules]")
 {

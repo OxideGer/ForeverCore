@@ -1489,8 +1489,8 @@ bool FishJobFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, 
     {
         if (!fs.job_end_ms)
             fs.job_end_ms = now_ms ? now_ms : 1u;
-        bool put = false;
-        if (now_ms - fs.job_end_ms < kFishJobTidyMs)
+        bool put = ai.swap_guard().Settling(now_ms);   // the hands of the last swap are not in the snapshot yet
+        if (!put && now_ms - fs.job_end_ms < kFishJobTidyMs)
         {
             if (FishingPoleInHand(s))
             {
@@ -1524,7 +1524,8 @@ bool FishJobFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, 
     float bx, by, bz;
     s.position(bx, by, bz);
     float const dist = std::hypot(job.x - bx, job.y - by);
-    if (dist > 1.5f && f.bobber.IsEmpty())
+    // Close enough, or right on the place when there is no water in front of it from here.
+    if (dist > (f.water || dist > 1.5f ? 1.5f : 0.4f) && f.bobber.IsEmpty() && !s.is_casting())
     {
         if (s.is_moving() || emit.move_to(job.x, job.y, job.z) || emit.move_already_emitted(job.x, job.y, job.z)
             || States::ChunkedWalkToward(s, ai, emit, job.x, job.y, job.z, "idle:fish_job_walk", now_ms))
@@ -1537,6 +1538,11 @@ bool FishJobFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, 
     {
         emit.dismount();
         ai.set_last_rule_fired("idle:fish_job");
+        return true;
+    }
+    if (ai.swap_guard().Settling(now_ms))
+    {
+        ai.set_last_rule_fired("idle:fish_job_pole");
         return true;
     }
     if (!FishingPoleInHand(s))
@@ -2738,9 +2744,10 @@ bool GrindMountCasting(BotSnapshotView const& s, BotAI const& ai)
     return s.is_casting() && ai.last_long_walk_mount_ms() != 0 && s.published_at_ms() - ai.last_long_walk_mount_ms() < 5000u;
 }
 
-bool GrindRoamGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, uint32 now_ms)
+bool GrindRoamGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, uint32 now_ms)
 {
-    if (Services::Config().world_questing() || !s.is_free_world_bot()) return false;
+    // the leader of a group of world bots picks the spot for all of them; the others follow him
+    if (Services::Config().world_questing() || !(s.is_free_world_bot() || (s.raw().world_group && g.leader() == s.guid()))) return false;
     if (!s.is_alive() || s.in_combat() || s.hp_pct() < 60) return false;
     // Casting: only the mount this rule's walk just summoned (ChunkedWalkToward's MountLongWalks), which the rule holds still for. Any
     // other rule moving the bot meanwhile broke the 3 s summon: grindmove r1 had 396 long-walk summons an hour and ~5% of 40+ bots

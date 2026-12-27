@@ -1,6 +1,6 @@
 ForeverBots Panel — Léeme
 =========================
-Versión 2.12.0-beta12 · WoW Forever / PlayerbotV2
+Versión 2.12.0-beta13 · WoW Forever / PlayerbotV2
 Autor: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 QUÉ HACE
@@ -12,7 +12,7 @@ Usa las órdenes normales de ForeverBots; no sustituye el módulo del servidor.
 FOREVERBOTS REMOTE (NUEVO EN 2.12.0-beta12)
 ------------------------------------
 Si el servidor usa ForeverBots Remote, la Ventana de bots tiene la pestaña Inventario y tres secciones nuevas en la
-barra lateral: Equipo (todos tus bots, también los alters, con nivel de objeto, durabilidad y sus bolsas), Profesiones
+barra lateral: Equipo (todos tus bots, también los alters, con nivel de objeto, durabilidad y sus bolsas), Encargos
 (recetas, qué puede fabricar un bot ahora, quién tiene los componentes, encargos de fabricación) y Campamento (elementos
 del campamento, suministros y Preparar aventura). El servidor comprueba cada acción; sin Remote el panel indica que la
 función está desactivada.

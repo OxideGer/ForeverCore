@@ -4,6 +4,8 @@
 // Pure: tick(snapshot, group, events, emit) — no global mutation, no I/O.
 
 #pragma once
+#include "GuildOrder.h"
+#include "SwapGuard.h"
 #include "ClassicBuffLedger.h"
 #include "ResistGear.h"   // KeepFightCloak (gear_slot_held)
 
@@ -4418,12 +4420,46 @@ public:
         uint32 job_main = 0, job_off = 0;   // the items the hands held before: they go back
     };
     FishSession& fish_session() { return fish_session_; }
+    SwapGuard& swap_guard() { return swap_guard_; }
     // idle:guild_order_farm: the node or creature it walks to and since when; one it cannot reach is left alone after a while.
     struct OrderChase { uint64 target = 0; uint32 since_ms = 0; uint32 seen_ms = 0; uint64 skip = 0; uint32 skip_until_ms = 0; };
     OrderChase& order_chase() { return order_chase_; }
+    V2::GuildOrder::WayWatch& order_way() { return order_way_; }
+    // idle:wander_to_quest_hub: the giver it stands at and since when, and the last ones it left with nothing taken.
+    struct GiverStop
+    {
+        static constexpr uint32 kStayMs = 10000u, kSkipMs = 600000u;   // reading and taking a quest needs up to 6 s
+        uint64 at = 0;
+        uint32 since_ms = 0;
+        std::array<std::pair<uint64, uint32>, 4> skip{};
+        std::size_t next = 0;
+        bool Skipped(uint64 giver, uint32 now_ms) const
+        {
+            for (auto const& [low, until] : skip)
+                if (low == giver && int32(now_ms - until) < 0)
+                    return true;
+            return false;
+        }
+        // At `giver`: true while it should stay there; after that the giver is left alone for a while.
+        bool Stay(uint64 giver, uint32 now_ms)
+        {
+            if (at != giver)
+            {
+                at = giver;
+                since_ms = now_ms;
+            }
+            if (now_ms - since_ms < kStayMs)
+                return true;
+            skip[next++ % skip.size()] = { giver, now_ms + kSkipMs };
+            at = 0;
+            return false;
+        }
+    };
+    GiverStop& giver_stop() { return giver_stop_; }
     // [quest_party_why]: this bot was last counted (once a minute per bot).
     uint32 quest_party_why_ms = 0;
 private:
+    GiverStop giver_stop_;
     std::vector<BotSnapshot::CurrencyEntry>   cached_currencies_;
     std::vector<BotSnapshot::ReputationEntry> cached_reputations_;
     std::vector<BotSnapshot::SkillEntry>      cached_skills_;
@@ -5591,6 +5627,8 @@ private:
     std::atomic<uint32> mana_break_until_ms_{0};
     // Per-item-entry equip retry cooldown — see kEquipTryLockoutMs above.
     std::unordered_map<uint32, uint32> equip_try_until_ms_;
+    SwapGuard swap_guard_;
+    V2::GuildOrder::WayWatch order_way_;
     // Worn pieces a player chose, per equipment slot (keep_worn).
     std::array<std::atomic<uint32>, 19> kept_worn_{};
     // Per-hub blacklist for unproductive arrivals — see kHubTriedLockoutMs.

@@ -17,11 +17,13 @@
 #include "Fleet/SelfCare.h"
 #include "Services.h"
 #include "Session/GroupOrders.h"
+#include "Session/RemoteSupply.h"
 #include "Threading/IntentQueue.h"
 #include "Util/ConfigReader.h"
 
 #include "Bag.h"
 #include "Config.h"
+#include "DB2Stores.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -40,6 +42,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -63,7 +66,7 @@ RI::RateGate    g_req_gate(6, 1000);
 RI::RateGate    g_act_gate(3, 1000);
 AddonRemote::Wire g_wire;
 
-enum class Step : uint8 { Coming, Window, Work };
+enum class Step : uint8 { Shopping, Coming, Window, Work };
 
 // What a player asked one bot for.
 struct Service
@@ -80,6 +83,7 @@ std::unordered_map<uint64, std::set<uint64>> g_marked;     // bot -> pieces the 
 std::unordered_map<uint64, uint32> g_mailed_ms;
 
 bool RemoteOn() { return Services::Initialized() && Services::Config().remote_enable(); }
+bool BuyOn() { return sConfigMgr->GetBoolDefault("Playerbot.Enchanter.BuyReagents", false, true); }
 bool ServiceOn() { return RemoteOn() && sConfigMgr->GetBoolDefault("Playerbot.Enchanter.Service", false, true); }
 uint32 MaxQuality() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Playerbot.Enchanter.MaxQuality", 4, true), 2, 4)); }
 
@@ -162,23 +166,82 @@ bool IsEnchant(SpellInfo const* si)
     return si && si->HasEffect(SPELL_EFFECT_ENCHANT_ITEM) && std::any_of(si->Reagent.begin(), si->Reagent.end(), [](int32 r) { return r > 0; });
 }
 
-struct Recipe { uint32 spell = 0; bool ready = true; std::string parts; };
+// Where the bot buys an item: the nearest vendor it can walk to within Playerbot.Remote.Supply.VendorYards, asked once per request.
+class Sellers
+{
+public:
+    explicit Sellers(Player* bot) : _bot(bot) { }
+    std::optional<RemoteSupply::Stop> const& For(uint32 item)
+    {
+        auto it = _stops.find(item);
+        if (it == _stops.end())
+            it = _stops.emplace(item, RemoteSupply::VendorStop(_bot, item, 100000.0f)).first;   // a limited stock is as good here
+        return it->second;
+    }
+private:
+    Player* _bot;
+    std::unordered_map<uint32, std::optional<RemoteSupply::Stop>> _stops;
+};
 
-Recipe ReadRecipe(Player* bot, SpellInfo const* si)
+// The rods (and other tools) that serve as `category`.
+std::vector<uint32> const& ToolsFor(uint32 category)
+{
+    static std::unordered_map<uint32, std::vector<uint32>> tools;
+    auto const [it, fresh] = tools.try_emplace(category);
+    if (fresh)
+        for (auto const& [id, t] : sObjectMgr->GetItemTemplateStore())
+            if (t.GetTotemCategory() && DB2Manager::IsTotemCategoryCompatibleWith(t.GetTotemCategory(), category))
+                it->second.push_back(id);
+    return it->second;
+}
+
+struct Buy { uint32 item = 0, count = 0; RemoteSupply::Stop stop; };
+
+// A vendor near the bot has all `count` of it.
+std::optional<Buy> BuyFor(Sellers& sellers, uint32 item, uint32 count)
+{
+    std::optional<RemoteSupply::Stop> const& stop = sellers.For(item);
+    if (!stop || (stop->stock && stop->stock < count))
+        return std::nullopt;
+    return Buy{ item, count, *stop };
+}
+
+// parts: "<item (0 = the rod)>:<need>:<have>[:1]", 1 = missing and a vendor near the bot sells it.
+struct Recipe { uint32 spell = 0; bool ready = true; std::string parts; bool can_buy = true; std::vector<Buy> buys; };
+
+Recipe ReadRecipe(Player* bot, SpellInfo const* si, Sellers* sellers)
 {
     Recipe r{ si->Id };
+    auto missing = [&](std::optional<Buy> buy)
+    {
+        r.ready = false;
+        if (buy)
+        {
+            r.parts += ":1";
+            r.buys.push_back(std::move(*buy));
+        }
+        else
+            r.can_buy = false;
+    };
     for (size_t i = 0; i < si->Reagent.size(); ++i)
         if (si->Reagent[i] > 0 && si->ReagentCount[i] > 0)
         {
             uint32 const have = bot->GetItemCount(uint32(si->Reagent[i]), false), need = uint32(si->ReagentCount[i]);
-            r.ready = r.ready && have >= need;
             r.parts += fmt::format("{}{}:{}:{}", r.parts.empty() ? "" : ";", si->Reagent[i], need, std::min(have, 9999u));
+            if (have < need)
+                missing(sellers ? BuyFor(*sellers, uint32(si->Reagent[i]), need - have) : std::nullopt);
         }
     for (uint16 const category : si->TotemCategory)   // the rod
         if (category && !bot->HasItemTotemCategory(category))
         {
-            r.ready = false;
             r.parts += fmt::format("{}0:1:0", r.parts.empty() ? "" : ";");
+            std::optional<Buy> rod;
+            if (sellers)
+                for (uint32 const tool : ToolsFor(category))
+                    if (ItemTemplate const* t = sObjectMgr->GetItemTemplate(tool); t && bot->CanUseItem(t) == EQUIP_ERR_OK)
+                        if (std::optional<Buy> b = BuyFor(*sellers, tool, 1); b && (!rod || b->stop.yards < rod->stop.yards))
+                            rod = std::move(b);
+            missing(std::move(rod));
             break;
         }
     return r;
@@ -205,11 +268,16 @@ void HandleList(WorldSession* sess, uint32 seq, std::vector<std::string> const& 
     if (a.answer || !a.bot)
         return wire.send(sess, seq, "ENCH_LIST_RESP", { a.answer ? a.answer : RI::Answer::Offline });
     std::vector<Recipe> all;
+    Sellers sellers(a.bot);
     for (auto const& [spell, state] : a.bot->GetSpellMap())
         if (state.state != PLAYERSPELL_REMOVED && !state.disabled)
             if (SpellInfo const* si = sSpellMgr->GetSpellInfo(spell, DIFFICULTY_NONE); IsEnchant(si))
-                all.push_back(ReadRecipe(a.bot, si));
-    std::sort(all.begin(), all.end(), [](Recipe const& x, Recipe const& y) { return x.ready != y.ready ? x.ready : x.spell < y.spell; });
+                all.push_back(ReadRecipe(a.bot, si, BuyOn() ? &sellers : nullptr));
+    std::sort(all.begin(), all.end(), [](Recipe const& x, Recipe const& y) 
+    {
+        auto const rank = [](Recipe const& r) { return r.ready ? 0 : r.can_buy ? 1 : 2; };
+        return rank(x) != rank(y) ? rank(x) < rank(y) : x.spell < y.spell;
+    });
     std::vector<std::string> recs;
     for (Recipe const& r : all)
         recs.push_back(wire.escape(fmt::format("{},{},{}", r.spell, r.ready ? 1 : 0, r.parts)));
@@ -229,20 +297,31 @@ char const* Start(WorldSession* sess, std::vector<std::string> const& f, std::st
     uint64 const low = bot->GetGUID().GetCounter();
     if (!bot->HasSkill(SKILL_ENCHANTING) || (!spell && !CanDisenchant(bot)))
         return "noenchanter";
+    std::vector<Buy> buys;
     if (spell)
     {
         SpellInfo const* si = sSpellMgr->GetSpellInfo(spell, DIFFICULTY_NONE);
         if (!IsEnchant(si) || !bot->HasActiveSpell(spell))
             return "unknown";
-        if (Recipe const r = ReadRecipe(bot, si); !r.ready)
+        Sellers sellers(bot);
+        if (Recipe r = ReadRecipe(bot, si, BuyOn() ? &sellers : nullptr); !r.ready)
         {
             detail = r.parts;
-            return "reagents";
+            if (!r.can_buy)
+                return "reagents";   // it buys nothing when a part would still be missing
+            uint64 cost = 0;
+            for (Buy const& b : r.buys)
+                if (ItemTemplate const* t = sObjectMgr->GetItemTemplate(b.item))
+                    cost += (uint64(t->GetBuyPrice()) * b.count + std::max<uint32>(t->GetBuyCount(), 1) - 1) / std::max<uint32>(t->GetBuyCount(), 1);
+            if (!bot->HasEnoughMoney(cost))
+                return "money";
+            buys = std::move(r.buys);
         }
     }
     if (bot->GetTradeData() || me->GetTradeData())
         return "trading";
-    if (AddonRemote::BotStateBlock(bot) || me->IsInCombat() || !me->IsAlive() || GroupOrders::Busy(low) || GuildOrders::HasOrder(low))
+    if (AddonRemote::BotStateBlock(bot) || me->IsInCombat() || !me->IsAlive() || GroupOrders::Busy(low) || GuildOrders::HasOrder(low)
+        || RemoteSupply::Running(low))
         return RI::Answer::State;
     if (bot->GetMap() != me->GetMap() || !bot->IsWithinDistInMap(me, kFarthest))
         return "far";
@@ -253,8 +332,22 @@ char const* Start(WorldSession* sess, std::vector<std::string> const& f, std::st
     s.player = me->GetGUID();
     s.spell = spell;
     s.since_ms = now;
+    if (!buys.empty())
+    {
+        std::vector<RemoteSupply::Stop> stops;
+        for (Buy& b : buys)
+        {
+            b.stop.items = { { b.item, b.count } };
+            stops.push_back(std::move(b.stop));
+        }
+        if (char const* no = RemoteSupply::StartErrand(me, sess->GetAccountId(), bot, std::move(stops), "supply"))
+            return no;
+        s.step = Step::Shopping;
+        detail = "shop";
+    }
+    else
+        Hold(low, now);
     g_services[low] = std::move(s);
-    Hold(low, now);
     TC_LOG_INFO("playerbot.v2", "[enchant] {} asks {} for {}", me->GetName(), bot->GetName(), spell ? fmt::format("enchant {}", spell) : "disenchanting");
     return RI::Answer::Ok;
 }
@@ -273,6 +366,21 @@ bool StepService(uint64 low, Service& s, uint32 now)
     Player* me = ObjectAccessor::FindConnectedPlayer(s.player);
     if (!bot || !bot->IsInWorld())
         return false;
+    if (s.step == Step::Shopping)
+    {
+        if (RemoteSupply::Running(low))
+            return true;   // it walks, buys and comes back (RemoteSupply has the time limits)
+        SpellInfo const* si = sSpellMgr->GetSpellInfo(s.spell, DIFFICULTY_NONE);
+        if (!me || !me->IsInWorld() || !si || !ReadRecipe(bot, si, nullptr).ready)
+        {
+            End(low, s, "nobuy");
+            return false;
+        }
+        s.step = Step::Coming;
+        s.since_ms = now;
+        Hold(low, now);
+        return true;
+    }
     if (s.step != Step::Work && (!me || !me->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || me->IsInCombat()))
     {
         if (bot->GetTradeData())
@@ -473,6 +581,8 @@ void Dispatch(WorldSession* sess, uint32 seq, std::string const& mtype, std::vec
     else if (auto it = g_services.find(ParseU64(f, 1)); it != g_services.end() && it->second.player == sess->GetPlayer()->GetGUID()
         && it->second.step != Step::Work)
     {
+        if (it->second.step == Step::Shopping)
+            RemoteSupply::CancelErrands(sess->GetAccountId(), it->first, "supply");
         if (Player* bot = ByLow(it->first); bot && bot->GetTradeData())
             bot->TradeCancel(true);
         Release(it->first);

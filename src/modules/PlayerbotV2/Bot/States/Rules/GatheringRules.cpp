@@ -102,7 +102,7 @@ bool CompanionMayGather(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView c
     return PlayerAnchor(s, g) != nullptr;
 }
 
-bool GatherGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, uint32)
+bool GatherAllowed(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, bool order)
 {
     // PROF-P2a: Fishing (356) is intentionally NOT a trigger for idle:gather.
     // This rule actions GAMEOBJECT_TYPE_GATHERING_NODE (50) via a single
@@ -161,7 +161,9 @@ bool GatherGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g,
     // chain stalls a cross-continent trip indefinitely (observed: Somi
     // ordered to Brill spent the trip farming peacebloom on the Razor
     // Hill road). A player on a journey rides past the flowers.
-    if (s.raw().quest_log.objective_is_relocation) return false;
+    // Not on an order: the nodes are what it came for, wherever its quests would send it (test world 2026-12-27: a herbalist stood
+    // beside Silverleaf after Silverleaf and picked none).
+    if (!order && s.raw().quest_log.objective_is_relocation) return false;
     if (s.raw().movement.is_mounted &&
         s.raw().movement.is_flying) return false;
     // Cheap precheck: any node to pick nearby, or the loot of one the bot just opened?
@@ -169,6 +171,11 @@ bool GatherGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g,
     for (auto const& obj : s.raw().world_objects.nearby_objects)
         if (Gatherable(s, obj)) return true;
     return false;
+}
+
+bool GatherGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, uint32)
+{
+    return GatherAllowed(s, ai, g, false);
 }
 
 bool GatherFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&,BotIntentEmitter& emit, uint32 now_ms)
@@ -405,7 +412,15 @@ bool OrderChaseGoesOn(BotAI& ai, uint64 target, uint32 now_ms, uint32 most_ms)
 // a walk along the bearing never got out of Booty Bay, it ran into the sea and gave up, and the bot idled in town with its order.
 bool OrderTravel(BotSnapshotView const& s, BotAI& ai, BotIntentEmitter& emit, float bx, float by, float bz, float x, float y, float z, uint32 now_ms)
 {
-    bool const far_off = std::hypot(x - bx, y - by) > 600.0f;
+    float const dist = std::hypot(x - bx, y - by);
+    V2::GuildOrder::WayWatch& way = ai.order_way();
+    if (way.Look(x, y, dist, now_ms))
+    {
+        TC_LOG_INFO("playerbot.v2", "[guild_order] {} comes no nearer to ({:.0f},{:.0f}), {:.0f} y off: takes the roads", s.name(), x, y, dist);
+        ai.clear_travel_plan();
+        ai.set_travel_force_graph(true);
+    }
+    bool const far_off = dist > 600.0f || way.roads;
     auto const plan = [&] { return States::DriveTravelPlanTo(s, ai, emit, bx, by, bz, s.map_id(), x, y, z, /*quest_goal=*/false); };
     if (far_off && plan())
         return true;
@@ -441,7 +456,7 @@ bool GuildOrderFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const
     }
 
     // A node in reach, a cast on one, or its loot open: the gather rule's own fire picks it.
-    if (GatherGate(s, ai, g, now_ms) && GatherFire(s, ai, g, emit, now_ms))
+    if (GatherAllowed(s, ai, g, true) && GatherFire(s, ai, g, emit, now_ms))
     {
         ai.set_last_rule_fired("idle:guild_order_gather");
         return true;
@@ -516,6 +531,16 @@ bool GuildOrderFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const
     // Out at the spot: walk there. Far legs go in chunks (a single far move_to wedges, see ChunkedWalkToward).
     const float dx = sx - bx, dy = sy - by;
     const float dist = std::sqrt(dx*dx + dy*dy);
+    // It knows a spawn that is up: right to it. Beside it the picks above take over; one it cannot get at is dropped by Fleet/GuildOrders.
+    if (V2::GuildOrders::Seeking(self))
+    {
+        if (dist > 250.0f)
+            return OrderTravel(s, ai, emit, bx, by, bz, sx, sy, sz, now_ms);
+        if (dist > 3.0f)
+            emit.move_to(sx, sy, sz, /*run*/ true);
+        ai.set_last_rule_fired("idle:guild_order_seek");
+        return true;
+    }
     if (dist > V2::GuildOrder::kSpotRadius)
     {
         if (dist > 250.0f)
@@ -564,7 +589,8 @@ void RegisterGatheringRules(IdleRuleRegistry& r)
         rule.priority = 699;   // above the quest walk (698), below quest turn-in / accept and the survival and vendor rules
         rule.gate     = &GuildOrderGate;
         rule.fire     = &GuildOrderFire;
-        rule.min_interval_ms = 1000;
+        // No min_interval_ms: in the ticks it is left out the next rule moves the bot. With 1000 the quest walk pulled it off the node,
+        // the anvil or its way every second and the order pulled it back (Rosalie, Yoran 2026-12-27: 41 turns a minute, nothing picked).
         r.register_rule(std::move(rule));
     }
     {

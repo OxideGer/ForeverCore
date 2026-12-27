@@ -12504,7 +12504,18 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
     // objective; it grinds and roams (idle:grind_roam). A companion keeps its quests (CompanionQuest).
     // Scoon's Polestar patch: not a self bot (`.playerbot self`, a real game client): a person's own character questing with
     // `.playerbot self quest on` or a guide is no world bot, though it has no owner or group (it saw no quests at all, 2026-11-30).
-    if (!Services::Config().world_questing() && snap->owner_guid.IsEmpty() && snap->owner_name.empty() && snap->group.group_guid.IsEmpty() && !snap->led_by_player
+    // Nor does one in a group of nothing but such bots, unless they group for quests (QuestParties): their leader still saw the offers,
+    // could not take one and ran up and down between two givers with the group behind him (Ricon in Goldshire, beta 2026-12-27).
+    snap->world_group = false;
+    if (Group* wg = p->GetGroup(); wg && snap->owner_guid.IsEmpty() && snap->owner_name.empty() && !snap->led_by_player)
+    {
+        snap->world_group = true;
+        for (GroupReference const& ref : wg->GetMembers())
+            if (Player const* m = ref.GetSource(); m->GetSession() && !m->GetSession()->IsBot())
+                snap->world_group = false;
+    }
+    if (!Services::Config().world_questing() && snap->owner_guid.IsEmpty() && snap->owner_name.empty() && !snap->led_by_player
+        && (snap->group.group_guid.IsEmpty() || (snap->world_group && !Services::Config().world_quest_parties()))
         && !(p->GetSession() && !p->GetSession()->IsBot()))
     {
         uint16 const completed = snap->quest_log.completed_quest_count;

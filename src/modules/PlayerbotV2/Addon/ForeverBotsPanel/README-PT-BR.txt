@@ -1,6 +1,6 @@
 ForeverBots Panel — Leia-me
 ===========================
-Versão 2.12.0-beta12 · WoW Forever / PlayerbotV2
+Versão 2.12.0-beta13 · WoW Forever / PlayerbotV2
 Autor: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 O QUE O ADDON FA
@@ -12,7 +12,7 @@ Ele usa os comandos normais do ForeverBots e não substitui o módulo do servido
 FOREVERBOTS REMOTE (NOVO NA 2.12.0-beta12)
 -----------------------------------
 Com um servidor que usa ForeverBots Remote, a Janela de bots ganha a aba Inventário e três novas seções na barra
-lateral: Equipamento (todos os seus bots, alts também, com nível de item, durabilidade e as bolsas), Profissões
+lateral: Equipamento (todos os seus bots, alts também, com nível de item, durabilidade e as bolsas), Pedidos
 (receitas, o que um bot pode criar agora, quem tem os reagentes, pedidos de criação) e Acampamento (itens do
 acampamento, suprimentos e Preparar aventura). O servidor confere cada ação; sem Remote o painel avisa que a função está
 desligada.

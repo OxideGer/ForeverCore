@@ -1,3 +1,10 @@
+# 🎒 ForeverBots Panel 2.12.0-beta13
+
+- **Recipes** moved into **Guild Orders**, the old Professions page is gone
+- **Saved** is now a filter in **My Bots**
+- **Enchanting:** bots can buy missing materials from a vendor nearby
+- **Fixed:** Lua error when clicking a missing recipe material
+
 # 🎒 ForeverBots Panel 2.12.0-beta12
 
 ✨ **Enchanting**: a bot with Enchanting enchants your gear over a trade, or takes your items apart and brings you the materials.
