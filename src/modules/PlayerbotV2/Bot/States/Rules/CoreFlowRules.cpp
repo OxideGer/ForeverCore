@@ -41,6 +41,8 @@
 #include <atomic>
 #include <cmath>
 #include "StringFormat.h"
+#include "../../../Fleet/FishJobs.h"
+#include "../../../Fleet/GuildOrders.h"
 #include <limits>
 #include <vector>
 
@@ -167,8 +169,14 @@ bool SwimStuckFire(BotSnapshotView const& s, BotAI& ai,
 // A bot whose leading player is in the water near it stays with him (BotSnapshot::leader_in_water): the way out raced the follow, the
 // bot went to the bank and back down between fights, and it missed the fights (vile_reef_fight af60, Discord 2026-11-22 Egod). It gets
 // out once he does; its breath is the surfacing rule's (SurvivalRules.cpp).
-bool WaterEscapeGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&, uint32)
+// A bot on its way for a guild order wades through a brook in its way: this rule took it back to the bank it came from, the order sent it
+// in again, for ten minutes and within 200 yards of the mailbox (Goldshire, 2026-12-27; mounted bots ride through without swimming).
+bool WaterEscapeGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, uint32 now_ms)
 {
+    V2::FishJobs::Job job;
+    if (ai.wades_on(s.water_escape_valid(), now_ms) && !s.raw().environment.is_in_damaging_liquid && V2::GuildOrders::HasOrder(s.guid().GetCounter())
+        && !V2::FishJobs::Get(s.guid().GetCounter(), job))
+        return false;
     return s.water_escape_valid() && !s.leader_in_water()
         && s.is_alive() && !s.in_combat() && !s.is_casting()
         && !s.on_transport()
