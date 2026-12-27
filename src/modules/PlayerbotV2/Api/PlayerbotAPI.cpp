@@ -1269,6 +1269,12 @@ Result API::cast_spell(uint32 spell_id, ObjectGuid target, bool exact_rank)
         return Result::NotKnown;
     }
 
+    // A recipe is not made in cat, bear or travel form: a player leaves the form first (Rosalie 2026-12-27: every Bolt of Linen Cloth of
+    // the order refused with NOT_SHAPESHIFT until it was given up).
+    if (info->HasAttribute(SPELL_ATTR0_IS_TRADESKILL) && p_->GetShapeshiftForm() != FORM_NONE
+        && info->CheckShapeshift(p_->GetShapeshiftForm()) != SPELL_CAST_OK)
+        p_->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+
     // A game object target (Disarm Trap on Blackwing Lair's Suppression Devices: Spell::EffectOpenLock opens the lock and
     // uses the object for the caster). Only the gates that apply to an object; the result mapping is the unit path's.
     if (target.IsGameObject())
@@ -4693,7 +4699,8 @@ float API::DryFollowAngle(Unit const* leader, float& distance, float angle_radia
     if (!bad(distance, angle_radians))
         return angle_radians;
     float const asked_distance = distance;
-    float const tries[] = { float(M_PI), float(M_PI) - 0.6f, float(M_PI) + 0.6f, 0.0f, float(M_PI) / 2.0f, -float(M_PI) / 2.0f };
+    // First the points beside the one asked for, so that bots with different places keep different places.
+    float const tries[] = { angle_radians + 0.5f, angle_radians - 0.5f, angle_radians + 1.0f, angle_radians - 1.0f, float(M_PI), float(M_PI) - 0.6f, float(M_PI) + 0.6f, 0.0f, float(M_PI) / 2.0f, -float(M_PI) / 2.0f };
     // The farther ring last: a leader at a fire's edge has no point clear of the flames at his follow distance on that side.
     for (float const d : { distance, std::max(1.0f, distance * 0.5f), distance + 3.0f })
         for (float const rel : tries)
@@ -4738,7 +4745,8 @@ Result API::follow(ObjectGuid leader, float distance, float angle_radians)
     // to and fro on the planks. The first dry point of: the slot asked for, behind the leader, either back corner, in front of him,
     // then the same at half the distance. A leader who swims himself keeps the slot asked for.
     angle_radians = DryFollowAngle(target, distance, angle_radians);
-    ChaseAngle const angle(angle_radians, 0.5f);
+    // With places of their own (FollowSpread) half a radian either way would bring neighbours together again.
+    ChaseAngle const angle(angle_radians, Services::Config().behavior_follow_spread() > 0.0f ? 0.2f : 0.5f);
 
     // Idempotent re-follow. Rules (ingroup:follow_recall, escort/off-tank
     // follows) re-emit FollowIntent every tick while the bot trails the
@@ -9198,11 +9206,13 @@ bool FishingWaterAngleFrom(Player const* p, Position const& from, uint32 spell_i
         return false;
     min_d = std::max(min_d, 1.0f);
     float const spread = float(M_PI) * 17.5f / 180.f;
-    // The facing nearest the one the bot has first, so a bot already at the water turns as little as it can.
-    float const start = from.GetOrientation();
-    for (int step = 0; step < 16; ++step)
+    // The facing nearest the one the bot has first, so a bot already at the water turns as little as it can. The 32 facings are the same
+    // whichever way it looks: with facings counted from its own, a narrow water was there on one look and gone at the cast.
+    float const part = float(M_PI) / 16.f;
+    float const start = std::round(from.GetOrientation() / part) * part;
+    for (int step = 0; step < 32; ++step)
     {
-        float const turn = float((step + 1) / 2) * float(M_PI) / 8.f * (step % 2 ? 1.f : -1.f);
+        float const turn = float((step + 1) / 2) * part * (step % 2 ? 1.f : -1.f);
         float const a = Position::NormalizeOrientation(start + turn);
         bool all_wet = true;
         for (float da : { -spread, 0.f, spread })

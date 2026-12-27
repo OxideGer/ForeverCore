@@ -20,8 +20,10 @@
 #ifdef TESTS_HAVE_PLAYERBOT_V2
 
 #include "../../src/modules/PlayerbotV2/Bot/Formation.h"
+#include "../../src/modules/PlayerbotV2/Diagnostics/ToAndFro.h"
 #include <cmath>
 #include <set>
+#include <vector>
 
 using namespace Playerbot;
 
@@ -54,6 +56,39 @@ TEST_CASE("Circle formation: the first slot leads, the last closes the ring behi
     }
     // With 5 bots the healer (last) is behind the owner's shoulders.
     CHECK(OffFront(ComputeOwnerSlotOffset(FormationType::Circle, 4, 5, 1, 3.0f).angle_radians) > kPi / 2.0f);
+}
+
+TEST_CASE("Following without a formation: everybody has a place of their own behind the leader", "[ClassicFormation]")
+{
+    for (float gap : { 2.0f, 3.0f, 5.0f })
+        for (uint32_t count : { 1u, 4u, 9u, 39u })
+        {
+            std::vector<std::pair<float, float>> at;
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                FormationOffset const o = ComputeLooseFollowOffset(i, count, gap, 1000u + 7u * i);
+                CHECK(OffFront(o.angle_radians) > kPi * 0.35f);   // never in front of the leader, where he walks
+                float const x = o.distance * std::cos(o.angle_radians), y = o.distance * std::sin(o.angle_radians);
+                for (auto const& [ox, oy] : at)
+                    CHECK(std::hypot(x - ox, y - oy) > gap * 0.6f);
+                at.emplace_back(x, y);
+            }
+        }
+}
+
+TEST_CASE("Two rules that send a bot back and forth are told", "[ClassicFormation]")
+{
+    Diagnostics::ToAndFro::Tracker t;
+    Diagnostics::ToAndFro::Report r;
+    CHECK_FALSE(t.Note(1, 0, 0, "order", 1000, r));
+    CHECK_FALSE(t.Note(1, 34, 0, "quest", 2000, r));
+    CHECK_FALSE(t.Note(1, 1, 0, "order", 3000, r));
+    CHECK(t.Note(1, 33, 0, "quest", 4000, r));
+    CHECK(r.a.rule == "order");
+    CHECK(r.b.rule == "quest");
+    CHECK_FALSE(t.Note(1, 0, 0, "order", 5000, r));       // once a minute
+    for (int i = 0; i < 8; ++i)                            // a walk from place to place is none
+        CHECK_FALSE(t.Note(2, 20.0f * i, 0, "walk", 1000u + 1000u * i, r));
 }
 
 TEST_CASE("Circle formation: no two slots on the same spot", "[ClassicFormation]")

@@ -401,6 +401,7 @@ public:
 >>>>>>> 9c004c0053 (Go Loot: every bot of the group runs to a corpse of its own around the player)
     bool remote_goloot_enable()    const { return remote_goloot_enable_; }
     bool remote_fishhere_enable()  const { return remote_fishhere_enable_; }
+    bool remote_fishhere_outfit()  const { return remote_fishhere_outfit_; }
     bool remote_wardrobe_enable()  const { return remote_wardrobe_enable_; }
     bool remote_wardrobe_altbots() const { return remote_wardrobe_altbots_; }
     bool remote_wardrobe_own_outfit() const { return remote_wardrobe_own_outfit_; }
@@ -410,6 +411,7 @@ public:
     std::string const& region_pet_families() const { return region_pet_families_; }
 >>>>>>> ce9a94defb (Raid Inventory: picked items of all group bots go to a player by trade or mail)
     bool behavior_formation()          const { return bhv_formation_; }
+    float behavior_follow_spread()     const { return bhv_follow_spread_; }
     bool behavior_distance_order()      const { return bhv_distance_order_; }
     bool behavior_owner_main_tank()     const { return bhv_owner_main_tank_; }
     bool behavior_heal_claims()         const { return bhv_heal_claims_; }
@@ -788,11 +790,13 @@ private:
     uint32 remote_prep_min_free_slots_ = 4;
     bool   remote_getitems_enable_ = false;
     bool   remote_fishhere_enable_ = false;
+    bool   remote_fishhere_outfit_ = false;
     bool   remote_goloot_enable_ = false, remote_wardrobe_enable_ = false, remote_wardrobe_altbots_ = false, remote_wardrobe_own_outfit_ = true;
     bool   remote_sales_enable_ = false, remote_sales_single_ = true, remote_sales_all_ = true;
     bool   remote_gearshare_enable_ = false, remote_gearshare_auto_ = false;
     bool   remote_questshare_enable_ = false, remote_questshare_auto_ = false, remote_questloot_enable_ = false;
     bool   bhv_formation_            = true;
+    float  bhv_follow_spread_        = 0.0f;
     bool   bhv_distance_order_       = true;
     bool   bhv_owner_main_tank_      = true;
     bool   bhv_heal_claims_          = true;

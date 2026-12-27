@@ -99,6 +99,7 @@ struct View
     std::uint64_t my_money = 0;
     std::uint64_t bot_gold = 0;
     bool his_accepted = false;
+    bool bot_partner = false;                // the other side is a bot too (an armed hand-over): somebody has to accept first
     bool my_accepted = false;
     bool has_order = false;                  // the player ordered an item from the bot's list
     std::uint32_t order_entry = 0;
@@ -179,7 +180,9 @@ inline Action Decide(View const& v)
             return { Act::AddDelivery };
         if (v.mine.empty())
             return v.delivery_present ? Action{ Act::AddDelivery } : Action{ Act::Cancel, 0, Say::OrderGone };
-        if (v.his_accepted && !v.my_accepted) return { Act::Accept };
+        // Between two bots the giver goes first: the taker accepts only after him, and with both waiting every hand-over ran into its
+        // time limit (beta 2026-12-27, six in a row).
+        if ((v.his_accepted || v.bot_partner) && !v.my_accepted) return { Act::Accept };
         return {};
     }
 

@@ -1,9 +1,9 @@
--- ForeverBots Panel: the Professions section of the bot window (ForeverBots Remote, phase 4 on the server).
+-- ForeverBots Panel: the Recipes view of the Guild Orders page (ForeverBots Remote, phase 4 on the server). It was a section of its own.
 --
--- Left: your bots that are logged in as bots, with their professions (PROF_REQ 0). Right: the picked bot's recipes (PROF_REQ
--- <bot>): a filter per profession, "craftable now", search; the picked recipe's reagents (a click asks who of your bots has one:
--- MAT_FIND), a plan for an amount (CRAFT_PLAN: what is missing, who would hand it over) and the order (CRAFT_ORDER, the same as
--- the whispered "craft": the result comes by mail or in a trade window). Hand-overs stay with you: the Inventory page's Give.
+-- What the picked bot can make (PROF_REQ <bot>): a filter per profession, "craftable now", search. The picked recipe goes into the new
+-- order; its reagents (a click asks who of your bots has one: MAT_FIND), a plan for the order's amount (CRAFT_PLAN: what is missing, who
+-- would hand it over) and Craft (CRAFT_ORDER, the same as the whispered "craft": from what the bot carries, by mail or in a trade window).
+-- Hand-overs stay with you: the Inventory page's Give. ForeverBotsPanel_Orders.lua builds the view and says which bot and how many.
 
 local ADDON, ns = ...
 local K = ns.Manager and ns.Manager.Kit
@@ -11,9 +11,8 @@ if not (K and ns.Remote and ns.Manager.AddSection) then return end
 local R = ns.Remote
 local T, I = K.T, K.I
 
-local ROW_H, LIST_TOP = 34, 22
-local RROW_H, RROWS, RLIST_TOP = 22, 9, 54
-local MAX_PROFS, RESULT_LINES = 7, 5
+local RROW_H, RLIST_TOP, RESULT_LINES = 22, 28, 5
+local MAX_PROFS = 7
 
 -- The profession names are the panel's own (in the panel's language), as the races of the window; others come from the client.
 local SKILL = {
@@ -38,19 +37,16 @@ local function SkillIcon(id)
     return I .. (s and s[2] or "INV_Misc_QuestionMark")
 end
 
-ns.ProfessionInfo = { Name = SkillName, Icon = SkillIcon }   -- the Guild Orders page lists the professions too
+ns.ProfessionInfo = { Name = SkillName, Icon = SkillIcon }   -- the Guild Orders and Enchanting pages list the professions too
 
 -- RecipeColor on the server: 1 orange, 2 yellow, 3 green, 4 grey (0 unknown)
 local COLOR = { { 1, 0.5, 0.25 }, { 1, 1, 0 }, { 0.25, 0.75, 0.25 }, { 0.5, 0.5, 0.5 } }
 
-local pf = { list = nil, fail = nil, asking = false, sel = nil, rec = nil, recFail = nil, recAsking = false, skill = 0,
-             craftable = false, search = "", offset = 0, loff = 0, pick = nil, count = 1, lines = {}, lineOffset = 0, tick = 0 }
+local pf = { list = nil, asking = false, sel = nil, rec = nil, recFail = nil, recAsking = false, skill = 0, craftable = false,
+             search = "", offset = 0, pick = nil, lines = {}, lineOffset = 0, asked = 0, host = nil }   -- host: what the page gave Build
+local view   -- the frame, once built
 
 local function UI() return K.UI() end
-local function Frame() local w = K.Win(); return w and w.full and w.full.professions end
-local function LeftW() return K.FULL_W - K.PANE_W - 12 end
-local function Rows() return math.floor((K.FULL_H - LIST_TOP - 18) / ROW_H) end
-
 local function ItemName(entry)
     if not entry then return "?" end
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(entry)
@@ -122,26 +118,15 @@ local function RequestRecipes()
     end)
 end
 
-local function RequestList()
+-- your bots online with their professions, also those in no guild or group of yours: cb() when they are there
+local function RequestList(cb)
     if pf.asking then return end
     pf.asking = true
-    R.Professions(0, function(d, why)
+    R.Professions(0, function(d)
         pf.asking = false
-        if d then pf.list, pf.fail = d, nil else pf.fail = why end
-        if pf.list and not Picked() then
-            local first = pf.list.bots[1]
-            pf.sel, pf.rec, pf.pick, pf.skill, pf.lines = first and first.bot or nil, nil, nil, 0, {}
-            if pf.sel then RequestRecipes() end
-        end
-        Refresh()
+        if d then pf.list = d end
+        cb()
     end)
-end
-
-local function PickBot(id)
-    if pf.sel == id then return end
-    pf.sel, pf.rec, pf.recFail, pf.pick, pf.skill, pf.offset, pf.lines = id, nil, nil, nil, 0, 0, {}
-    Refresh()
-    RequestRecipes()
 end
 
 local function FindMat(entry, wanted)
@@ -164,11 +149,14 @@ local function FindMat(entry, wanted)
     end)
 end
 
+-- the amount of the new order; a craft takes at most 200
+local function Count() return math.max(1, math.min(200, pf.host.count())) end
+
 local function Plan()
     local r, bot = PickedRecipe(), pf.sel
     if not (r and bot) then return end
     Say(T("Asking the server..."), UI().THEME.muted)
-    R.CraftPlan(bot, { { item = r.item, count = pf.count } }, function(plan, why)
+    R.CraftPlan(bot, { { item = r.item, count = Count() } }, function(plan, why)
         if not plan then return Say(R.AnswerText(why), UI().THEME.bad) end
         local th = UI().THEME
         local lines, gives = {}, false
@@ -222,8 +210,8 @@ StaticPopupDialogs.FBPANEL_PROF_CRAFT = {
 local function Craft()
     local r, b = PickedRecipe(), Picked()
     if not (r and b) then return end
-    StaticPopup_Show("FBPANEL_PROF_CRAFT", T("Let %s craft %d x %s?"):format(b.name, pf.count, ItemName(r.item)), nil,
-        { bot = b.bot, item = r.item, count = pf.count })
+    StaticPopup_Show("FBPANEL_PROF_CRAFT", T("Let %s craft %d x %s?"):format(b.name, Count(), ItemName(r.item)), nil,
+        { bot = b.bot, item = r.item, count = Count() })
 end
 
 ---------------------------------------------------------------------------------------------------- build
@@ -235,79 +223,17 @@ local function RecipeTip(self)
     if not ok then GameTooltip:SetText(ItemName(r.item)) end
     GameTooltip:AddLine(T("Crafts now: %d"):format(r.casts), 0.6, 0.8, 1)
     if r.binds then GameTooltip:AddLine(T("Binds when picked up: it stays with the bot."), 0.9, 0.5, 0.5, true) end
-    GameTooltip:AddLine(T("Click: pick it."), 0.5, 1, 0.5)
+    GameTooltip:AddLine(T("Click: put it into the order."), 0.5, 1, 0.5)
     GameTooltip:Show()
 end
 
-local function Build(p)
-    local th = UI().THEME
-    local lw = LeftW()
-
-    -- left: the bots and their professions
-    local left = CreateFrame("Frame", nil, p)
-    left:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
-    left:SetSize(lw, K.FULL_H)
-    K.Section(left, 0, "PROFESSIONS OF YOUR BOTS", th.gold)
-    left:EnableMouseWheel(true)
-    left:SetScript("OnMouseWheel", function(_, delta)
-        pf.loff = math.max(0, pf.loff - delta)
-        Refresh()
-    end)
-    p.rows = {}
-    for i = 1, Rows() do
-        local r = CreateFrame("Button", nil, left)
-        r:SetSize(lw, ROW_H - 2)
-        r:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -LIST_TOP - (i - 1) * ROW_H)
-        r.bg = UI().Tex(r, "BACKGROUND", th.btn)
-        r.bg:SetAllPoints()
-        r.bg:SetAlpha(0)
-        r.strip = UI().Tex(r, "ARTWORK", th.gold)
-        r.strip:SetPoint("TOPLEFT")
-        r.strip:SetPoint("BOTTOMLEFT")
-        r.strip:SetWidth(3)
-        r.icon = r:CreateTexture(nil, "ARTWORK")
-        r.icon:SetSize(20, 20)
-        r.icon:SetPoint("TOPLEFT", r, "TOPLEFT", 7, -2)
-        r.name = UI().NewText(r, 10, th.text)
-        r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 7, 0)
-        r.name:SetWidth(lw - 40)
-        r.name:SetJustifyH("LEFT")
-        r.name:SetWordWrap(false)
-        r.sub = UI().NewText(r, 8, th.muted)
-        r.sub:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 34, 3)
-        r.sub:SetWidth(lw - 40)
-        r.sub:SetJustifyH("LEFT")
-        r.sub:SetWordWrap(false)
-        r:SetScript("OnClick", function(self) if self.bot then PickBot(self.bot.bot) end end)
-        r:SetScript("OnEnter", function(self)
-            if self.bot and self.bot.bot ~= pf.sel then self.bg:SetAlpha(0.5) end
-            UI().ShowTip(self, self.bot and self.bot.name or "", T("Click: its recipes on the right."), th.gold)
-        end)
-        r:SetScript("OnLeave", function(self)
-            self.bg:SetAlpha(self.bot and self.bot.bot == pf.sel and 1 or 0)
-            if GameTooltip then GameTooltip:Hide() end
-        end)
-        p.rows[i] = r
-    end
-    p.empty = UI().NewText(left, 10, th.muted)
-    p.empty:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -LIST_TOP - 4)
-    p.empty:SetWidth(lw)
-    p.empty:SetJustifyH("LEFT")
-    p.count = UI().NewText(left, 9, th.muted)
-    p.count:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 0, 0)
-
-    local line = UI().Tex(p, "ARTWORK", th.border)
-    line:SetWidth(1)
-    line:SetPoint("TOPLEFT", left, "TOPRIGHT", 5, 0)
-    line:SetPoint("BOTTOMLEFT", left, "BOTTOMRIGHT", 5, 0)
-
-    -- right: profession filter, search, craftable now
-    local W = K.PANE_W
-    local right = CreateFrame("Frame", nil, p)
-    right:SetPoint("TOPLEFT", left, "TOPRIGHT", 12, 0)
-    right:SetSize(W, K.FULL_H)
-    p.right = right
-    p.allBtn = K.Button(right, 46, 22, "All", th.gold, "Recipes of every profession.", function()
+-- host = { count() -> the order's amount, pick(entry, name) }
+local function Build(right, W, H, host)
+    local th, p = UI().THEME, right
+    view, pf.host = right, host
+    local lw = math.floor(W / 2) - 4
+    local rows = math.floor((H - RLIST_TOP - RESULT_LINES * 13 - 6) / RROW_H)
+    p.allBtn = K.Button(right, 40, 22, "All", th.gold, "Recipes of every profession.", function()
         pf.skill, pf.offset = 0, 0
         Refresh()
     end)
@@ -319,7 +245,7 @@ local function Build(p)
             if self.skill then pf.skill, pf.offset = self.skill, 0; Refresh() end
         end)
         b.isSegment = true
-        b:SetPoint("TOPLEFT", right, "TOPLEFT", 48 + (i - 1) * 28, 0)
+        b:SetPoint("TOPLEFT", right, "TOPLEFT", 42 + (i - 1) * 27, 0)
         b.pic = b:CreateTexture(nil, "OVERLAY")
         b.pic:SetSize(18, 18)
         b.pic:SetPoint("CENTER")
@@ -330,15 +256,9 @@ local function Build(p)
         end
         p.profBtns[i] = b
     end
-    p.profText = UI().NewText(right, 10, th.text)
-    p.profText:SetPoint("LEFT", right, "TOPLEFT", 48 + MAX_PROFS * 28 + 6, -11)
-    p.profText:SetWidth(W - 48 - MAX_PROFS * 28 - 6)
-    p.profText:SetJustifyH("LEFT")
-    p.profText:SetWordWrap(false)
-
     local search = K.Box(right, th.bg)
-    search:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -26)
-    search:SetSize(180, 22)
+    search:SetPoint("TOPLEFT", right, "TOPLEFT", 42 + MAX_PROFS * 27 + 4, 0)
+    search:SetSize(W - 42 - MAX_PROFS * 27 - 4 - 114, 22)
     local eb = CreateFrame("EditBox", nil, search)
     eb:SetPoint("TOPLEFT", 6, 0)
     eb:SetPoint("BOTTOMRIGHT", -6, 0)
@@ -357,28 +277,28 @@ local function Build(p)
         pf.offset = 0
         Refresh()
     end)
-    p.craftBtn = K.Button(right, 130, 22, "Craftable now", UI().GREEN, "Only the recipes the bot can craft now with what it carries.", function()
+    p.craftBtn = K.Button(right, 110, 22, "Craftable now", UI().GREEN, "Only the recipes the bot can craft now with what it carries.", function()
         pf.craftable, pf.offset = not pf.craftable, 0
         Refresh()
     end)
     p.craftBtn.isSegment = true
-    p.craftBtn:SetPoint("LEFT", search, "RIGHT", 6, 0)
+    p.craftBtn:SetPoint("LEFT", search, "RIGHT", 4, 0)
     p.recCount = UI().NewText(right, 9, th.muted)
-    p.recCount:SetPoint("RIGHT", right, "TOPRIGHT", 0, -37)
+    p.recCount:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, 0)
 
     -- the recipes
     local list = CreateFrame("Frame", nil, right)
     list:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -RLIST_TOP)
-    list:SetSize(W, RROWS * RROW_H)
+    list:SetSize(lw, rows * RROW_H)
     list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel", function(_, delta)
         pf.offset = math.max(0, pf.offset - delta)
         Refresh()
     end)
     p.recRows = {}
-    for i = 1, RROWS do
+    for i = 1, rows do
         local r = CreateFrame("Button", nil, list)
-        r:SetSize(W, RROW_H - 2)
+        r:SetSize(lw, RROW_H - 2)
         r:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -(i - 1) * RROW_H)
         r.bg = UI().Tex(r, "BACKGROUND", th.btn)
         r.bg:SetAllPoints()
@@ -389,7 +309,7 @@ local function Build(p)
         r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         r.name = UI().NewText(r, 10, th.text)
         r.name:SetPoint("LEFT", r.icon, "RIGHT", 7, 0)
-        r.name:SetWidth(W - 110)
+        r.name:SetWidth(lw - 82)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
         r.casts = UI().NewText(r, 10, th.ok)
@@ -400,9 +320,9 @@ local function Build(p)
                 local _, link = GetItemInfo(self.recipe.item)
                 if link then K.InsertLink(link) return end
             end
-            pf.pick = (pf.pick == self.recipe.spell) and nil or self.recipe.spell
-            pf.count, pf.lines = 1, {}
+            pf.pick, pf.lines, pf.lineOffset = self.recipe.spell, {}, 0
             Refresh()
+            pf.host.pick(self.recipe.item, ItemName(self.recipe.item))
         end)
         r:SetScript("OnEnter", function(self) if self.recipe and self.recipe.spell ~= pf.pick then self.bg:SetAlpha(0.5) end; RecipeTip(self) end)
         r:SetScript("OnLeave", function(self)
@@ -413,38 +333,37 @@ local function Build(p)
     end
     p.recNote = UI().NewText(list, 10, th.muted)
     p.recNote:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -4)
-    p.recNote:SetWidth(W)
+    p.recNote:SetWidth(lw)
     p.recNote:SetJustifyH("LEFT")
 
     -- the picked recipe: name, reagents (a click: who has it), tools
-    local dy = -(RLIST_TOP + RROWS * RROW_H + 6)
     local box = K.Box(right, th.header)
-    box:SetPoint("TOPLEFT", right, "TOPLEFT", 0, dy)
-    box:SetSize(W, 112)
+    box:SetPoint("TOPLEFT", list, "TOPRIGHT", 8, 0)
+    box:SetSize(W - lw - 8, rows * RROW_H - 2)
+    local bw = W - lw - 8
     p.box = box
     p.recName = UI().NewText(box, 11, th.text)
     p.recName:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -6)
-    p.recName:SetWidth(W - 16)
+    p.recName:SetWidth(bw - 16)
     p.recName:SetJustifyH("LEFT")
     p.recName:SetWordWrap(false)
     p.mats = {}
-    local cw = math.floor((W - 20) / 2)
     for i = 1, 8 do
         local m = CreateFrame("Button", nil, box)
-        m:SetSize(cw, 17)
-        m:SetPoint("TOPLEFT", box, "TOPLEFT", 8 + ((i - 1) % 2) * (cw + 4), -24 - math.floor((i - 1) / 2) * 18)
+        m:SetSize(bw - 16, 17)
+        m:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -24 - (i - 1) * 17)
         m.icon = m:CreateTexture(nil, "ARTWORK")
         m.icon:SetSize(15, 15)
         m.icon:SetPoint("LEFT")
         m.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         m.text = UI().NewText(m, 9, th.text)
         m.text:SetPoint("LEFT", m.icon, "RIGHT", 5, 0)
-        m.text:SetWidth(cw - 22)
+        m.text:SetWidth(bw - 38)
         m.text:SetJustifyH("LEFT")
         m.text:SetWordWrap(false)
         m:SetScript("OnClick", function(self)
             local g = self.mat
-            if g then FindMat(g.item, math.max(1, g.need - g.carried)) end
+            if g then FindMat(g.item, math.max(1, g.per * Count() - g.carried)) end
         end)
         m:SetScript("OnEnter", function(self)
             if not self.mat then return end
@@ -458,14 +377,13 @@ local function Build(p)
         p.mats[i] = m
     end
     p.tools = UI().NewText(box, 9, th.muted)
-    p.tools:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 8, 6)
-    p.tools:SetWidth(W - 16)
+    p.tools:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 8, 36)
+    p.tools:SetWidth(bw - 16)
     p.tools:SetJustifyH("LEFT")
-    p.tools:SetWordWrap(false)
 
     -- the answer lines: plan, who has it, the last answer
     local res = CreateFrame("Frame", nil, right)
-    res:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -4)
+    res:SetPoint("BOTTOMLEFT", right, "BOTTOMLEFT", 0, 0)
     res:SetSize(W, RESULT_LINES * 13)
     res:EnableMouseWheel(true)
     res:SetScript("OnMouseWheel", function(_, delta)
@@ -482,96 +400,44 @@ local function Build(p)
         p.lines[i] = fs
     end
     p.more = UI().NewText(res, 8, th.muted)
-    p.more:SetPoint("BOTTOMRIGHT", res, "BOTTOMRIGHT", 0, -10)
+    p.more:SetPoint("TOPRIGHT", res, "TOPRIGHT", 0, 0)
 
-    -- amount, plan, craft
-    p.minus = K.Button(right, 24, 26, "-", th.gold, "One less.", function()
-        pf.count = math.max(1, pf.count - (IsShiftKeyDown and IsShiftKeyDown() and 5 or 1)); Refresh()
-    end)
-    p.minus:SetPoint("BOTTOMLEFT", right, "BOTTOMLEFT", 0, 0)
-    p.amount = UI().NewText(right, 12, th.text)
-    p.amount:SetPoint("LEFT", p.minus, "RIGHT", 4, 0)
-    p.amount:SetWidth(40)
-    p.plus = K.Button(right, 24, 26, "+", th.gold, "One more (Shift: five).", function()
-        pf.count = math.min(200, pf.count + (IsShiftKeyDown and IsShiftKeyDown() and 5 or 1)); Refresh()
-    end)
-    p.plus:SetPoint("LEFT", p.amount, "RIGHT", 4, 0)
-    local bw = math.floor((W - 104 - 8) / 2)
-    p.planBtn = K.IconButton(right, bw, 26, "Plan", th.gold, I .. "INV_Misc_Note_01",
+    -- plan and craft, for the amount of the new order
+    local hw = math.floor((bw - 20) / 2)
+    p.planBtn = K.IconButton(box, hw, 24, "Plan", th.gold, I .. "INV_Misc_Note_01",
         "What the bot needs for this amount, what it has, and who of your bots would hand over the rest. Changes nothing.", Plan)
-    p.planBtn:SetPoint("LEFT", p.plus, "RIGHT", 8, 0)
-    p.orderBtn = K.IconButton(right, bw, 26, "Craft", UI().GREEN, I .. "Trade_BlackSmithing",
+    p.planBtn:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 8, 8)
+    p.orderBtn = K.IconButton(box, hw, 24, "Craft", UI().GREEN, I .. "Trade_BlackSmithing",
         "The bot crafts this amount (as the whispered \"craft\" order) and sends it to you by mail, or opens a trade.", Craft)
     p.orderBtn:SetPoint("LEFT", p.planBtn, "RIGHT", 4, 0)
 end
 
 ---------------------------------------------------------------------------------------------------- refresh
 function Refresh()
-    local p = Frame()
-    if not p then return end
+    local p = view
+    if not (p and p:IsShown()) then return end
     local th = UI().THEME
 
-    -- left
-    local bots = pf.list and pf.list.bots or {}
-    local rows = Rows()
-    local lmax = math.max(0, #bots - rows)
-    if pf.loff > lmax then pf.loff = lmax end
-    for i, r in ipairs(p.rows) do
-        local b = bots[i + pf.loff]
-        r.bot = b
-        if b then
-            local cc = K.ClassColor(b.class)
-            K.SetClassTex(r.icon, b.class)
-            r.name:SetText(b.name .. "  |cff999999" .. b.level .. (b.alt and ("  ·  " .. T("alt")) or "") .. "|r")
-            r.name:SetTextColor(cc[1], cc[2], cc[3])
-            local parts = {}
-            for _, pr in ipairs(b.profs) do parts[#parts + 1] = SkillName(pr.skill) .. " " .. pr.value end
-            r.sub:SetText(#parts > 0 and table.concat(parts, "  ·  ") or T("no profession"))
-            local on = b.bot == pf.sel
-            r.bg:SetAlpha(on and 1 or 0)
-            r.strip:SetShown(on)
-            r:Show()
-        else
-            r:Hide()
-        end
-    end
-    local empty
-    if not pf.list then
-        empty = pf.fail and (pf.fail ~= "timeout" and R.AnswerText(pf.fail) or T("No answer from the server (%s)."):format(pf.fail))
-            or T("Asking the server...")
-    elseif #bots == 0 then
-        empty = T("None of your bots is logged in as a bot.")
-    end
-    p.empty:SetText(empty or "")
-    p.empty:SetShown(empty ~= nil)
-    p.count:SetText(#bots > rows and ((pf.loff + 1) .. "-" .. math.min(#bots, pf.loff + rows) .. " / " .. #bots) or tostring(#bots))
-
-    -- right
     local b = Picked()
-    p.right:SetShown(b ~= nil)
-    if not b then return end
     p.allBtn.active = pf.skill == 0
     UI().Paint(p.allBtn)
-    local profText = T("All professions")
     for i, btn in ipairs(p.profBtns) do
-        local pr = b.profs[i]
+        local pr = b and b.profs[i]
         btn.prof, btn.skill = pr, pr and pr.skill
         if pr then
             K.SetIconTex(btn.pic, SkillIcon(pr.skill))
             btn.active = pf.skill == pr.skill
             UI().Paint(btn)
-            if btn.active then profText = SkillName(pr.skill) .. "  " .. K.Hex(th.gold) .. pr.value .. " / " .. pr.max .. "|r" end
             btn:Show()
         else
             btn:Hide()
         end
     end
-    p.profText:SetText(profText)
     p.craftBtn.active = pf.craftable
     UI().Paint(p.craftBtn)
 
     local list = Recipes()
-    local max = math.max(0, #list - RROWS)
+    local max = math.max(0, #list - #p.recRows)
     if pf.offset > max then pf.offset = max end
     for i, r in ipairs(p.recRows) do
         local rec = list[i + pf.offset]
@@ -591,7 +457,8 @@ function Refresh()
         end
     end
     local note
-    if not (pf.rec and pf.rec.bot == pf.sel) then
+    if not pf.sel then note = T("Pick a bot on the left first.")
+    elseif not (pf.rec and pf.rec.bot == pf.sel) then
         note = pf.recFail and (pf.recFail ~= "timeout" and R.AnswerText(pf.recFail) or T("No answer from the server (%s)."):format(pf.recFail))
             or T("Asking the server...")
     elseif #pf.rec.recipes == 0 then note = T("The bot knows no recipe.")
@@ -599,7 +466,7 @@ function Refresh()
     end
     p.recNote:SetText(note or "")
     p.recNote:SetShown(note ~= nil)
-    p.recCount:SetText(#list > RROWS and ((pf.offset + 1) .. "-" .. math.min(#list, pf.offset + RROWS) .. " / " .. #list) or tostring(#list))
+    p.recCount:SetText(#list > #p.recRows and ((pf.offset + 1) .. "-" .. math.min(#list, pf.offset + #p.recRows) .. " / " .. #list) or tostring(#list))
 
     -- the picked recipe
     local r = PickedRecipe()
@@ -641,11 +508,8 @@ function Refresh()
     end
     p.more:SetText(#pf.lines > RESULT_LINES and T("Scroll for more") or "")
 
-    p.amount:SetText("x" .. pf.count)
-    K.Enable(p.minus, r ~= nil and pf.count > 1)
-    K.Enable(p.plus, r ~= nil)
     K.Enable(p.planBtn, r ~= nil)
-    K.Enable(p.orderBtn, r ~= nil)
+    K.Enable(p.orderBtn, r ~= nil and b ~= nil)
 end
 
 -- item names arrive later than the list: draw again once a moment after the last one
@@ -653,21 +517,21 @@ local namesDue = false
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 ev:SetScript("OnEvent", function()
-    local f = Frame()
-    if namesDue or not (f and f:IsVisible()) then return end
+    if namesDue or not (view and view:IsVisible()) then return end
     namesDue = true
     K.After(0.4, function() namesDue = false; Refresh() end)
 end)
 
-ns.Manager.AddSection("professions", {
-    every = 20,
-    build = Build,
-    refresh = function() Refresh() end,
-    request = function()
-        RequestList()
-        -- the picked bot's recipes once a minute (what it carries changes "craftable now")
-        pf.tick = pf.tick + 1
-        if pf.tick % 3 == 0 or not pf.rec then RequestRecipes() end
-    end,
-}, "Professions", I .. "Trade_BlackSmithing",
-    "Your bots' professions and recipes: what they can craft now, what is missing and who has it; order a craft.")
+-- the picked bot of the page; its recipes again once a minute (what it carries changes "craftable now")
+local function SetBot(id)
+    local now = GetTime and GetTime() or 0
+    if pf.sel ~= id then
+        pf.sel, pf.rec, pf.recFail, pf.pick, pf.skill, pf.offset, pf.lines, pf.lineOffset = id, nil, nil, nil, 0, 0, {}, 0
+    elseif (pf.rec or pf.recFail) and now - pf.asked < 60 then return Refresh() end
+    pf.asked = now
+    Refresh()
+    RequestRecipes()
+end
+
+ns.Recipes = { state = pf, Build = Build, Refresh = function() Refresh() end, SetBot = SetBot, RequestList = RequestList,
+               Bots = function() return pf.list and pf.list.bots or {} end }

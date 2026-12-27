@@ -1325,6 +1325,22 @@ void DispatchInGroup(BotAI& ai,
             }
         }
     }
+    // No formation (a group of bots among themselves, or the player's "formation none"): each follower still has its own place behind the
+    // leader. The plain follow gives every one the same point, so a group ran and stood as one figure (beta 2026-12-27: Ditka, Finish and
+    // Cedwin after Ricon).
+    if (float const gap = Services::Config().behavior_follow_spread(); gap > 0.0f && !formation_slot_active && !formation_fallback &&
+        formation_offset.angle_radians == 0.0f && ai.follow_distance() <= 0.f)
+    {
+        uint32 count = 0, index = 0;
+        uint64 const mine = snapshot.raw().guid.GetCounter();
+        for (auto const& m : *members)
+        {
+            if (!m.is_bot || !m.online || m.map_id != snapshot.map_id() || m.guid == leader || m.guid == anchor->guid) continue;
+            ++count;
+            if (m.guid.GetCounter() < mine) ++index;
+        }
+        formation_offset = ComputeLooseFollowOffset(index, count, gap, mine);
+    }
     // A slot further out than the slack would recall a bot that is standing exactly in it; an owner formation
     // keeps the bot to its slot instead of the wide per-role slack.
     kRecallSlack = formation_slot_active ? std::max(6.0f, formation_offset.distance + 3.0f)
@@ -1875,7 +1891,8 @@ void DispatchInGroup(BotAI& ai,
 bool HonorFollowDrop(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, BotIntentEmitter& emit)
 {
     uint32 const now = GameTime::GetGameTimeMS();
-    if (!s.is_alive() || s.in_battleground() || ai.dungeon_active() || s.is_rooted() || s.raw().movement.is_mounted || !g.exists())
+    if (!s.is_alive() || s.in_battleground() || ai.dungeon_active() || s.is_rooted() || s.raw().movement.is_mounted || !g.exists()
+        || ai.fish_session().job)   // told to fish: the bank is often 4+ y above the player, and the pull cut every cast short
     { ai.clear_follow_drop(); return false; }
     uint32 const pub = s.published_at_ms();
     if (ai.holding_position(pub) || ai.pull_back_active() ||

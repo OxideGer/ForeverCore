@@ -125,6 +125,15 @@ TEST_CASE("A companion following its player still answers the player's guild inv
     // the guild errands that do take a bot about the world stay errands
     CHECK(Playerbot::IsWorldErrand("idle:guild_recruit_nearby"));
     CHECK(Playerbot::IsWorldErrand("idle:guild_bank_deposit"));
+    // the bot's own quest walks rest while it works on a guild order; what it needs to live and to sell does not
+    CHECK(Playerbot::YieldsToGuildOrder("idle:pursue_quest_goal"));
+    CHECK(Playerbot::YieldsToGuildOrder("idle:walk_to_quest_ender"));
+    CHECK(Playerbot::YieldsToGuildOrder("idle:grind_roam"));
+    CHECK_FALSE(Playerbot::YieldsToGuildOrder("idle:guild_order_farm"));
+    CHECK_FALSE(Playerbot::YieldsToGuildOrder("idle:quest_turnin"));
+    CHECK_FALSE(Playerbot::YieldsToGuildOrder("idle:loot_corpse"));
+    CHECK_FALSE(Playerbot::YieldsToGuildOrder("idle:vendor_visit"));
+    CHECK_FALSE(Playerbot::YieldsToGuildOrder("idle:wander_to_service"));
     // and so do the other accept-free prefixes it sits next to
     CHECK_FALSE(Playerbot::IsWorldErrand("idle:quest_start_item"));
     CHECK(Playerbot::IsWorldErrand("idle:quest_turnin"));

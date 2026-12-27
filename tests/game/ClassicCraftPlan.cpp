@@ -222,3 +222,13 @@ TEST_CASE("CraftPlan: the guild bank before the road, fish before the kitchen", 
     REQUIRE(!p.steps.empty());
     CHECK(p.steps.front().source == Source::Fish);
 }
+
+TEST_CASE("ProfessionTraining: the bandages' own line is First Aid", "[craftplan]")
+{
+    CHECK(pt::MainLine(2942) == 129);
+    CHECK(pt::MainLine(129) == 129);
+    CHECK(pt::MainLine(197) == 197);
+    CHECK(pt::Find(pt::MainLine(2942)) != nullptr);
+    for (std::size_t i = 1; i < std::size(pt::kBandages); ++i)
+        CHECK(pt::kBandages[i].skill > pt::kBandages[i - 1].skill);
+}

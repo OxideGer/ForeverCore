@@ -11,9 +11,11 @@
 //   ENCH_LIST_REQ <bot>|<page>         ->  ENCH_LIST_RESP <answer>|<page>|<pages>|<rec>...              rec  <spell>,<ready 0/1>,<item:need:have;...>
 //   ENCH_START <token>|<bot>|<spell>   ->  ENCH_START_RESP <token>|<answer>|<detail>                    spell 0 = disenchant
 //   ENCH_STOP <token>|<bot>            ->  ENCH_STOP_RESP <token>|<answer>
-//   EVENT_PUSH info|<bot>|enchant|<word>[:<n>]     coming open wrong done took apart back left
-// Answers besides the usual: noenchanter, unknown, reagents, far, trading.
-// Switches, default 0: Playerbot.Enchanter.Service, Playerbot.Enchanter.AutoDisenchant (+ .MaxQuality).
+//   EVENT_PUSH info|<bot>|enchant|<word>[:<n>]     coming open wrong done took apart back left nobuy
+// Answers besides the usual: noenchanter, unknown, reagents, far, trading, money (for the vendor).
+// BuyReagents: a part of ENCH_LIST that is missing and that a vendor near the bot sells ends in ":1"; ENCH_START then answers ok with the
+// detail "shop": the bot buys what is missing (a RemoteSupply run) and comes afterwards. It buys nothing when a part would stay missing.
+// Switches, default 0: Playerbot.Enchanter.Service, .BuyReagents, .AutoDisenchant (+ .MaxQuality).
 
 #pragma once
 

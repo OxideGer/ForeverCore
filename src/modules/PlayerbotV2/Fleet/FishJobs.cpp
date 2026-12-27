@@ -26,6 +26,8 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "WorldSession.h"
 
 #include <algorithm>
@@ -151,6 +153,43 @@ std::vector<Bank> const& BanksOf(Player const* bot, Pool& p)
 }
 
 // ---- "Fish here" ------------------------------------------------------------------------------------------------------------------
+// Banks of open water within 600 y of the bot whose fish include `item`, nearest first, 80 y apart.
+std::vector<Water> WatersRound(Player const* bot, uint32 item, std::size_t most)
+{
+    std::vector<Water> out;
+    Map* map = bot->GetMap();
+    PhaseShift const& ps = bot->GetPhaseShift();
+    float const px = bot->GetPositionX(), py = bot->GetPositionY();
+    for (float d = 20.f; d <= 600.f && out.size() < most; d += 20.f)
+    {
+        int const n = std::clamp(int(d / 5.f), 8, 48);
+        for (int k = 0; k < n && out.size() < most; ++k)
+        {
+            float const a = float(k) * 2.f * float(M_PI) / float(n), dx = std::cos(a), dy = std::sin(a);
+            float const wx = px + dx * d, wy = py + dy * d;
+            float const level = map->GetWaterLevel(ps, wx, wy);
+            if (level <= INVALID_HEIGHT || map->GetGridHeight(ps, wx, wy) > level - 1.5f || std::fabs(level - bot->GetPositionZ()) > 80.f)
+                continue;
+            bool close = false;
+            for (Water const& w : out)
+                close = close || std::hypot(w.x - wx, w.y - wy) < 80.f;
+            uint32 const area = close ? 0 : map->GetAreaId(ps, wx, wy, level);
+            if (close || ChanceAt(area, item) < fr::kWorthFishing || !SkilledFor(bot, area) || EnemyLand(bot, area))
+                continue;
+            for (float back = 3.f; back <= std::min(d, 45.f); back += 3.f)   // the bank on the bot's side
+            {
+                float const x = wx - dx * back, y = wy - dy * back, ground = map->GetGridHeight(ps, x, y);
+                if (ground < level + 0.3f)
+                    continue;
+                if (ground <= level + 6.f)
+                    out.push_back({ x, y, ground });
+                break;
+            }
+        }
+    }
+    return out;
+}
+
 struct Party
 {
     uint32 want = 0, caught = 0;
@@ -252,7 +291,7 @@ bool HasPole(Player const* p)
     return found;
 }
 
-std::vector<Job> Shores(Player* p, float x, float y, float z, float reach, std::size_t most)
+std::vector<Job> Shores(Player* p, float x, float y, float z, float reach, std::size_t most, float apart)
 {
     std::vector<Job> out;
     std::vector<fr::Point> taken;
@@ -268,7 +307,7 @@ std::vector<Job> Shores(Player* p, float x, float y, float z, float reach, std::
         {
             float const a = float(k) * 2.f * float(M_PI) / float(n);
             fr::Point const at{ x + std::cos(a) * d, y + std::sin(a) * d };
-            if (!fr::FarEnough(taken, at))
+            if (!fr::FarEnough(taken, at, apart))
                 continue;
             float const gz = map->GetHeight(p->GetPhaseShift(), at.x, at.y, z + 6.0f, true, 30.0f);
             if (gz <= INVALID_HEIGHT || std::fabs(gz - z) > 12.0f)
@@ -277,9 +316,9 @@ std::vector<Job> Shores(Player* p, float x, float y, float z, float reach, std::
             if (!::Playerbot::BotMovement::NearestNavPoint(p, at.x, at.y, gz, 2.0f, 3.0f, nav))
                 continue;
             fr::Point const real{ nav.GetPositionX(), nav.GetPositionY() };
-            if (!fr::FarEnough(taken, real))
+            if (!fr::FarEnough(taken, real, apart))
                 continue;
-            if (++probes > 400)
+            if (++probes > 500)
                 return out;   // a wide dry place: enough looked at
             float angle = 0.f;
             nav.SetOrientation(a);
@@ -298,6 +337,12 @@ std::vector<Water> WatersFor(Player* bot, uint32 item, std::size_t most)
     if (!IsFish(item) || !KnownFishingCast(bot))
         return out;
     Map* map = bot->GetMap();
+    // The lakes and rivers round the bot first: only a few waters have schools of fish, and beside Crystal Lake a bot set off for the one
+    // in Elwynn that has, up in the mountains where nobody gets to.
+    for (Water const& w : WatersRound(bot, item, most))
+        out.push_back(w);
+    if (out.size() >= most)
+        return out;
     std::vector<std::pair<float, Pool*>> near;
     for (Pool& p : Pools(bot->GetMapId()))
         near.emplace_back(bot->GetExactDist2d(p.x, p.y), &p);
@@ -363,6 +408,29 @@ std::vector<Water> WatersFor(Player* bot, uint32 item, std::size_t most)
     return out;
 }
 
+// A bot told to fish that lacks the profession or the pole gets both: the lesson is free, the pole costs what a vendor asks.
+static void Outfit(Player* bot)
+{
+    constexpr uint32 kFishing = 7620, kPole = 6256;
+    if (!KnownFishingCast(bot) && sSpellMgr->GetSpellInfo(kFishing, DIFFICULTY_NONE))
+    {
+        bot->LearnSpell(kFishing, false);
+        if (!bot->GetPureSkillValue(SKILL_FISHING))
+            bot->SetSkill(SKILL_FISHING, 1, 1, 75);
+        TC_LOG_INFO("playerbot.v2", "[fish_job] {} learns Fishing ({}/{})", bot->GetName(), bot->GetPureSkillValue(SKILL_FISHING), bot->GetPureMaxSkillValue(SKILL_FISHING));
+    }
+    if (HasPole(bot))
+        return;
+    ItemTemplate const* t = sObjectMgr->GetItemTemplate(kPole);
+    uint64 const price = t ? t->GetBuyPrice() : 0;
+    ItemPosCountVec dest;
+    char const* got = !t || !bot->HasEnoughMoney(price) ? "no money for it"
+        : bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, kPole, 1) != EQUIP_ERR_OK ? "bags full" : nullptr;
+    if (!got && bot->StoreNewItem(dest, kPole, true))
+        bot->ModifyMoney(-int64(price));
+    TC_LOG_INFO("playerbot.v2", "[fish_job] {} gets a fishing pole for {} copper: {}", bot->GetName(), price, got ? got : "ok");
+}
+
 bool HereEnabled()
 {
     return Services::Initialized() && Services::Config().remote_enable() && Services::Config().remote_fishhere_enable();
@@ -379,19 +447,42 @@ char const* Start(Player* player, uint32 want)
         return "combat";
     std::vector<Player*> able;
     bool skill = false;
+    std::string out;   // who stays out of it and why, for the log
     for (Player* b : bots)
     {
-        if (b->GetMap() != player->GetMap() || !b->IsAlive() || b->IsInFlight() || !KnownFishingCast(b))
-            continue;
-        if (!SkilledFor(b, player->GetAreaId()))
-            continue;
-        skill = true;
-        if (HasPole(b))
+        char const* why = nullptr;
+        if (b->GetMap() != player->GetMap() || !b->IsAlive() || b->IsInFlight())
+            why = "not here";
+        else
+        {
+            if (Services::Config().remote_fishhere_outfit())
+                Outfit(b);
+            if (!KnownFishingCast(b))
+                why = "cannot fish";
+            else if (!SkilledFor(b, player->GetAreaId()))
+                why = "skill too low";
+            else
+            {
+                skill = true;
+                if (!HasPole(b))
+                    why = "no pole";
+            }
+        }
+        if (why)
+            out += fmt::format("{}{} ({})", out.empty() ? "" : ", ", b->GetName(), why);
+        else
             able.push_back(b);
     }
+    if (!out.empty())
+        TC_LOG_INFO("playerbot.v2", "[fish_job] {}: these bots do not fish: {}", player->GetName(), out);
     if (able.empty())
         return skill ? "nopole" : "noskill";
-    std::vector<Job> const places = Shores(able.front(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), 25.0f, able.size());
+    auto const shores = [&](float apart)
+    { return Shores(able.front(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), 40.0f, able.size(), apart); };
+    std::vector<Job> places = shores(fr::kApart);
+    if (!places.empty() && places.size() < able.size())   // a short bank: they move closer together
+        if (std::vector<Job> tight = shores(fr::kApartTight); tight.size() > places.size())
+            places = std::move(tight);
     if (places.empty())
         return "nowater";
     Stop(player->GetGUID(), "again");
@@ -402,13 +493,13 @@ char const* Start(Player* player, uint32 want)
     p.map = player->GetMapId();
     p.x = player->GetPositionX();
     p.y = player->GetPositionY();
-    for (std::size_t i = 0; i < able.size() && i < places.size(); ++i)
+    for (std::size_t i = 0; i < able.size(); ++i)
     {
         uint64 const low = able[i]->GetGUID().GetCounter();
         if (BotAI* ai = Services::Registry().ai(low))
             ai->exit_manual();   // an old Stay would hold it away from the water
         p.bots[low] = FishIn(able[i]);
-        Set(low, places[i]);
+        Set(low, places[i % places.size()]);   // still too few places: two bots share one
     }
     TC_LOG_INFO("playerbot.v2", "[fish_job] {}: {} of {} bots fish at ({:.0f},{:.0f}), {} places, want {}", player->GetName(), p.bots.size(),
                 bots.size(), p.x, p.y, places.size(), p.want);

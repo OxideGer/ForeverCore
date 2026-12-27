@@ -125,6 +125,29 @@ FormationOffset FromLocal(float forward, float left)
 }
 }
 
+FormationOffset ComputeLooseFollowOffset(uint32_t index, uint32_t count, float gap, uint64_t guid)
+{
+    if (count == 0) count = 1;
+    if (index >= count) index = count - 1;
+    constexpr float kArc = 1.1f * kPi;   // a little more than the half circle behind the leader
+    uint32_t first = 0, in_row = 0;
+    float radius = 0.0f;
+    for (uint32_t row = 0;; ++row)
+    {
+        radius = std::max(3.0f, gap) + gap * float(row);
+        in_row = std::min(count - first, uint32_t(kArc * radius / gap) + 1u);
+        if (index < first + in_row)
+            break;
+        first += in_row;
+    }
+    uint32_t const pos = index - first;
+    // Neighbours stand `gap` apart round the middle of the row. The variation is small enough that no two come together.
+    float const step = gap / radius;
+    float const a = kPi + (float(pos) - 0.5f * float(in_row - 1)) * step + (guid ? StableJitter(guid, 31, 0.12f * step) : 0.0f);
+    float const r = radius + (guid ? StableJitter(guid, 32, 0.12f * gap) : 0.0f);
+    return FromLocal(r * std::cos(a), r * std::sin(a));
+}
+
 FormationOffset ComputeOwnerSlotOffset(FormationType type, uint32_t index, uint32_t count, uint32_t front_row_count,
                                        float spacing, uint64_t guid)
 {

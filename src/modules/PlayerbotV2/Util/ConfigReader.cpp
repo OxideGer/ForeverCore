@@ -260,6 +260,7 @@ void ConfigReader::apply_from_loaded_config()
 >>>>>>> 9c004c0053 (Go Loot: every bot of the group runs to a corpse of its own around the player)
     remote_goloot_enable_     = c.GetBoolDefault("Playerbot.Remote.GoLoot.Enable", false, true);
     remote_fishhere_enable_   = c.GetBoolDefault("Playerbot.Remote.FishHere.Enable", false, true);
+    remote_fishhere_outfit_   = c.GetBoolDefault("Playerbot.Remote.FishHere.Outfit", false, true);
     remote_wardrobe_enable_   = c.GetBoolDefault("Playerbot.Remote.Wardrobe.Enable", false, true);
     remote_wardrobe_altbots_  = c.GetBoolDefault("Playerbot.Remote.Wardrobe.AltBots.Enable", false, true);
     remote_wardrobe_own_outfit_ = c.GetBoolDefault("Playerbot.Remote.Wardrobe.AltBots.OwnOutfitWhenPlayed", true, true);
@@ -269,6 +270,7 @@ void ConfigReader::apply_from_loaded_config()
     region_pet_families_      = c.GetStringDefault("Playerbot.HunterPet.Region.Families", "12:4,40:1", true);
 >>>>>>> ce9a94defb (Raid Inventory: picked items of all group bots go to a player by trade or mail)
     bhv_formation_            = c.GetBoolDefault("Playerbot.Behavior.Formation", true, true);
+    bhv_follow_spread_        = std::clamp(float(c.GetFloatDefault("Playerbot.Behavior.FollowSpread", 0.0f, true)), 0.0f, 10.0f);
     bhv_distance_order_       = c.GetBoolDefault("Playerbot.Behavior.DistanceOrder", true, true);
     bhv_owner_main_tank_      = c.GetBoolDefault("Playerbot.Behavior.OwnerMainTank", true, true);
     bhv_heal_claims_          = c.GetBoolDefault("Playerbot.Behavior.HealClaims", true, true);

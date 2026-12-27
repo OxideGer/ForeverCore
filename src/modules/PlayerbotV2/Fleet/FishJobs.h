@@ -25,9 +25,9 @@ void Set(uint64 bot_low, Job const& job);
 void Clear(uint64 bot_low);
 
 // ---- The water --------------------------------------------------------------------------------------------------------------------
-// Dry places with water to cast into, within `reach` yards of (x,y,z), nearest first, at least FishRules::kApart from each other. The
+// Dry places with water to cast into, within `reach` yards of (x,y,z), nearest first, at least `apart` yards from each other. The
 // grid there must be loaded. `p` gives the map, the phase and the Fishing cast.
-std::vector<Job> Shores(Player* p, float x, float y, float z, float reach, std::size_t most);
+std::vector<Job> Shores(Player* p, float x, float y, float z, float reach, std::size_t most, float apart = 2.5f);
 // Where a guild order for `item` can fish on the bot's map: rough places at the water (Shores finds the exact one once the bot is
 // there), nearest first. Empty: the bot cannot fish, no water it is skilled for gives the item.
 struct Water { float x = 0.f, y = 0.f, z = 0.f; };

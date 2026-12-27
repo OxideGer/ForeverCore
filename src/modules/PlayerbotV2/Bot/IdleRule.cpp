@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include "Log.h"   // TC_LOG_ERROR
 #include "Services.h"
+#include "Fleet/GuildOrders.h"
 #include "Guide/GuideFollower.h"   // self-bot announcements (Scoon's Polestar patch)
 #include "Util/ConfigReader.h"
 
@@ -59,6 +60,7 @@ void IdleRuleRegistry::finalize()
     for (IdleRule& rule : rules_)
     {
         rule.world_errand = Playerbot::IsWorldErrand(rule.name);
+        rule.order_yields = Playerbot::YieldsToGuildOrder(rule.name);
         rule.owner_gather = rule.name == "idle:gather" || rule.name == "idle:gather_detour";
         rule.quest_seek = rule.name == "idle:walk_to_known_hub" || rule.name == "idle:wander_to_quest_hub";
         rule.fight_exempt = rule.name.starts_with("idle:autoact_dispatch");
@@ -109,6 +111,7 @@ std::string_view IdleRuleRegistry::tick(BotSnapshotView const& s, BotAI& ai,
                                    && s.raw().guide.act != GuideAct::Grind && s.raw().guide.act != GuideAct::None;
     // A self bot's player keeps some of the play for himself (SelfControl.h): the rules that need one of those features do not run.
     SelfControl::Mask const self_features = ai.self_features();
+    int on_order = -1;   // asked once a tick, and only when such a rule's turn comes
     for (size_t ri = 0; ri < rules_.size(); ++ri)
     {
         auto const& r = rules_[ri];
@@ -118,6 +121,17 @@ std::string_view IdleRuleRegistry::tick(BotSnapshotView const& s, BotAI& ai,
             continue;
         if (!r.enabled) continue;
         if (!r.gate)    continue;
+        if (r.order_yields)
+        {
+            if (on_order < 0)
+            {
+                uint32 map;
+                float x, y, z;
+                on_order = !s.in_group() && V2::GuildOrders::Goal(s.guid().GetCounter(), map, x, y, z);
+            }
+            if (on_order)
+                continue;
+        }
         if (r.self_need && (r.self_need & self_features) != r.self_need) continue;
         // A bot in a group with a player (its owner, or the player who invited it) never runs world errands, but picks the herbs
         // and ore near it once the owner said "gather on".
@@ -125,7 +139,8 @@ std::string_view IdleRuleRegistry::tick(BotSnapshotView const& s, BotAI& ai,
             continue;
         // No errand (bag run, vendor, walk to a hub) while fighting or with a victim (auto-attack target): a full-bag bot used to walk off mid-fight.
         if (r.world_errand && !r.fight_exempt && (s.in_combat() || !s.victim().IsEmpty())) continue;
-        if (r.quest_seek && !Services::Config().world_questing() && s.is_free_world_bot() && !s.raw().self_bot) continue;   // a self bot quests (Scoon)
+        if (r.quest_seek && !Services::Config().world_questing() && !s.raw().self_bot
+            && (s.is_free_world_bot() || (s.raw().world_group && !Services::Config().world_quest_parties()))) continue;   // a self bot quests (Scoon)
         // Scoon 2026-12-01: a questing self bot does not walk off to grinding spots (the world bots' idle:grind_roam): it fights its
         // quest targets and what attacks it. A guide's grind step, or an empty quest log, lets it grind.
         if (self_bot_grinds_not && r.name == "idle:grind_roam") continue;
