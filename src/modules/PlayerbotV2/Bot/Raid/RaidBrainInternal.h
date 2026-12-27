@@ -18,6 +18,7 @@
 #include <vector>
 
 class Creature;
+class Group;
 class Player;
 class Unit;
 
@@ -37,6 +38,9 @@ struct Member
 
 struct Circle { float x, y, r; };
 
+// Where a rule of the player's strategy (RaidStrategy.h) wants one bot: its own spot inside a place, and the place's middle.
+struct StrategySpot { uint8_t place = 0; float x = 0.f, y = 0.f, cx = 0.f, cy = 0.f, z = 0.f; };
+
 struct Plan
 {
     uint32_t mapId = 0;
@@ -51,6 +55,9 @@ struct Plan
     // group's real players (the leader's first).
     std::vector<std::pair<Unit*, BossTactics>> tactics;
     uint16_t tacticsCcDeny = 0;    // the CcDeny kinds those plans leave out (the crowd-control election skips them)
+    // The player's strategy for this fight (LoadStrategy): the boss it is for and the spot of every bot a rule holds for, by guid.
+    Unit* strategyBoss = nullptr;
+    std::unordered_map<uint64_t, StrategySpot> strategySpots;
 };
 
 bool Matches(Who who, Member const& m, Player* mainTank);
@@ -58,6 +65,10 @@ float Dist2D(float ax, float ay, float bx, float by);
 // The distance from (px, py) to the segment from (ax, ay) to (bx, by).
 float SegmentDist2D(float ax, float ay, float bx, float by, float px, float py);
 bool InsideAny(std::vector<Circle> const& circles, float x, float y, float margin);
+// Up in the air (flying or hovering): no ground cone.
+bool Airborne(Unit const* enemy);
+// (x, y) lies in a frontal cone of <enemy> as it faces now that a bot like <self> keeps out of.
+bool InAnyLiveCone(RaidRules const& rules, Plan const& plan, Member const& self, Unit const* enemy, float x, float y);
 bool Controlled(Unit* u);
 // Why the last Usable() refused a point (0 = it did not), and that reason's name for a log line.
 extern int g_usableWhy;
@@ -127,6 +138,12 @@ void NaxxPostTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders
 void NaxxMechanicsElect(Election& e, uint32_t now);
 void BwlMechanicsElect(Election& e, uint32_t now);
 void BwlPrePull(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders, std::ostringstream& dump, uint32_t now);
+// The player's own strategy (RaidStrategy.h, .cpp). LoadStrategy fills Plan::strategySpots, once per plan. StrategyMove runs in DecideMove after
+// everything that gets a bot out of harm; true = the bot has a place and its movement is decided (the built-in posts and spread stand down).
+void LoadStrategy(Plan& plan, Group* group, uint32_t now, std::ostringstream& dump);
+bool StrategyMove(Plan const& plan, Member const& self, uint32_t now, std::vector<Circle> const& circles, RaidOrder& out);
+// After PublishTargets: a ranged bot or a healer on its place attacks only what it reaches from there, the approach to anything further walked it off.
+void StrategyTargets(Plan const& plan, std::unordered_map<uint64_t, RaidOrder>& orders);
 // A boss fight script (RaidFightScript.h): after the rule passes, overwrites the DPS bots' target and start wait for the scripted boss.
 void ApplyFightScript(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders, uint32_t now, std::ostringstream& dump);
 // A boss that joined the fight late (Nefarian's landing) and that the DPS still keep off until a tank has held it (RaidFightScript.cpp).

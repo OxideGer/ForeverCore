@@ -25,6 +25,7 @@
 #include "../Fleet/OwnerRegistry.h"
 #include "CcDeny.h"
 #include "Raid/BossTactics.h"
+#include "Raid/RaidStrategyStore.h"
 #include "Raid/RaidEncounters.h"
 #include "OwnerPicks.h"
 #include "../Fleet/PlayerCraftOrders.h"
@@ -2261,6 +2262,114 @@ bool BotCommandParser::ApplyTacticsOrder(Player* sender, std::string const& line
     return true;
 }
 
+namespace {
+
+// Carries out one strategy order for an account; <here> is the player who gives it (null: the console).
+std::vector<std::string> RunStrategyOrder(uint32 account, Raid::Strategy::Order const& order, uint32 boss, uint32 bossMap, Player* here)
+{
+    namespace St = Raid::Strategy;
+    using Kind = St::Order::Kind;
+    std::string const name = BossName(boss);
+    uint8 slot = 0;
+    St::ActiveOf(account, boss, &slot);
+    if (order.kind == Kind::Bad)
+        return { order.error };
+    if (order.kind == Kind::Show)
+    {
+        std::vector<uint8> const saved = St::SavedSlots(account, boss);
+        if (!slot)
+            return { saved.empty() ? fmt::format("No strategy for {} yet. Example: strategy {}: place 1 here", name, name)
+                                   : fmt::format("No strategy in use for {}. Say: strategy {}: use {}", name, name, saved.front()) };
+        St::Strategy const s = St::Saved(account, boss, slot);
+        std::vector<std::string> out{ fmt::format("Strategy {} for {}: {} places, {} rules.", slot, name, s.places.size(), s.rules.size()) };
+        for (auto const& [n, p] : s.places)
+            out.push_back(fmt::format("Place {}: {}", n, St::DescribePlace(p)));
+        for (auto const& [n, r] : s.rules)
+            out.push_back(fmt::format("Rule {}: {}", n, St::DescribeRule(r)));
+        return out;
+    }
+    if (order.kind == Kind::Use)
+    {
+        St::SetActive(account, boss, order.number);
+        return { order.number ? fmt::format("Your bots play strategy {} for {} from the next pull.", order.number, name)
+                              : fmt::format("Your bots play no strategy for {} from the next pull.", name) };
+    }
+    if (order.kind == Kind::PlaceHere && (!here || here->GetMapId() != bossMap))
+        return { "Say \"here\" inside the raid, standing where the place should be." };
+    if (!slot)
+        slot = 1;
+    St::Strategy s = St::Saved(account, boss, slot);
+    float const x = here ? here->GetPositionX() : 0.0f, y = here ? here->GetPositionY() : 0.0f, z = here ? here->GetPositionZ() : 0.0f;
+    if (std::string const why = St::Apply(s, order, boss, x, y, z); !why.empty())
+        return { why };
+    St::SetActive(account, boss, slot);
+    St::Save(account, boss, slot, s);
+    std::string what = fmt::format("Strategy {} for {} is empty now.", slot, name);
+    if (order.kind == Kind::PlaceDelete)
+        what = fmt::format("Place {} is gone.", order.number);
+    else if (order.kind == Kind::RuleDelete)
+        what = fmt::format("Rule {} is gone.", order.number);
+    else if (auto const p = s.places.find(order.number); p != s.places.end() &&
+             (order.kind == Kind::PlaceHere || order.kind == Kind::PlaceAt || order.kind == Kind::PlaceRadius))
+        what = fmt::format("Place {}: {}.", order.number, St::DescribePlace(p->second));
+    else if (auto const r = s.rules.find(order.number); r != s.rules.end() && (order.kind == Kind::RuleSet || order.kind == Kind::RuleSwitch))
+        what = fmt::format("Rule {}: {}.", order.number, St::DescribeRule(r->second));
+    std::vector<std::string> out{ what, fmt::format("Strategy {} for {} counts from the next pull.", slot, name) };
+    // A place in a zone the raid rules keep every bot out of (Onyxia's cave mouths, full of whelps) is never walked to: said at once.
+    if (auto const p = s.places.find(order.number); p != s.places.end() &&
+        (order.kind == Kind::PlaceHere || order.kind == Kind::PlaceAt || order.kind == Kind::PlaceRadius))
+        if (Raid::RaidRules const* rules = Raid::RulesForMap(bossMap))
+            for (Raid::KeepOut const& zone : rules->keepOut)
+                if (zone.enemy == boss && std::hypot(p->second.x - zone.x, p->second.y - zone.y) < zone.radius + p->second.radius)
+                {
+                    out.push_back(fmt::format("Careful: place {} reaches into a spot your bots stay out of in this fight.", order.number));
+                    break;
+                }
+    return out;
+}
+
+} // namespace
+
+bool BotCommandParser::ApplyStrategyOrder(Player* sender, std::string const& line, char const* via)
+{
+    if (!Services::Config().raid_strategies_enabled() || !sender || !sender->GetSession())
+        return false;
+    auto const order = Raid::Strategy::ParseOrder(line);
+    uint32 const account = sender->GetSession()->GetAccountId();
+    if (!order || !account)
+        return false;
+    // "strategy is hard lol" in party or raid chat is talk: without a ':' only the name of a boss the bots know is answered.
+    bool const chat = via && (std::strcmp(via, "party") == 0 || std::strcmp(via, "raid") == 0);
+    uint32 bossMap = 0;
+    uint32 const boss = TacticsBoss(sender, order->boss, bossMap);
+    if (!boss && chat && line.find(':') == std::string::npos)
+        return false;
+    Playerbot::BotLanguage::LocalizedHandler say(sender->GetSession());
+    if (!boss)
+    {
+        say.PSendSysMessage("%s", order->boss.empty() ? "Which boss? Target the boss, or name it: strategy Onyxia: place 1 here."
+                                                      : fmt::format("I don't know a raid boss called \"{}\".", order->boss).c_str());
+        return true;
+    }
+    for (std::string const& answer : RunStrategyOrder(account, *order, boss, bossMap, sender))
+        say.PSendSysMessage("%s", answer.c_str());
+    TC_LOG_INFO("playerbot.v2", "[raid_strategy] {} ({}): {}", sender->GetName(), via ? via : "?", line);
+    return true;
+}
+
+std::vector<std::string> BotCommandParser::StrategyOrderFor(uint32 account, std::string const& line)
+{
+    auto const order = Raid::Strategy::ParseOrder(line);
+    if (!order)
+        return { "Say: strategy <boss>: <order>" };
+    for (uint32_t map : Raid::RuleMaps())
+        if (Raid::RaidRules const* rules = Raid::RulesForMap(map))
+            for (uint32_t boss : rules->bosses)
+                if (Raid::BossNameMatches(order->boss, BossName(boss)))
+                    return RunStrategyOrder(account, *order, boss, map, nullptr);
+    return { fmt::format("I don't know a raid boss called \"{}\".", order->boss) };
+}
+
 bool BotCommandParser::ApplyIgnoreOrder(Player* sender, std::string const& line, char const* via)
 {
     std::string n = line;
@@ -2987,6 +3096,9 @@ bool BotCommandParser::Dispatch(Player* sender, Player* bot, std::string const& 
         return true;
     // A boss plan ("tactics Lucifron: adds first, no aoe") is the owner's too.
     if (ApplyTacticsOrder(sender, msg, via))
+        return true;
+    // The player's own strategy ("strategy Onyxia: rule 1 group 1 below 90 go 1").
+    if (ApplyStrategyOrder(sender, msg, via))
         return true;
     // Resolve squad-address prefix (all:/tank:/mage:/Areon:/...).
     // Single-recipient is the most common path — short-circuit so we

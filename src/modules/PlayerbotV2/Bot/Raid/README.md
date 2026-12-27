@@ -41,6 +41,11 @@ Port of Karrz's raid10-revamp ike3 raid logic (Karrz1/wow-1.12, src/game/PlayerB
   account and boss (OwnerRegistry, migration 0039). While that boss fights: kill order (`PublishTargets` takes the boss or the adds
   off the DPS candidates), `no_aoe`, `cc_deny` (left out of the crowd-control election and added to the snapshot's deny), and the
   holding tank walks to the player's spot (`TacticTankSpot`, after the rules' moves; not where the rules place the tank).
+- `RaidStrategy.h`, `RaidStrategyStore.h`, `RaidStrategy.cpp`: strategies a player builds per boss (`Playerbot.Raid.Strategies`, off by default).
+  Places are circles in the room; rules say when (phase, boss health) who (role, raid group) goes to which place. The header is pure and
+  tested (`tests/game/ClassicRaidStrategy.cpp`). The strategy is frozen at the pull. `StrategyMove` runs after every dodge (cones, hazards,
+  boss mechanics) and before spread and the formation. A bot never walks to its place through a cone or a hazard: it takes a way round. While
+  the place or the way is barred, the built-in rules move it. Log: `[raid_strategy]`.
 - Config: `Playerbot.Raid.Enable` (default 1). Log: `[raid] <bot>: ...` lines at WARN on channel
   playerbot.v2.raid (shows with Logger.playerbot.v2=3), one per changed decision.
 

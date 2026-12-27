@@ -922,6 +922,11 @@ Playerbot.Pve.Coordinator.Enable = 1
 # 0 leaves bots in raids on their generic group behaviour.
 Playerbot.Raid.Enable = 1
 
+# The player's own raid strategies (Bot/Raid/RaidStrategy.h): places in the boss room and rules such as "group 1 stands on place 1
+# below 90%", per account and boss, given in party or raid chat ("strategy Onyxia: place 1 here", "strategy Onyxia: rule 1 group 1
+# below 90 go 1"). Bots still leave everything deadly first. The group leader's strategy counts. 0 turns them off.
+Playerbot.Raid.Strategies = 0
+
 # On-screen boss warnings for the human players of a raid ("Magmadar: Panic - fear! in about 5 sec",
 # "Shazzrah is casting Arcane Explosion"), sent as a boss emote. Molten Core bosses. 0 turns them off.
 Playerbot.Raid.BossWarnings = 1

@@ -817,6 +817,7 @@ public:
             { "reseed",        HandleReseed,        rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "smoketest",     HandleSmoketest,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "scenario",      HandleScenario,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "strategy",      HandleStrategy,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "creaturestats", HandleCreatureStats, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "spellaudit",    HandleSpellAudit,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "spellcheck",    HandleSpellCheck,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -9077,6 +9078,17 @@ public:
     // Bot-only scenario tests (Diagnostics/ScenarioRunner.h): a squad is made, staged, grouped and sent into content with no client
     // logged in, watched by the invariant checks, and judged. Works from the console, so a script can start it and scrape
     // "[scenario] result=" from Playerbot.log.
+    // .playerbot strategy <account id> <boss>: <order>   the raid strategy of an account (Bot/Raid/RaidStrategy.h); account 0 is played by a raid
+    // without a real player, so a scenario can test one.
+    static bool HandleStrategy(ChatHandler* handler, uint32 account, Tail text)
+    {
+        if (!Playerbot::Services::Initialized())
+        { handler->SendSysMessage("PlayerbotV2 not initialized."); return false; }
+        for (std::string const& line : Playerbot::BotCommandParser::StrategyOrderFor(account, "strategy " + std::string(text)))
+            handler->SendSysMessage(line);
+        return true;
+    }
+
     static bool HandleScenario(ChatHandler* handler, Optional<std::string> verb, Optional<std::string> name)
     {
         namespace Scn = Playerbot::Diagnostics::Scenario;
