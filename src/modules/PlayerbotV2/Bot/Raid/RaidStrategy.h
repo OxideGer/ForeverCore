@@ -232,9 +232,15 @@ struct WalkQuestion
     bool  targetInReach = false;         // a ranged damage dealer: its target is in reach and sight from here
 };
 
-inline bool WalksNow(WalkQuestion const& /*q*/)
+constexpr float kShortWalkYd = 8.0f;     // about a second on foot: always walked at once
+
+// A healer keeps healing a hurt tank before a longer walk. A damage dealer never waits: it reaches its target from somewhere nearly all the
+// time, and its place would stay empty for the whole fight.
+inline bool WalksNow(WalkQuestion const& q)
 {
-    return true;
+    if (q.yardsOff <= kShortWalkYd)
+        return true;
+    return !(q.healer && q.hurtTankInReach);
 }
 
 // ---- words ----

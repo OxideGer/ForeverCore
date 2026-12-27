@@ -3866,8 +3866,9 @@ void DispatchInCombat(BotAI& ai,
     // the heal gate, step toward them. Mirrors the melee gap-close.
     // Same self-HP guard as the follow above: a healer under 40% with a mob on it heals itself instead of jogging to a hurt friend.
     // Not a flag / orb carrier: it runs home and heals on the way (the same rule as the victim reposition above).
+    // Not a raid healer on a place of the player's strategy (RaidOrder::player_place): the strategy walked it back every time.
     if (snapshot.raw().group.my_role == Role::Healer && !snapshot.is_casting() && snapshot.hp_pct() > 40 && group.exists() &&
-        !i_am_carrier)
+        !i_am_carrier && !(snapshot.raw().raid_order.active && snapshot.raw().raid_order.player_place))
     {
         // Not mid-cast (see the follow above). Raid healer: never chase the
         // raid-wide lowest across the room. Close only on its heal_focus

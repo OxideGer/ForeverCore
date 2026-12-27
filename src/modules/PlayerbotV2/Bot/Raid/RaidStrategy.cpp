@@ -335,6 +335,7 @@ bool StrategyMove(Plan const& plan, Member const& self, uint32_t now, std::vecto
         return false;
 
     out.post_enemy = plan.strategyBoss->GetGUID();
+    out.player_place = true;
     // The place is the player's word: a melee bot whose target it cannot reach from there waits instead of running after it.
     if (!self.tank && !self.healer && !self.ranged && victim &&
         Dist2D(spot.x, spot.y, victim->GetPositionX(), victim->GetPositionY()) > bot->GetMeleeRange(victim))
@@ -353,6 +354,7 @@ bool StrategyMove(Plan const& plan, Member const& self, uint32_t now, std::vecto
     {
         barredUntil = now + kPlaceClearMs;
         out.post_enemy = ObjectGuid::Empty;
+        out.player_place = false;
         out.hold_melee = false;
         uint32_t& at = g_strategyLog[bot->GetGUID().GetCounter()];
         if (now - at >= 10000u)
@@ -373,6 +375,7 @@ bool StrategyMove(Plan const& plan, Member const& self, uint32_t now, std::vecto
     if (int32_t(barredUntil - now) > 0 && barredUntil - now <= kPlaceClearMs)
     {
         out.post_enemy = ObjectGuid::Empty;
+        out.player_place = false;
         out.hold_melee = false;
         return false;
     }
@@ -437,7 +440,7 @@ void StrategyTargets(Plan const& plan, std::unordered_map<uint64_t, RaidOrder>& 
         uint64_t const key = m.p->GetGUID().GetCounter();
         auto const it = plan.strategySpots.find(key);
         auto const order = orders.find(key);
-        if (it == plan.strategySpots.end() || order == orders.end() || !m.ranged || m.tank || m.healer)
+        if (it == plan.strategySpots.end() || order == orders.end() || (!m.ranged && !m.healer) || m.tank)
             continue;
         StrategySpot const& spot = it->second;
         if (!OnPlace(spot, m.p))

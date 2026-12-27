@@ -210,3 +210,20 @@ TEST_CASE("RaidStrategy: a walk goes round an attack, not through it", "[Classic
     auto const everywhere = [](float, float) { return true; };
     CHECK(Playerbot::Raid::Strategy::WaysRound(-15.0f, 20.0f, -15.0f, -20.0f, everywhere).empty());
 }
+
+TEST_CASE("RaidStrategy: a healer finishes healing a hurt tank before a longer walk", "[ClassicRaidStrategy]")
+{
+    WalkQuestion q;
+    q.yardsOff = 20.0f;
+    CHECK(WalksNow(q));
+    q.targetInReach = true;            // a damage dealer goes, target or not
+    CHECK(WalksNow(q));
+    q = {};
+    q.yardsOff = 20.0f;
+    q.healer = true;
+    CHECK(WalksNow(q));
+    q.hurtTankInReach = true;
+    CHECK_FALSE(WalksNow(q));
+    q.yardsOff = kShortWalkYd;         // a short walk is made at once
+    CHECK(WalksNow(q));
+}

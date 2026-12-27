@@ -142,7 +142,7 @@ void BwlPrePull(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders, std
 // everything that gets a bot out of harm; true = the bot has a place and its movement is decided (the built-in posts and spread stand down).
 void LoadStrategy(Plan& plan, Group* group, uint32_t now, std::ostringstream& dump);
 bool StrategyMove(Plan const& plan, Member const& self, uint32_t now, std::vector<Circle> const& circles, RaidOrder& out);
-// After PublishTargets: a ranged bot on its place attacks only what it reaches from there, the approach to anything further walked it off.
+// After PublishTargets: a ranged bot or a healer on its place attacks only what it reaches from there, the approach to anything further walked it off.
 void StrategyTargets(Plan const& plan, std::unordered_map<uint64_t, RaidOrder>& orders);
 // A boss fight script (RaidFightScript.h): after the rule passes, overwrites the DPS bots' target and start wait for the scripted boss.
 void ApplyFightScript(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders, uint32_t now, std::ostringstream& dump);

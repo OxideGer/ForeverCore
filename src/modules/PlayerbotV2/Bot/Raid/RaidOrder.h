@@ -39,6 +39,9 @@ struct RaidOrder
     // The bot stands at its encounter role position (a Stand rule, within its tolerance): the generic in-fight formation walk and the
     // clump separation leave it there (each would walk it off the post, and the next brain pass walk it back).
     bool at_post = false;
+    // The bot has a place of the player's own strategy (RaidStrategy.h) and is on it or on its way: a healer does not step off it toward a
+    // hurt raider out of reach, the place is the player's word.
+    bool player_place = false;
     // The enemy the bot's Stand post is placed for (set while the post applies, on it or walking back): the ranged spacing step does not
     // walk the bot away from it. The post already says where to stand against that enemy (Victor Nefarius' Shadow Blink lands him next to
     // a random raider every 20-25 s; bwl_nefarian 1108h: 96 steps back from him in one pull, the camp scattered).
