@@ -32,6 +32,7 @@
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "GameObject.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -143,6 +144,8 @@ public:
 
     struct classic_instance_hyjal_summit_InstanceScript : public InstanceScript
     {
+        static constexpr uint32 GO_ROOTSPIRE_TRAPDOOR = 660993;
+
         classic_instance_hyjal_summit_InstanceScript(InstanceMap* map) : InstanceScript(map)
         {
             SetHeaders("CHS");
@@ -193,7 +196,8 @@ public:
 
         // Live: the three wings (north Undergrove, east Verdant Labyrinth, south Southern Peaks; nine bosses) must all be
         // cleared before "the circle under Bandalar" opens the way to the last three (Council of Thorns, Nythus, the Wild
-        // King; Warcraft Tavern's guide). No door or object for it is known, so until then the last three cannot be attacked.
+        // King; Warcraft Tavern's guide). The circle is the stone trapdoor 660993: it opens when the ninth wing boss is dead. Until then
+        // the last three cannot be attacked either, so nobody can pull them through the floor.
         // They open one after the other: Nythus lies at the edge of the council's platform and wakes when the council is dead, the
         // way to the Wild King opens when Nythus is dead (player report and world first video, 24 Dec).
         // GMs: .instance setbossstate <id> 3 marks a boss done.
@@ -234,8 +238,24 @@ public:
             }
         }
 
+        void OnGameObjectCreate(GameObject* go) override
+        {
+            InstanceScript::OnGameObjectCreate(go);
+            if (go->GetEntry() != GO_ROOTSPIRE_TRAPDOOR)
+                return;
+            _trapdoorGUID = go->GetGUID();
+            if (WingsCleared())
+                go->SetGoState(GO_STATE_ACTIVE);
+        }
+
         void UpdateRootspireGate()
         {
+            if (GameObject* trapdoor = instance->GetGameObject(_trapdoorGUID))
+            {
+                GOState const state = WingsCleared() ? GO_STATE_ACTIVE : GO_STATE_READY;
+                if (trapdoor->GetGoState() != state)
+                    trapdoor->SetGoState(state);
+            }
             for (ObjectGuid const& guid : _rootspireBosses)
                 if (Creature* boss = instance->GetCreature(guid))
                     if (boss->IsImmuneToPC() && IsRootspireBossOpen(boss->GetEntry()))
@@ -243,6 +263,7 @@ public:
         }
 
         GuidVector _rootspireBosses;
+        ObjectGuid _trapdoorGUID;
 
         void OnCreatureRemove(Creature* creature) override
         {
