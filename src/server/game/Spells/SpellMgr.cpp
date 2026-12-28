@@ -4356,6 +4356,14 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AuraInterruptFlags &= ~SpellAuraInterruptFlags::EnteringCombat;
     });
 
+    // Hyjal Summit, Anara Chillwind: Singularity looks for a marker creature our data does not have; it takes the spot from
+    // spell_target_position instead (the middle of her platform)
+    ApplySpellFix({ 1293989 }, [](SpellInfo* spellInfo)
+    {
+        ApplySpellEffectFix(spellInfo, EFFECT_0, [](SpellEffectInfo* spellEffectInfo) { spellEffectInfo->TargetA = SpellImplicitTargetInfo(TARGET_DEST_NEARBY_ENTRY_OR_DB); });
+        ApplySpellEffectFix(spellInfo, EFFECT_1, [](SpellEffectInfo* spellEffectInfo) { spellEffectInfo->TargetA = SpellImplicitTargetInfo(TARGET_DEST_NEARBY_ENTRY_OR_DB); });
+    });
+
     // Classic 1.60 world buffs: the client's spells are dummy auras that only carry the numbers; live puts the effect on a hidden copy
     // (Rallying Cry 1304452, Warchief's Blessing 1304594, Slip'kik's Savvy 1304751). Each dummy effect becomes the aura the copy has.
     // Rallying Cry of the Dragonslayer: crit chance of all spells and attacks, attack power, ranged attack power, spell damage, healing
