@@ -2844,6 +2844,10 @@ struct classic_npc_hyjal_minderel_huntress : public ScriptedAI
         {
             _lunarRage = true;
             DoCastSelf(SPELL_LUNAR_RAGE);
+            // She stands still for its 15 s, the raid walks out of the 12 yd round her (video 7396-7411: the light stays in one place).
+            // The client data allows her to move, so she ran after her tank with it.
+            me->SetControlled(true, UNIT_STATE_ROOT);
+            _rooted = true;
         }
     }
 
@@ -2855,6 +2859,12 @@ struct classic_npc_hyjal_minderel_huntress : public ScriptedAI
         _events.Update(diff);
         if (me->HasUnitState(UNIT_STATE_CASTING))
             return;
+
+        if (_rooted && !me->HasAura(SPELL_LUNAR_RAGE))
+        {
+            _rooted = false;
+            me->SetControlled(false, UNIT_STATE_ROOT);
+        }
 
         while (uint32 eventId = _events.ExecuteEvent())
         {
@@ -2890,6 +2900,7 @@ struct classic_npc_hyjal_minderel_huntress : public ScriptedAI
 private:
     EventMap _events;
     bool _lunarRage = false;
+    bool _rooted = false;
 };
 
 // Druid of the Talon of Minderel's event: drains Ala'ro (Debilitate 1307882, channelled), Faerie Fire 1289452 on players.
