@@ -1240,7 +1240,8 @@ struct classic_boss_hyjal_sylvestris_stormwraith : public ScriptedAI
 
     void JustDied(Unit* killer) override
     {
-        if (Creature* partner = me->FindNearestCreature(IsSylvestris() ? NPC_STORMWRAITH : NPC_SYLVESTRIS, 120.0f))
+        // any distance: a partner out of reach would stay alive, and the encounter would not count
+        if (Creature* partner = me->FindNearestCreature(IsSylvestris() ? NPC_STORMWRAITH : NPC_SYLVESTRIS, 500.0f))
             Unit::Kill(killer ? killer : me, partner);
     }
 
@@ -1335,12 +1336,16 @@ private:
 
 // The Wild King (encounter 3349): Valdrus Blackthorne 250079 (live id from Wowhead's Forever NPC page, 17 Dec; was stand-in
 // 8387015). His client spells give the fight; the phases follow the mobalytics guide of the live fight:
+//   Timeline measured on the kill video of the live fight (cast bar of the boss frame): he starts as a man and casts Cosmic Wrath
+//     1270178 on his target for 20 s, then the first form (3 s cast). After each form he is a man again: 11 to 12 s of Cosmic Wrath,
+//     or 3 s of Dreamfall or Convoke when their health mark was passed, then the next form.
 //   Phase 1 (100-45%): animal forms of 30 s in random order, never the same twice in a row: Dread Raven 1268774 (Dreadful
 //     Screech 1269585 fear about 15 s in), Spider 1268815 (Malignancy 1269624 on the raid, Silken Tomb 1269767 cocoons on two
 //     non-tanks near the end of the form; the web 256746 must be killed to free them), Thunder Lizard 1268826 (Savage Slam:
-//     charges a random player, then 1269877 hits and stuns everyone within 8 yd; Chain Lightning 1269904).
+//     charges a random player, casts 1269868 for 3 s, then 1269877 hits and stuns everyone within 15 yd, 13 and 23 s into the
+//     form; Chain Lightning 1269904, on a player away from him: the video shows no chain through the melee group).
 //     From 85%: Dreamfall 1269185 on the raid every 2 s, to the end. From 65%: Convoke the Spirits, a Wild Spirit 256654 every
-//     8 s from the edge of the room that fixates a player and detonates (1269508) on reaching them.
+//     10 s (aura 1269910) from the edge of the room that fixates a player and detonates (1269508) on reaching them.
 //   Phase 2 (45%): Wild Form 1269150 (15 s cast, Kingly Conviction 1294510 makes him immune while he casts), permanent; he
 //     keeps Malignancy, Screech, Dire Laceration and Chain Lightning, and Assimilation drops 3 pools (1269525) that drain
 //     players to heal him.
@@ -1365,11 +1370,16 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         SPELL_DIRE_LACERATION   = 1269603,
         SPELL_MALIGNANCY        = 1269624,
         SPELL_SILKEN_TOMB       = 1269767,
+        SPELL_SAVAGE_SLAM_CAST  = 1269868,
         SPELL_SAVAGE_SLAM       = 1269877,
         SPELL_CHAIN_LIGHTNING   = 1269904,
+        SPELL_COSMIC_WRATH      = 1270178,
         SPELL_BERSERK           = 1289125,
 
         EVENT_NEXT_FORM = 1,
+        EVENT_FORM_OVER,
+        EVENT_COSMIC_WRATH,
+        EVENT_SAVAGE_SLAM_HIT,
         EVENT_WILD_FORM_CAST,
         EVENT_WILD_FORM_DONE,
         EVENT_CONVOKE,
@@ -1406,31 +1416,27 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         _lastAnimalForm = FORM_NONE;
         _wildRotation = 0;
         _wildFormStarted = false;
-        _dreamfallStarted = false;
-        _convokeStarted = false;
+        _dreamfall = MARK_AHEAD;
+        _convoke = MARK_AHEAD;
     }
 
     void JustEngagedWith(Unit* who) override
     {
         ScriptedAI::JustEngagedWith(who);
         DoZoneInCombat();
-        _events.ScheduleEvent(EVENT_NEXT_FORM, 1s);
+        _events.ScheduleEvent(EVENT_COSMIC_WRATH, 500ms);
+        _events.ScheduleEvent(EVENT_NEXT_FORM, 20s);
         _events.ScheduleEvent(EVENT_LACERATION, 8s, 10s);
         _events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
     {
-        if (!_dreamfallStarted && me->HealthBelowPctDamaged(85, damage))
-        {
-            _dreamfallStarted = true;
-            _events.ScheduleEvent(EVENT_DREAMFALL, 1s);
-        }
-        if (!_convokeStarted && me->HealthBelowPctDamaged(65, damage))
-        {
-            _convokeStarted = true;
-            _events.ScheduleEvent(EVENT_CONVOKE, 1s);
-        }
+        // both wait until the running form is over (video: 85% passed in the first form, Dreamfall right after it)
+        if (_dreamfall == MARK_AHEAD && me->HealthBelowPctDamaged(85, damage))
+            _dreamfall = MARK_PASSED;
+        if (_convoke == MARK_AHEAD && me->HealthBelowPctDamaged(65, damage))
+            _convoke = MARK_PASSED;
         if (!_wildFormStarted && me->HealthBelowPctDamaged(45, damage))
         {
             _wildFormStarted = true;
@@ -1455,13 +1461,9 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         if (id != POINT_SAVAGE_SLAM)
             return;
 
-        std::list<Player*> players;
-        me->GetPlayerListInGrid(players, 8.0f);
-        for (Player* player : players)
-            if (!player->IsGameMaster())
-                me->CastSpell(player, SPELL_SAVAGE_SLAM, true);
-        if (Unit* victim = me->GetVictim())
-            me->GetMotionMaster()->MoveChase(victim);
+        // the 3 s cast bar is the time to get out of the 15 yd
+        DoCastSelf(SPELL_SAVAGE_SLAM_CAST);
+        _events.ScheduleEvent(EVENT_SAVAGE_SLAM_HIT, 3s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -1491,8 +1493,29 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                 case EVENT_NEXT_FORM:
                     NextAnimalForm();
                     break;
+                case EVENT_FORM_OVER:
+                    ClearFormEvents();
+                    RemoveAnimalForms();
+                    _form = FORM_NONE;
+                    if (StartPassedMark())
+                        _events.ScheduleEvent(EVENT_NEXT_FORM, 3500ms);
+                    else
+                    {
+                        _events.ScheduleEvent(EVENT_COSMIC_WRATH, 500ms);
+                        _events.ScheduleEvent(EVENT_NEXT_FORM, 11500ms);
+                    }
+                    break;
+                case EVENT_COSMIC_WRATH:
+                    // 10 mana in the client data, and he has none here
+                    DoCastVictim(SPELL_COSMIC_WRATH, CastSpellExtraArgs(TRIGGERED_IGNORE_POWER_COST));
+                    _events.Repeat(2500ms);
+                    break;
                 case EVENT_WILD_FORM_CAST:
                     _events.CancelEvent(EVENT_NEXT_FORM);
+                    _events.CancelEvent(EVENT_FORM_OVER);
+                    _events.CancelEvent(EVENT_COSMIC_WRATH);
+                    // a raid that is faster than the forms still gets both for the second phase
+                    while (StartPassedMark());
                     ClearFormEvents();
                     RemoveAnimalForms();
                     _form = FORM_NONE;
@@ -1514,7 +1537,7 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                 case EVENT_CONVOKE:
                     // from the edge of the fight: 20-30 yd out (INFERRED, kept on his platform)
                     me->SummonCreature(NPC_WILD_SPIRIT, me->GetRandomNearPosition(frand(20.0f, 30.0f)), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5s);
-                    _events.Repeat(8s);
+                    _events.Repeat(10s);
                     break;
                 case EVENT_LACERATION:
                     DoCastVictim(SPELL_DIRE_LACERATION);
@@ -1537,10 +1560,23 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
                         me->GetMotionMaster()->MoveCharge(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), SPEED_CHARGE, POINT_SAVAGE_SLAM, true);
                     break;
+                case EVENT_SAVAGE_SLAM_HIT:
+                {
+                    std::list<Player*> players;
+                    me->GetPlayerListInGrid(players, 15.0f);
+                    for (Player* player : players)
+                        if (!player->IsGameMaster())
+                            me->CastSpell(player, SPELL_SAVAGE_SLAM, true);
+                    if (Unit* victim = me->GetVictim())
+                        me->GetMotionMaster()->MoveChase(victim);
+                    break;
+                }
                 case EVENT_CHAIN_LIGHTNING:
                     if (_form == FORM_LIZARD || _form == FORM_WILD)
                     {
-                        DoCastVictim(SPELL_CHAIN_LIGHTNING);
+                        // someone more than 10 yd away (INFERRED, see above), his own target only when all stand close
+                        Unit* target = SelectTarget(SelectTargetMethod::Random, 0, -10.0f, true);
+                        DoCast(target ? target : me->GetVictim(), SPELL_CHAIN_LIGHTNING);
                         _events.Repeat(9s, 11s);
                     }
                     break;
@@ -1574,10 +1610,34 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
     }
 
 private:
+    enum HealthMark : uint8
+    {
+        MARK_AHEAD,
+        MARK_PASSED,
+        MARK_STARTED
+    };
+
+    // Dreamfall and Convoke the Spirits run to the end of the fight once started; both have a 3 s cast in the video.
+    bool StartPassedMark()
+    {
+        if (_dreamfall == MARK_PASSED)
+        {
+            _dreamfall = MARK_STARTED;
+            _events.ScheduleEvent(EVENT_DREAMFALL, 3s);
+            return true;
+        }
+        if (_convoke == MARK_PASSED)
+        {
+            _convoke = MARK_STARTED;
+            _events.ScheduleEvent(EVENT_CONVOKE, 3s);
+            return true;
+        }
+        return false;
+    }
+
     void NextAnimalForm()
     {
-        ClearFormEvents();
-        RemoveAnimalForms();
+        _events.CancelEvent(EVENT_COSMIC_WRATH);
 
         std::vector<Form> choices;
         for (Form form : { FORM_RAVEN, FORM_SPIDER, FORM_LIZARD })
@@ -1589,22 +1649,23 @@ private:
         switch (_form)
         {
             case FORM_RAVEN:
-                DoCastSelf(SPELL_RAVEN_FORM, true);
-                _events.ScheduleEvent(EVENT_SCREECH, 15s);
+                DoCastSelf(SPELL_RAVEN_FORM);
+                _events.ScheduleEvent(EVENT_SCREECH, 18s);
                 break;
             case FORM_SPIDER:
-                DoCastSelf(SPELL_SPIDER_FORM, true);
-                _events.ScheduleEvent(EVENT_MALIGNANCY, 6s);
-                _events.ScheduleEvent(EVENT_SILKEN_TOMB, 24s);
+                DoCastSelf(SPELL_SPIDER_FORM);
+                _events.ScheduleEvent(EVENT_MALIGNANCY, 9s);
+                _events.ScheduleEvent(EVENT_SILKEN_TOMB, 27s);
                 break;
             default:
-                DoCastSelf(SPELL_LIZARD_FORM, true);
-                _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 6s);
-                _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 3s);
-                _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 21s);
+                DoCastSelf(SPELL_LIZARD_FORM);
+                _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 6s);
+                _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 16s);
+                _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 26s);
                 break;
         }
-        _events.ScheduleEvent(EVENT_NEXT_FORM, 30s);
+        // 3 s cast and 30 s of the form; the times above count from the start of the cast as well
+        _events.ScheduleEvent(EVENT_FORM_OVER, 33s);
     }
 
     void ClearFormEvents()
@@ -1635,8 +1696,8 @@ private:
     Form _lastAnimalForm = FORM_NONE;
     uint32 _wildRotation = 0;
     bool _wildFormStarted = false;
-    bool _dreamfallStarted = false;
-    bool _convokeStarted = false;
+    HealthMark _dreamfall = MARK_AHEAD;
+    HealthMark _convoke = MARK_AHEAD;
 };
 
 // Wild Spirit (256654), summoned by Convoke the Spirits: "these spirits will close in on the Wild King's enemies and
