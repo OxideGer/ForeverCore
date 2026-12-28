@@ -2945,6 +2945,22 @@ private:
     EventMap _events;
 };
 
+// Debilitate 1307882 of the Druids of the Talon on Ala'ro. The core reads its 1500 base points as percent of a spell hit, 48 thousand every
+// 3 s: two druids killed her in 6 s, and the cast cannot be kicked. DBM 12-18 saw all druids together take 44% of her health in long pulls
+// (about 22 druids, 7 thousand each), which fits 1500 a tick. INFERRED from that.
+class classic_spell_hyjal_debilitate_alaro : public AuraScript
+{
+    void CalcAmount(AuraEffect const* aurEff, SpellEffectValue& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = aurEff->GetSpellEffectInfo().BasePoints;
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(classic_spell_hyjal_debilitate_alaro::CalcAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
 // Anara Chillwind's Starfall (1286114, 5.5 s cast, a dummy in the client; DBM 12-18: every 18.2-19.5 s in her lunar half).
 // Live: stars fall on players, lethal within 3 yd, so the raid moves out. BEST GUESS (RAID-GUESSES-1216.md): at the end of
 // the cast three random players are picked and a star (1294728) lands where each one stood 1.5 s later; it hits players
@@ -3435,6 +3451,7 @@ void AddSC_classic_instance_forever_raids()
     RegisterCreatureAI(classic_npc_hyjal_alaro);
     RegisterCreatureAI(classic_npc_hyjal_minderel_huntress);
     RegisterCreatureAI(classic_npc_hyjal_minderel_talon);
+    RegisterSpellScript(classic_spell_hyjal_debilitate_alaro);
     RegisterSpellScript(classic_spell_hyjal_anara_starfall);
     RegisterSpellScript(classic_spell_hyjal_anara_starfall_star);
     RegisterCreatureAI(classic_npc_hyjal_basaltus_boulder);
