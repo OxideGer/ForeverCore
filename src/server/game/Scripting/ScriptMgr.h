@@ -783,7 +783,8 @@ class TC_GAME_API CommandScript : public ScriptObject
 };
 
 // Lets a module answer for the Black Market window. The first script that returns true has answered; with no script (or false from
-// all) the core's own Black Market does. World thread.
+// all) the core's own Black Market does. The hooks run before the core's checks: the module has to check itself that the player can
+// interact with the NPC (Player::GetNPCIfCanInteractWith). World thread.
 class TC_GAME_API BlackMarketScript : public ScriptObject
 {
     protected:
@@ -1655,6 +1656,8 @@ class TC_GAME_API ScriptMgr
         void OnCreatureRemoveWorld(Creature* creature);
         void OnCreatureEngage(Creature* creature, Unit* target);
         void OnCreatureLeaveCombat(Creature* creature);
+        // Lets a caller skip the work of finding the creature when nothing is registered
+        bool HasAllCreatureScripts() const;
         void OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode);
         void OnCreatureJustDied(Creature* creature, Unit* killer);
         void OnCreatureAppear(Creature* creature);

@@ -78,7 +78,7 @@ void WorldSession::HandleGetLastCatalogFetch(WorldPackets::Null& /*null*/)
 // Classic.Shop.Enabled = 0 answers like the official server (result 2, nothing for sale).
 // Prices are shop points; the client shows fixed point / 10000 in its currency format.
 //
-// A shop module (ShopScript, src/modules/IngameShop) that is switched on replaces the offer, the prices and the purchase. Everything
+// A shop module (ShopScript) that is switched on replaces the offer, the prices and the purchase. Everything
 // else here (delivery, boosts, realm transfers) serves both shops.
 static bool IsShopOpen()
 {

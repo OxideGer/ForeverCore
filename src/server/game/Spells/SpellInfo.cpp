@@ -597,9 +597,10 @@ SpellEffectValue SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullpt
     // Base points that a script or another spell computed stay as they are.
     uint8 overriddenLevel = 0;
     if (Creature const* creature = caster ? caster->ToCreature() : nullptr)
-        if (IsFlatAmountForCreatureLevel() && (!bp || *bp == basePoints)
-            && (vanilla || (Scaling.Coefficient == 0.0f && (GetScalingExpectedStat() == ExpectedStatType::None || UsesClassicFlatBasePoints(caster)))))
-            overriddenLevel = creature->GetLevelBeforeOverride();
+        if (uint8 const ownLevel = creature->GetLevelBeforeOverride())    // 0 without a module, so nothing else is checked then
+            if (IsFlatAmountForCreatureLevel() && (!bp || *bp == basePoints)
+                && (vanilla || (Scaling.Coefficient == 0.0f && (GetScalingExpectedStat() == ExpectedStatType::None || UsesClassicFlatBasePoints(caster)))))
+                overriddenLevel = ownLevel;
 
     Unit const* casterUnit = nullptr;
     if (caster)

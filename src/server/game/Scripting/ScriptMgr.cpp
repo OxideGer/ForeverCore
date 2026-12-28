@@ -1815,6 +1815,11 @@ void ScriptMgr::OnCreatureLeaveCombat(Creature* creature)
     FOREACH_SCRIPT(AllCreatureScript)->OnCreatureLeaveCombat(creature);
 }
 
+bool ScriptMgr::HasAllCreatureScripts() const
+{
+    return !SCR_REG_LST(AllCreatureScript).empty();
+}
+
 void ScriptMgr::OnCreatureLootRolled(Creature* creature, Loot& loot, uint32 lootId, uint16 lootMode)
 {
     ASSERT(creature);

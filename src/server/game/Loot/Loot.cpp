@@ -1057,7 +1057,7 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
 
     SetClassicScarceMaterialChanceMod(1.0f);
 
-    if (loot_type == LOOT_CORPSE && &store == &LootTemplates_Creature && _owner.IsCreature())
+    if (sScriptMgr->HasAllCreatureScripts() && loot_type == LOOT_CORPSE && &store == &LootTemplates_Creature && _owner.IsCreature())
         if (Creature* creature = ObjectAccessor::GetCreature(*lootOwner, _owner))
             sScriptMgr->OnCreatureLootRolled(creature, *this, lootId, lootMode);
 
