@@ -182,6 +182,13 @@ namespace ClassicSpellValue
         float const auraDamage = auraAttackPower / 14.0f * variance * (baseAttackTimeMs / 1000.0f);
         return ((tableHit + auraDamage + flatValue) * basePct + totalValue) * totalPct;
     }
+// A creature's shield (absorb aura) with 1000 base points or more carries the amount itself, not a percentage of a player's health:
+// Prismatic Aegis 1291149 has 100000 and absorbs 100000 on live (world first video: "Absorbs 87963 damage" two seconds after the cast).
+// Read as a percentage it absorbed 1.7 million at level 63.
+constexpr bool IsFlatShieldAmount(float basePoints)
+{
+    return basePoints >= 1000.0f;
+}
 }
 
 #endif

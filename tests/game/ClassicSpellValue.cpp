@@ -242,3 +242,11 @@ TEST_CASE("The level penalty only touches spells learned below level 20", "[Clas
     // Flash of Light rank 1 (19750, level 20) keeps the client's 0.429 whole
     CHECK(BonusCoefficientWithLevelPenalty(nullptr, 0.429f, 20) == Catch::Approx(0.429f));
 }
+
+TEST_CASE("A creature's big shield absorbs its base points, a small one is a percentage", "[ClassicSpellValue]")
+{
+    CHECK(IsFlatShieldAmount(100000.0f));   // Prismatic Aegis 1291149
+    CHECK(IsFlatShieldAmount(4000.0f));     // 1220538
+    CHECK_FALSE(IsFlatShieldAmount(50.0f)); // 1249073
+    CHECK_FALSE(IsFlatShieldAmount(67.5f)); // 1295780
+}
