@@ -2707,6 +2707,9 @@ struct classic_boss_hyjal_elder_minderel : public ScriptedAI
 private:
     Creature* Alaro() const
     {
+        // the last argument asks for the living OR the dead one, never both: with false alone he never saw her healed and stayed out of the fight
+        if (Creature* alaro = me->FindNearestCreature(ClassicHyjalMinderel::NPC_ALARO, 60.0f, true))
+            return alaro;
         return me->FindNearestCreature(ClassicHyjalMinderel::NPC_ALARO, 60.0f, false);
     }
 
