@@ -51,6 +51,10 @@ namespace Playerbot::Raid {
         r.priority.push_back({ 270764, 5 });   // Druid of the Talon: Debilitate on Ala'ro until he dies, cannot be kicked
         r.priority.push_back({ 270731, 4 });   // Blackthorne Sentinel
         r.priority.push_back({ 270765, 3 });   // Druid of the Claw
+        // Lunar Rage 1306794 at half health of each Huntress: 15 s of hits every second, 12 y round her (client data). It killed twelve of
+        // the raid (hy_minderel, 28 Dec 2026). She stands still while she channels it.
+        r.avoidEnemyAura.push_back({ 254160, 1306794, 15.0f, Who::Anyone });
+        r.avoidEnemyAura.push_back({ 254161, 1306794, 15.0f, Who::Anyone });
 
         // SYLVESTRIS AND STORMWRAITH (257638, 250071). Ruination 1272973 is a curse on 8 players: after 10 s it takes about 10000 health
         // from each (client data; DBM: priority dispel). Left alone it killed five of the raid (hy_sylvestris, 28 Dec 2026). Rupture 1272982

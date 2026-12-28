@@ -19,3 +19,11 @@ UPDATE `creature_template_difficulty` SET `TypeFlags` = `TypeFlags` | 0x4001000 
 -- 4. Debilitate of the Druids of the Talon on Ala'ro: script with the damage DBM's numbers point to (see the script).
 DELETE FROM `spell_script_names` WHERE `spell_id` = 1307882;
 INSERT INTO `spell_script_names` (`spell_id`,`ScriptName`) VALUES (1307882,'classic_spell_hyjal_debilitate_alaro');
+
+-- 5. The adds of Elder Minderel had the health of the trash they were copied from (world 2026_12_17_87, INFERRED there), up to 12 times
+-- live, so every wave stayed alive until the raid was overrun. Read in the world first video (seconds 7140-7630): level 62, Blackthorne
+-- Sentinel 8.8K, Druid of the Talon 18.5K, Druid of the Claw 46.2K.
+UPDATE `creature_template_difficulty` SET `HealthModifier` = 1.9 WHERE `Entry` = 270731;
+UPDATE `creature_template_difficulty` SET `HealthModifier` = 4 WHERE `Entry` = 270764;
+UPDATE `creature_template_difficulty` SET `HealthModifier` = 10 WHERE `Entry` = 270765;
+UPDATE `creature_classic_level` SET `level_min` = 62, `level_max` = 62 WHERE `entry` IN (270731,270764,270765);
