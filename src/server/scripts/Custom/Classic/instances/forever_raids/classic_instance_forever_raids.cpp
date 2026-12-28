@@ -913,7 +913,8 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                 _events.ScheduleEvent(EVENT_FILLER, 2s);
                 _events.ScheduleEvent(EVENT_STARSURGE, 6s, 8s);
                 _events.ScheduleEvent(EVENT_MOONFIRE, 4s, 6s);
-                _events.ScheduleEvent(EVENT_INSECT_SWARM, 15s, 20s);
+                // World first video: the raid turns poison green 51 s after the pull, again 46 s and 139 s (3 x 46.5) after that.
+                _events.ScheduleEvent(EVENT_INSECT_SWARM, 51s);
                 break;
             case NPC_MAVE:
                 _events.ScheduleEvent(EVENT_FILLER, 2s);
@@ -1020,7 +1021,7 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                     break;
                 case EVENT_INSECT_SWARM:
                     DoCastVictim(SPELL_MASS_INSECT_SWARM);
-                    _events.Repeat(25s, 30s);
+                    _events.Repeat(46500ms);
                     break;
                 case EVENT_REJUVENATION:
                     DoCastSelf(SPELL_REJUVENATION);
