@@ -2546,7 +2546,7 @@ class classic_aura_hyjal_bandalar_thorns : public AuraScript
 // Elder Minderel, the Restoration of Ala'ro (encounter 3342), per the mobalytics guide of the live fight; ids, displays and
 // spell lists from Wowhead's WoW Forever NPC pages.
 // Phase 1: Minderel holds Ala'ro 250073 down. He is rooted, passive and takes 99% less damage (Debilitate 1288447). The raid
-//   heals Ala'ro (starts at 25%, no regeneration) to full while two Huntresses (Aelandra 254160, Sylandris 254161) fight them
+//   heals Ala'ro (starts at 30%, no regeneration) to full while two Huntresses (Aelandra 254160, Sylandris 254161) fight them
 //   and waves of adds come: Blackthorne Sentinels 270731, Druids of the Talon 270764 (channel Debilitate 1307882 on Ala'ro)
 //   and Druids of the Claw 270765 (Berserk 1331089: kite them). If Ala'ro dies the event fails and resets.
 // Phase 2 (Ala'ro at full health): Minderel fights. Faerie Fire 1288561 on the tank, Moonfire 1331079, Enfeeble 1288558 and
@@ -2554,8 +2554,8 @@ class classic_aura_hyjal_bandalar_thorns : public AuraScript
 //   1315286 (+25% fire damage taken).
 // Huntresses: Glaive 1288471, Lucent Beam 1300821, Lunar Rage 1306794 once at 50%; Strength of the Moon 1307848 (+15% damage)
 //   while the two stand within 30 yd of each other (live: keep them 30 yd apart).
-// INFERRED: Ala'ro's health and start at 25%, the wave make-up and timers (every 20 s in phase 1, 30 s in phase 2; two
-// Sentinels and a Talon; a Claw every 60.7 s is DBM's bear timer, first at 30 s), every spell timer, the Huntresses' spots (25 yd to his sides).
+// From DBM 12-18: 30% at the pull, two Talons every 29.9 s from 35.8 s, a Claw every 60.7 s from 63.4 s.
+// INFERRED: two Sentinels with each pair of Talons, the Huntresses' timers and their spots (25 yd to his sides).
 namespace ClassicHyjalMinderel
 {
 enum : uint32
@@ -2677,7 +2677,7 @@ struct classic_boss_hyjal_elder_minderel : public ScriptedAI
                     break;
                 case EVENT_WAVE:
                     SpawnWave();
-                    _events.Repeat(_phase == 1 ? 20s : 30s);
+                    _events.Repeat(29900ms);            // DBM 12-18: Debilitate every 29.9 s, by two druids
                     break;
                 case EVENT_FAERIE_FIRE:
                     DoCastVictim(SPELL_FAERIE_FIRE);
@@ -2719,8 +2719,8 @@ private:
             TEMPSUMMON_CORPSE_TIMED_DESPAWN, 15s);
         me->SummonCreature(ClassicHyjalMinderel::NPC_SYLANDRIS, me->GetFirstCollisionPosition(25.0f, -float(M_PI) / 2.0f),
             TEMPSUMMON_CORPSE_TIMED_DESPAWN, 15s);
-        _events.ScheduleEvent(EVENT_WAVE, 10s);
-        _events.ScheduleEvent(EVENT_CLAW, 30s);
+        _events.ScheduleEvent(EVENT_WAVE, 33800ms);     // DBM 12-18: the druids' first Debilitate at 35.8 s, they cast it 2 s after they come
+        _events.ScheduleEvent(EVENT_CLAW, 63400ms);     // DBM 12-18: first bear at 63.4 s
         _events.ScheduleEvent(EVENT_CHECK_ALARO, 1s);
     }
 
@@ -2743,7 +2743,8 @@ private:
     {
         ++_wave;
         float const angle = frand(0.0f, 2.0f * float(M_PI));
-        std::vector<uint32> wave = { ClassicHyjalMinderel::NPC_SENTINEL, ClassicHyjalMinderel::NPC_SENTINEL, ClassicHyjalMinderel::NPC_TALON };
+        std::vector<uint32> wave = { ClassicHyjalMinderel::NPC_SENTINEL, ClassicHyjalMinderel::NPC_SENTINEL, ClassicHyjalMinderel::NPC_TALON,
+            ClassicHyjalMinderel::NPC_TALON };
         for (size_t i = 0; i < wave.size(); ++i)
             me->SummonCreature(wave[i], me->GetFirstCollisionPosition(30.0f, angle + 0.25f * float(i)), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 15s);
     }
@@ -2770,7 +2771,7 @@ struct classic_npc_hyjal_alaro : public ScriptedAI
         _events.Reset();
         me->SetReactState(REACT_PASSIVE);
         me->SetRegenerateHealth(false);
-        me->SetHealth(me->CountPctFromMaxHealth(25));
+        me->SetHealth(me->CountPctFromMaxHealth(30));       // DBM 12-18: 30% at the pull
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
