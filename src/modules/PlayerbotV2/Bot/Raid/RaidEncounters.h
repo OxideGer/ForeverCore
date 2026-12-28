@@ -140,6 +140,10 @@ constexpr uint32_t kImpendingDoomDispelOrders = 3;
 // maxOrders: at most this many dispel orders per plan for the aura (each cast costs the mana a heal would); 0 = no cap of its own.
 struct Dispel { uint32_t aura; DispelKind kind; bool urgent = false; int hurtBelowPct = 0; uint32_t maxOrders = 0; };
 
+// While one of <enemies> is alive and fighting, up to <healers> of the raid's healers heal the friendly creature <ally> until it is at full health
+// (Minderel's Ala'ro: the fight goes on only once she is healed). The healers left over keep the raid alive.
+struct HealAlly { std::vector<uint32_t> enemies; uint32_t ally; uint32_t healers; };
+
 // The group coordinator's crowd control (icon marks, the automatic picks) never holds this enemy in this raid. For an enemy the fight is
 // better off killed than held (Lucifron's Flamewaker Protectors: the mage sheep, the raid loses a target and the Protector's Dominate
 // Mind still lands).
@@ -383,6 +387,7 @@ struct RaidRules
     std::vector<StandByAura> standByAura;
     std::vector<Dispel> dispel;
     std::vector<PurgeEnemy> purge;
+    std::vector<HealAlly> healAlly;
     std::vector<CrowdControl> crowdControl;
     std::vector<NoControl> noControl;
     std::vector<Priority> priority;
