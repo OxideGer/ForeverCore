@@ -2261,7 +2261,8 @@ class classic_spell_hyjal_basaltus_boulder_toss : public SpellScript
 // Possession 1287664 (+5% damage done, +20% damage taken) and the fight goes on; her health stays where the raid left it.
 // Gharalis's spells and timers are the ones from world 2026_12_12_81 (DBM first casts): Rotting Spit 1263726, Boiling
 // Scream 1263086, Reeking Miasma 1298627 (at his target, world 2026_12_12_86), Vicious Bite 1263129. The spirit casts Piercing
-// Wail 1287735 (stun around her) every 10-12 s (INFERRED).
+// Wail 1287735 (the whole raid stunned for 8 s) once, when she comes out: in the world first video her health stands still for 8 s
+// and then falls evenly until she is at 40% (0:57:57 to 0:58:27).
 // Left out (no data): the opening with four Pearls of Elune collected under water past Underdusk Frenzy packs.
 struct classic_boss_hyjal_gharalis : public ScriptedAI
 {
@@ -2461,7 +2462,7 @@ struct classic_npc_hyjal_kathris_spirit : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        _events.ScheduleEvent(EVENT_PIERCING_WAIL, 5s, 7s);
+        _events.ScheduleEvent(EVENT_PIERCING_WAIL, 500ms);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -2500,10 +2501,7 @@ struct classic_npc_hyjal_kathris_spirit : public ScriptedAI
             return;
 
         if (_events.ExecuteEvent() == EVENT_PIERCING_WAIL)
-        {
             DoCastSelf(SPELL_PIERCING_WAIL);
-            _events.Repeat(10s, 12s);
-        }
     }
 
 private:
