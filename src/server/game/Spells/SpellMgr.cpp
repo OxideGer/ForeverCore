@@ -4605,6 +4605,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AuraInterruptFlags &= ~SpellAuraInterruptFlags::EnteringCombat;
     });
 
+    // Hyjal Summit, Council of Thorns: each of the four puts Emerald Communion on the other three, so that all damage reaches all four.
+    // Without this the aura of one member replaced that of the others and the damage was copied to a single member only.
+    ApplySpellFix({ 1289122 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx3 |= SPELL_ATTR3_DOT_STACKING_RULE;
+    });
+
     // Hyjal Summit, Anara Chillwind: Singularity looks for a marker creature our data does not have; it takes the spot from
     // spell_target_position instead (the middle of her platform)
     ApplySpellFix({ 1293989 }, [](SpellInfo* spellInfo)
