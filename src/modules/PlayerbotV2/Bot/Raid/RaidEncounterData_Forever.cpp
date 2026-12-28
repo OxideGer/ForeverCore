@@ -45,6 +45,10 @@ namespace Playerbot::Raid {
         // leather in one try (hy_council, 28 Dec 2026).
         r.priority.push_back({ 275929, 4 });
 
+        // ELDER MINDEREL (253861). The Restoration of Ala'ro 250073: she starts at a quarter of her health, the adds hit her, and he fights only
+        // once she is healed to full. The world first raid put four healers on her.
+        r.healAlly.push_back({ 253861, 250073, 4 });
+
         // SYLVESTRIS AND STORMWRAITH (257638, 250071). Ruination 1272973 is a curse on 8 players: after 10 s it takes about 10000 health
         // from each (client data; DBM: priority dispel). Left alone it killed five of the raid (hy_sylvestris, 28 Dec 2026). Rupture 1272982
         // is his 60 degree cone, Lightning Aura 1307008 hurts everybody within 10 y of him every 2 s.
@@ -63,9 +67,10 @@ namespace Playerbot::Raid {
         // He is rooted, so whoever holds him stands on one spot, away from the raid's side of the platform. Without it the tank that
         // took over from the flank turned the breath onto twelve of the raid.
         r.tankSpot.push_back({ 250078, 250078, 0.0f, 3.0f, true, -5035.0f, 5056.0f, 0.0f });
-        // Emerald Lightning 1270262 jumps to 20 players, each jump 20 percent harder (client data).
-        r.spread.push_back({ 250078, 10.0f, Who::Ranged });
-        r.spread.push_back({ 250078, 10.0f, Who::Healer });
+        // Emerald Lightning 1270262 jumps to 20 players, each jump 20 percent harder (client data). A jump reaches 10 y plus both combat
+        // reaches, 13 y. With 10 y between them it killed nine (hy_nythus, 28 Dec 2026).
+        r.spread.push_back({ 250078, 13.0f, Who::Ranged });
+        r.spread.push_back({ 250078, 13.0f, Who::Healer });
         // Crushing Brambles: each held player's bramble (257210) kills them with a 20 s cast unless the raid kills it first.
         r.priority.push_back({ 257210, 7 });
         r.noTank.push_back(257210);

@@ -63,6 +63,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellFamily.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
@@ -4739,6 +4740,45 @@ void ElectDispels(Election& e)
     }
 }
 
+// HealAlly: the same healers every plan (the last of the raid by guid that reach the ally), so each finishes its cast and starts the next
+// one on her. A big heal first: her health is many times a player's, mana is what runs out.
+void ElectAllyHeals(Election& e)
+{
+    static uint32_t const kBigHeals[] = { 2060, 635, 331, 5185, 2054, 2050 };
+    for (HealAlly const& rule : e.plan.rules->healAlly)
+        for (Unit* enemy : e.plan.enemies)
+        {
+            if (enemy->GetEntry() != rule.enemy)
+                continue;
+            Creature* ally = enemy->FindNearestCreature(rule.ally, 80.0f, true);
+            if (!ally || ally->IsFullHealth())
+                break;
+            uint32_t given = 0;
+            for (auto m = e.plan.members.rbegin(); m != e.plan.members.rend() && given < rule.healers; ++m)
+            {
+                if (!m->bot || !m->healer || e.busy.count(m->p->GetGUID().GetCounter()))
+                    continue;
+                for (uint32_t const base : kBigHeals)
+                {
+                    uint32_t const spell = KnownRank(m->p, SpellFamily::Ranks(base));
+                    if (!Ready(m->p, spell, ally, false))
+                        continue;
+                    RaidOrder* o = e.OrderOf(m->p);
+                    if (!o)
+                        break;
+                    o->cast_kind = RaidOrder::CastKind::Prepare;
+                    o->cast_spell = spell;
+                    o->cast_target = ally->GetGUID();
+                    e.busy.insert(m->p->GetGUID().GetCounter());
+                    e.dump << "  " << m->p->GetName() << ": heal " << spell << " -> " << ally->GetName() << " (" << int(ally->GetHealthPct()) << "%)\n";
+                    ++given;
+                    break;
+                }
+            }
+            break;
+        }
+}
+
 void ElectPurges(Election& e, ObjectGuid killFocus)
 {
     Plan& plan = e.plan;
@@ -7303,6 +7343,7 @@ void Brain::Update(uint32_t now_ms)
         ElectRetaunt(e);
         ElectBerserkerDance(e);
         ElectDispels(e);
+        ElectAllyHeals(e);
         ElectPurges(e, CoordinatorFocus(plan.groupLow, plan.mapId));
         ElectCrowdControl(e, tankTargets, CoordinatorFocus(plan.groupLow, plan.mapId));
         PublishTargets(plan, next, CoordinatorFocus(plan.groupLow, plan.mapId));
