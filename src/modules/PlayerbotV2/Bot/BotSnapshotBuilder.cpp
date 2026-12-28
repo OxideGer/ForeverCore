@@ -8924,7 +8924,30 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                     // which is the conservative radius we want the bot to
                     // clear.
                     SpellInfo const* si = sSpellMgr->GetSpellInfo(at->GetSpellId(), DIFFICULTY_NONE);
-                    if (!isHostileGround(si, at->GetCaster()))
+                    // An effect that fills the whole room is no puddle to step out of (Nythus' Unstable Dream 1270643, 60 y, which
+                    // even strengthens the raid): bots walked for its edge and stopped fighting (hy_nythus, 28 Dec 2026).
+                    if (at->GetMaxSearchRadius() >= 50.0f)
+                        continue;
+                    AreaTriggerTemplate const* att = at->GetTemplate();
+                    // what the template's actions do to an enemy that walks in
+                    bool action_hurts = false;
+                    if (att)
+                        for (AreaTriggerAction const& act : att->Actions)
+                        {
+                            if (act.ActionType != AREATRIGGER_ACTION_CAST &&
+                                act.ActionType != AREATRIGGER_ACTION_ADDAURA)
+                                continue;
+                            if (act.TargetType != AREATRIGGER_ACTION_USER_ANY &&
+                                act.TargetType != AREATRIGGER_ACTION_USER_ENEMY)
+                                continue;
+                            if (SpellHurtsInArea(sSpellMgr->GetSpellInfo(act.Param, DIFFICULTY_NONE)))
+                            { action_hurts = true; break; }
+                        }
+                    // A spell that only puts the trigger down counts as positive (Elder Sendariel's Hurricane 1289129: the raid stood
+                    // in it and eight bots died, hy_council 28 Dec 2026): then the action decides, for a trigger of an enemy.
+                    Unit* const at_caster = at->GetCaster();
+                    if (!isHostileGround(si, at_caster) &&
+                        !(action_hurts && at_caster && !at_caster->IsFriendlyTo(p)))
                         continue;
                     const float dx = at->GetPositionX() - p->GetPositionX();
                     const float dy = at->GetPositionY() - p->GetPositionY();
@@ -8934,25 +8957,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                     // (the data-driven AT shape). A scripted AT (no
                     // actions - AreaTriggerAI applies the effect) is taken
                     // on the hostile-non-positive verdict above.
-                    bool at_hurts = SpellHurtsInArea(si);
-                    if (!at_hurts)
-                    {
-                        AreaTriggerTemplate const* att = at->GetTemplate();
-                        if (!att || att->Actions.empty())
-                            at_hurts = true;
-                        else
-                            for (AreaTriggerAction const& act : att->Actions)
-                            {
-                                if (act.ActionType != AREATRIGGER_ACTION_CAST &&
-                                    act.ActionType != AREATRIGGER_ACTION_ADDAURA)
-                                    continue;
-                                if (act.TargetType != AREATRIGGER_ACTION_USER_ANY &&
-                                    act.TargetType != AREATRIGGER_ACTION_USER_ENEMY)
-                                    continue;
-                                if (SpellHurtsInArea(sSpellMgr->GetSpellInfo(act.Param, DIFFICULTY_NONE)))
-                                { at_hurts = true; break; }
-                            }
-                    }
+                    bool const at_hurts = SpellHurtsInArea(si) || action_hurts || !att || att->Actions.empty();
                     haz_by_dist.push_back({ dx*dx + dy*dy + dz*dz,
                         at->GetPositionX(), at->GetPositionY(), at->GetPositionZ(),
                         at->GetMaxSearchRadius(), at->GetGUID(),

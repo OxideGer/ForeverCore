@@ -684,6 +684,13 @@ void ApplyKeepOut(Plan const& plan, Member const& self, std::vector<Circle> cons
 
 AvoidFrontal const* FrontRule(RaidRules const& rules, Plan const& plan, Member const& self, Unit const* enemy);
 
+// Whether a cone rule applies to <self>. An OffTank cone means every tank that does not hold this enemy now, the raid's main tank
+// included: after a tank swap the holder stays in front and the other one leaves (Nythus' Breath of Decay).
+bool ConeFor(AvoidFrontal const& rule, Plan const& plan, Member const& self, Unit const* enemy)
+{
+    return rule.who == Who::OffTank ? self.tank && enemy->GetVictim() != self.p : Matches(rule.who, self, plan.mainTank);
+}
+
 // No raid move walks through the front arc of an enemy with a cone rule (Onyxia's Flame Breath, 120 degrees): a bot back from a fear stands
 // anywhere, and the straight walk to a slot, a post or a target may run through the breath (all eight deaths of a 405 s kill
 // came 3-27 s after a roar). A move whose straight line crosses the widened arc is dropped, and the bot waits on its flank; the ways out of
@@ -1490,11 +1497,11 @@ Brain::MoveContext BuildMoveContext(Plan const& plan, Member const& self, std::v
     constexpr float kApexGap = 4.0f;
     for (AvoidFrontal const& rule : plan.rules->avoidFrontal)
     {
-        if (!Matches(rule.who, self, plan.mainTank))
-            continue;
         float const s = std::sin(std::min(ConeEdgeDeg(rule), 89.0f) * (float(M_PI) / 180.0f));
         for (Unit* enemy : plan.enemies)
         {
+            if (!ConeFor(rule, plan, self, enemy))
+                continue;
             // A flying enemy has no ground cone (Onyxia's phase 2: she circles the cave and turns every waypoint).
             if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || Airborne(enemy) || !InPhase(enemy, rule.hpMax, rule.hpMin))
                 continue;
@@ -2086,7 +2093,7 @@ bool InAnyLiveCone(RaidRules const& rules, Plan const& plan, Member const& self,
 {
     for (AvoidFrontal const& rule : rules.avoidFrontal)
     {
-        if (rule.enemy != enemy->GetEntry() || !Matches(rule.who, self, plan.mainTank) || !InPhase(enemy, rule.hpMax, rule.hpMin))
+        if (rule.enemy != enemy->GetEntry() || !ConeFor(rule, plan, self, enemy) || !InPhase(enemy, rule.hpMax, rule.hpMin))
             continue;
         if (Dist2D(x, y, enemy->GetPositionX(), enemy->GetPositionY()) > rule.radius)
             continue;
@@ -2102,7 +2109,7 @@ bool InAnyLiveCone(RaidRules const& rules, Plan const& plan, Member const& self,
 AvoidFrontal const* FrontRule(RaidRules const& rules, Plan const& plan, Member const& self, Unit const* enemy)
 {
     for (AvoidFrontal const& rule : rules.avoidFrontal)
-        if (rule.enemy == enemy->GetEntry() && rule.facingOffsetDeg == 0.0f && Matches(rule.who, self, plan.mainTank) &&
+        if (rule.enemy == enemy->GetEntry() && rule.facingOffsetDeg == 0.0f && ConeFor(rule, plan, self, enemy) &&
             InPhase(enemy, rule.hpMax, rule.hpMin))
             return &rule;
     return nullptr;
@@ -3138,11 +3145,11 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
         // A tank hitting a boss no taunt reaches while another tank holds him (the threat it builds for when his tank dies, PublishTargets) is
         // no tank of his: it keeps out of his cones as the rest of the raid does.
         bool const sideTank = self.tank && rule.who == Who::NonTank;
-        if (!sideTank && !Matches(rule.who, self, plan.mainTank))
-            continue;
         for (Unit* enemy : plan.enemies)
         {
             if (enemy->GetEntry() != rule.enemy || Airborne(enemy) || !InPhase(enemy, rule.hpMax, rule.hpMin))
+                continue;
+            if (!sideTank && !ConeFor(rule, plan, self, enemy))
                 continue;
             if (sideTank && (bot->GetVictim() != enemy || enemy->GetVictim() == bot || !TauntImmune(enemy)))
                 continue;

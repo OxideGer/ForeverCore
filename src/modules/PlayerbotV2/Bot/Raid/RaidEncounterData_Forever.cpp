@@ -19,16 +19,81 @@ namespace Playerbot::Raid {
                      250082, 250083, 250084, 250085,     // the Council of Thorns
                      250078, 250079 };                   // Nythus, the Wild King
 
+        // BANDALAR (249790). Wild Slash 1250494: a 60 degree cone, 15 y deep (client data), 4900 to everyone in it. Only his tank stands there
+        // (hy_bandalar, 28 Dec 2026: it hit up to six bots at once and killed five).
+        r.avoidFrontal.push_back({ 249790, 17.0f, 30.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 12.0f });
+        r.avoidFrontal.push_back({ 249790, 17.0f, 30.0f, Who::OffTank, 0.0f, 100.0f, 0.0f, true, 12.0f });
+
+        // ANCIENT OF DECAY (250076). Rotting Breath 1258572: a 120 degree cone, 15 y deep (client data): his tank stands there alone.
+        r.avoidFrontal.push_back({ 250076, 17.0f, 60.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+        r.avoidFrontal.push_back({ 250076, 17.0f, 60.0f, Who::OffTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+
+        // TIME-LOST BATTALION. The allies they call die first: they are small, and the raid of the world first video did the same.
+        r.priority.push_back({ 8387221, 4 });   // Druid of the Claw
+        r.priority.push_back({ 8387222, 4 });   // Treant Sapling
+        r.priority.push_back({ 8387223, 4 });   // Dryad
+        r.priority.push_back({ 8387224, 4 });   // Archer
+        r.priority.push_back({ 8387225, 4 });   // Huntress
+
+        // OLD GLOOMLURKER (250070). The Mist-Forgotten Horror hurts the whole raid every 2 s and heals him: everybody switches to it.
+        r.priority.push_back({ 257495, 6 });
+
+        // ANARA CHILLWIND (249787). Singularity 1293989: 25 yd round the middle of her platform for 15 s, a hidden marker stands there.
+        r.avoidCreature.push_back({ 8387226, 27.0f, Who::Anyone });
+
+        // COUNCIL OF THORNS. Six Treants 275929 every 33.5 s fall on a random player and live 30 s: they killed seven bots of the cloth and
+        // leather in one try (hy_council, 28 Dec 2026).
+        r.priority.push_back({ 275929, 4 });
+
+        // SYLVESTRIS AND STORMWRAITH (257638, 250071). Ruination 1272973 is a curse on 8 players: after 10 s it takes about 10000 health
+        // from each (client data; DBM: priority dispel). Left alone it killed five of the raid (hy_sylvestris, 28 Dec 2026). Rupture 1272982
+        // is his 60 degree cone, Lightning Aura 1307008 hurts everybody within 10 y of him every 2 s.
+        r.dispel.push_back({ 1272973, DispelKind::Curse, true });
+        r.avoidFrontal.push_back({ 250071, 12.0f, 30.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+        r.avoidEnemy.push_back({ 250071, 16.0f, Who::Ranged });
+        r.avoidEnemy.push_back({ 250071, 16.0f, Who::Healer });
+
         // NYTHUS (250078). Breath of Decay 1315237: a 90 degree cone, 40 y deep, nature damage plus a stacking debuff (client data). Only
         // his tank stands in front of him; bots stood in it and died to it (hy_nythus, 28 Dec 2026).
         r.avoidFrontal.push_back({ 250078, 42.0f, 45.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+        // The debuff makes the next breath hit 60 percent harder and runs 30 s, the breath comes every 17 s: the clean tank takes him after
+        // each one, and the tank that does not hold him stands clear of the cone.
+        r.avoidFrontal.push_back({ 250078, 42.0f, 45.0f, Who::OffTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+        r.tankSwap.push_back({ 250078, 1315237, 1 });
+        // He is rooted, so whoever holds him stands on one spot, away from the raid's side of the platform. Without it the tank that
+        // took over from the flank turned the breath onto twelve of the raid.
+        r.tankSpot.push_back({ 250078, 250078, 0.0f, 3.0f, true, -5035.0f, 5056.0f, 0.0f });
+        // Emerald Lightning 1270262 jumps to 20 players, each jump 20 percent harder (client data).
+        r.spread.push_back({ 250078, 10.0f, Who::Ranged });
+        r.spread.push_back({ 250078, 10.0f, Who::Healer });
         // Crushing Brambles: each held player's bramble (257210) kills them with a 20 s cast unless the raid kills it first.
         r.priority.push_back({ 257210, 7 });
         r.noTank.push_back(257210);
 
+        // KATHRIS THE HAUNTED (250077). Soul Rip 1269555 / 1286298 / 1286299 marks 5, 8, then 10 players for 5 s: each second it hurts
+        // everybody within 5 y, and at the end it takes 30 percent of their health from everybody within 5 y (client data). Marked bots that
+        // stood together killed nine of the raid in one second (hy_kathris, 28 Dec 2026).
+        r.carrierRun.push_back({ 1269555, 8.0f, Who::NonTank });
+        r.carrierRun.push_back({ 1286298, 8.0f, Who::NonTank });
+        r.carrierRun.push_back({ 1286299, 8.0f, Who::NonTank });
+        r.spread.push_back({ 250077, 7.0f, Who::Ranged });
+        r.spread.push_back({ 250077, 7.0f, Who::Healer });
+
         // THE WILD KING (250079), spider form: a Silken Tomb web (256746) holds a player until it is killed.
         r.priority.push_back({ 256746, 7 });
         r.noTank.push_back(256746);
+        // Chain Lightning 1269904 jumps to 15 players, each jump 30 percent harder (client data). A jump reaches 10 y plus both combat
+        // reaches, 13 y: with 10 y between them it ran through the ranged into the melee and killed eight (hy_wildking, 28 Dec 2026).
+        r.spread.push_back({ 250079, 14.0f, Who::Ranged });
+        r.spread.push_back({ 250079, 14.0f, Who::Healer });
+        r.avoidEnemy.push_back({ 250079, 20.0f, Who::Ranged });
+        r.avoidEnemy.push_back({ 250079, 20.0f, Who::Healer });
+        // Wild Spirits 256654 run at one player and explode (1269508, 10 y): killed on the way. Dire Laceration 1269603 (bleed, half the
+        // healing, 30 s) stacks on the tank. Malignancy 1269624 is a poison.
+        r.priority.push_back({ 256654, 5, Who::Ranged });
+        r.noTank.push_back(256654);
+        r.tankSwap.push_back({ 250079, 1269603, 2 });
+        r.dispel.push_back({ 1269624, DispelKind::Poison });
     }
 
     void RegisterBarrowDeeps(RaidRules& r)

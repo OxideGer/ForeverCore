@@ -44,6 +44,7 @@
 #include "Unit.h"
 #include "classic_dungeon_encounter_tracker.h"
 #include "Containers.h"
+#include "CreatureTextMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "AreaTrigger.h"
@@ -803,8 +804,9 @@ void RemoveAuraFromPlayers(Creature* me, std::initializer_list<uint32> spellIds)
 // Spells and timers (INFERRED, client spells only):
 //   Sendariel: Barkskin 1289128 (-75% damage taken, 30 s) on one member from 10 s, then every 20 s (live; with the shared
 //              pool the raid switches to another member); Entangling Roots 1281781 on a random player every 18-22 s; Hurricane
-//              1289129 (area trigger, 45 nature every 2 s and -50% speed) at a random player every 28-32 s; Force of Nature:
-//              6 Treants (275929, live count) at a random player every 35-40 s, gone 30 s later.
+//              1289129 (area trigger, 45 nature every 2 s and -50% speed) at a random player every 33.5 s (world first video,
+//              https://www.youtube.com/watch?v=x1_Rr0X6v10&t=11180); Force of Nature: 6 Treants (275929, live count) at a
+//              random player after 26 s and every 33.5 s (video), gone 30 s later.
 //   Starsong:  Arcane Wrath 1280471 at her target as filler, Starsurge 1280472 every 8-10 s, Moonfire 1280468 on a random
 //              player every 12-15 s, Mass Insect Swarm 1289133 (raid damage over time) every 25-30 s.
 //   Mave:      Sunfire 1280669 at her target as filler, Rejuvenation 1280564 on the council every 15-18 s, Tranquility 1280634
@@ -903,8 +905,8 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
         {
             case NPC_SENDARIEL:
                 _events.ScheduleEvent(EVENT_ROOTS, 10s, 14s);
-                _events.ScheduleEvent(EVENT_HURRICANE, 16s, 20s);
-                _events.ScheduleEvent(EVENT_FORCE_OF_NATURE, 25s, 30s);
+                _events.ScheduleEvent(EVENT_HURRICANE, 36s);
+                _events.ScheduleEvent(EVENT_FORCE_OF_NATURE, 26s);
                 _events.ScheduleEvent(EVENT_BARKSKIN, 10s);
                 break;
             case NPC_STARSONG:
@@ -984,13 +986,13 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                 case EVENT_HURRICANE:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
                         me->CastSpell(target->GetPosition(), SPELL_HURRICANE, CastSpellExtraArgs());
-                    _events.Repeat(28s, 32s);
+                    _events.Repeat(33500ms);
                     break;
                 case EVENT_FORCE_OF_NATURE:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
                         for (uint8 i = 0; i < 6; ++i)
                             me->SummonCreature(NPC_THORNS_TREANT, target->GetRandomNearPosition(5.0f), TEMPSUMMON_TIMED_DESPAWN, 30s);
-                    _events.Repeat(35s, 40s);
+                    _events.Repeat(33500ms);
                     break;
                 case EVENT_BARKSKIN:
                 {
@@ -1240,7 +1242,8 @@ struct classic_boss_hyjal_sylvestris_stormwraith : public ScriptedAI
 
     void JustDied(Unit* killer) override
     {
-        if (Creature* partner = me->FindNearestCreature(IsSylvestris() ? NPC_STORMWRAITH : NPC_SYLVESTRIS, 120.0f))
+        // any distance: a partner out of reach would stay alive, and the encounter would not count
+        if (Creature* partner = me->FindNearestCreature(IsSylvestris() ? NPC_STORMWRAITH : NPC_SYLVESTRIS, 500.0f))
             Unit::Kill(killer ? killer : me, partner);
     }
 
@@ -1335,12 +1338,16 @@ private:
 
 // The Wild King (encounter 3349): Valdrus Blackthorne 250079 (live id from Wowhead's Forever NPC page, 17 Dec; was stand-in
 // 8387015). His client spells give the fight; the phases follow the mobalytics guide of the live fight:
+//   Timeline measured on the kill video of the live fight (cast bar of the boss frame): he starts as a man and casts Cosmic Wrath
+//     1270178 on his target for 20 s, then the first form (3 s cast). After each form he is a man again: 11 to 12 s of Cosmic Wrath,
+//     or 3 s of Dreamfall or Convoke when their health mark was passed, then the next form.
 //   Phase 1 (100-45%): animal forms of 30 s in random order, never the same twice in a row: Dread Raven 1268774 (Dreadful
 //     Screech 1269585 fear about 15 s in), Spider 1268815 (Malignancy 1269624 on the raid, Silken Tomb 1269767 cocoons on two
 //     non-tanks near the end of the form; the web 256746 must be killed to free them), Thunder Lizard 1268826 (Savage Slam:
-//     charges a random player, then 1269877 hits and stuns everyone within 8 yd; Chain Lightning 1269904).
+//     charges a random player, casts 1269868 for 3 s, then 1269877 hits and stuns everyone within 15 yd, 13 and 23 s into the
+//     form; Chain Lightning 1269904, on a player away from him: the video shows no chain through the melee group).
 //     From 85%: Dreamfall 1269185 on the raid every 2 s, to the end. From 65%: Convoke the Spirits, a Wild Spirit 256654 every
-//     8 s from the edge of the room that fixates a player and detonates (1269508) on reaching them.
+//     10 s (aura 1269910) from the edge of the room that fixates a player and detonates (1269508) on reaching them.
 //   Phase 2 (45%): Wild Form 1269150 (15 s cast, Kingly Conviction 1294510 makes him immune while he casts), permanent; he
 //     keeps Malignancy, Screech, Dire Laceration and Chain Lightning, and Assimilation drops 3 pools (1269525) that drain
 //     players to heal him.
@@ -1365,11 +1372,16 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         SPELL_DIRE_LACERATION   = 1269603,
         SPELL_MALIGNANCY        = 1269624,
         SPELL_SILKEN_TOMB       = 1269767,
+        SPELL_SAVAGE_SLAM_CAST  = 1269868,
         SPELL_SAVAGE_SLAM       = 1269877,
         SPELL_CHAIN_LIGHTNING   = 1269904,
+        SPELL_COSMIC_WRATH      = 1270178,
         SPELL_BERSERK           = 1289125,
 
         EVENT_NEXT_FORM = 1,
+        EVENT_FORM_OVER,
+        EVENT_COSMIC_WRATH,
+        EVENT_SAVAGE_SLAM_HIT,
         EVENT_WILD_FORM_CAST,
         EVENT_WILD_FORM_DONE,
         EVENT_CONVOKE,
@@ -1406,31 +1418,27 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         _lastAnimalForm = FORM_NONE;
         _wildRotation = 0;
         _wildFormStarted = false;
-        _dreamfallStarted = false;
-        _convokeStarted = false;
+        _dreamfall = MARK_AHEAD;
+        _convoke = MARK_AHEAD;
     }
 
     void JustEngagedWith(Unit* who) override
     {
         ScriptedAI::JustEngagedWith(who);
         DoZoneInCombat();
-        _events.ScheduleEvent(EVENT_NEXT_FORM, 1s);
+        _events.ScheduleEvent(EVENT_COSMIC_WRATH, 500ms);
+        _events.ScheduleEvent(EVENT_NEXT_FORM, 20s);
         _events.ScheduleEvent(EVENT_LACERATION, 8s, 10s);
         _events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
     {
-        if (!_dreamfallStarted && me->HealthBelowPctDamaged(85, damage))
-        {
-            _dreamfallStarted = true;
-            _events.ScheduleEvent(EVENT_DREAMFALL, 1s);
-        }
-        if (!_convokeStarted && me->HealthBelowPctDamaged(65, damage))
-        {
-            _convokeStarted = true;
-            _events.ScheduleEvent(EVENT_CONVOKE, 1s);
-        }
+        // both wait until the running form is over (video: 85% passed in the first form, Dreamfall right after it)
+        if (_dreamfall == MARK_AHEAD && me->HealthBelowPctDamaged(85, damage))
+            _dreamfall = MARK_PASSED;
+        if (_convoke == MARK_AHEAD && me->HealthBelowPctDamaged(65, damage))
+            _convoke = MARK_PASSED;
         if (!_wildFormStarted && me->HealthBelowPctDamaged(45, damage))
         {
             _wildFormStarted = true;
@@ -1455,13 +1463,9 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         if (id != POINT_SAVAGE_SLAM)
             return;
 
-        std::list<Player*> players;
-        me->GetPlayerListInGrid(players, 8.0f);
-        for (Player* player : players)
-            if (!player->IsGameMaster())
-                me->CastSpell(player, SPELL_SAVAGE_SLAM, true);
-        if (Unit* victim = me->GetVictim())
-            me->GetMotionMaster()->MoveChase(victim);
+        // the 3 s cast bar is the time to get out of the 15 yd
+        DoCastSelf(SPELL_SAVAGE_SLAM_CAST);
+        _events.ScheduleEvent(EVENT_SAVAGE_SLAM_HIT, 3s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -1491,8 +1495,29 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                 case EVENT_NEXT_FORM:
                     NextAnimalForm();
                     break;
+                case EVENT_FORM_OVER:
+                    ClearFormEvents();
+                    RemoveAnimalForms();
+                    _form = FORM_NONE;
+                    if (StartPassedMark())
+                        _events.ScheduleEvent(EVENT_NEXT_FORM, 3500ms);
+                    else
+                    {
+                        _events.ScheduleEvent(EVENT_COSMIC_WRATH, 500ms);
+                        _events.ScheduleEvent(EVENT_NEXT_FORM, 11500ms);
+                    }
+                    break;
+                case EVENT_COSMIC_WRATH:
+                    // 10 mana in the client data, and he has none here
+                    DoCastVictim(SPELL_COSMIC_WRATH, CastSpellExtraArgs(TRIGGERED_IGNORE_POWER_COST));
+                    _events.Repeat(2500ms);
+                    break;
                 case EVENT_WILD_FORM_CAST:
                     _events.CancelEvent(EVENT_NEXT_FORM);
+                    _events.CancelEvent(EVENT_FORM_OVER);
+                    _events.CancelEvent(EVENT_COSMIC_WRATH);
+                    // a raid that is faster than the forms still gets both for the second phase
+                    while (StartPassedMark());
                     ClearFormEvents();
                     RemoveAnimalForms();
                     _form = FORM_NONE;
@@ -1514,7 +1539,7 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                 case EVENT_CONVOKE:
                     // from the edge of the fight: 20-30 yd out (INFERRED, kept on his platform)
                     me->SummonCreature(NPC_WILD_SPIRIT, me->GetRandomNearPosition(frand(20.0f, 30.0f)), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5s);
-                    _events.Repeat(8s);
+                    _events.Repeat(10s);
                     break;
                 case EVENT_LACERATION:
                     DoCastVictim(SPELL_DIRE_LACERATION);
@@ -1537,10 +1562,23 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
                         me->GetMotionMaster()->MoveCharge(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), SPEED_CHARGE, POINT_SAVAGE_SLAM, true);
                     break;
+                case EVENT_SAVAGE_SLAM_HIT:
+                {
+                    std::list<Player*> players;
+                    me->GetPlayerListInGrid(players, 15.0f);
+                    for (Player* player : players)
+                        if (!player->IsGameMaster())
+                            me->CastSpell(player, SPELL_SAVAGE_SLAM, true);
+                    if (Unit* victim = me->GetVictim())
+                        me->GetMotionMaster()->MoveChase(victim);
+                    break;
+                }
                 case EVENT_CHAIN_LIGHTNING:
                     if (_form == FORM_LIZARD || _form == FORM_WILD)
                     {
-                        DoCastVictim(SPELL_CHAIN_LIGHTNING);
+                        // someone more than 10 yd away (INFERRED, see above), his own target only when all stand close
+                        Unit* target = SelectTarget(SelectTargetMethod::Random, 0, -10.0f, true);
+                        DoCast(target ? target : me->GetVictim(), SPELL_CHAIN_LIGHTNING);
                         _events.Repeat(9s, 11s);
                     }
                     break;
@@ -1574,10 +1612,34 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
     }
 
 private:
+    enum HealthMark : uint8
+    {
+        MARK_AHEAD,
+        MARK_PASSED,
+        MARK_STARTED
+    };
+
+    // Dreamfall and Convoke the Spirits run to the end of the fight once started; both have a 3 s cast in the video.
+    bool StartPassedMark()
+    {
+        if (_dreamfall == MARK_PASSED)
+        {
+            _dreamfall = MARK_STARTED;
+            _events.ScheduleEvent(EVENT_DREAMFALL, 3s);
+            return true;
+        }
+        if (_convoke == MARK_PASSED)
+        {
+            _convoke = MARK_STARTED;
+            _events.ScheduleEvent(EVENT_CONVOKE, 3s);
+            return true;
+        }
+        return false;
+    }
+
     void NextAnimalForm()
     {
-        ClearFormEvents();
-        RemoveAnimalForms();
+        _events.CancelEvent(EVENT_COSMIC_WRATH);
 
         std::vector<Form> choices;
         for (Form form : { FORM_RAVEN, FORM_SPIDER, FORM_LIZARD })
@@ -1589,22 +1651,23 @@ private:
         switch (_form)
         {
             case FORM_RAVEN:
-                DoCastSelf(SPELL_RAVEN_FORM, true);
-                _events.ScheduleEvent(EVENT_SCREECH, 15s);
+                DoCastSelf(SPELL_RAVEN_FORM);
+                _events.ScheduleEvent(EVENT_SCREECH, 18s);
                 break;
             case FORM_SPIDER:
-                DoCastSelf(SPELL_SPIDER_FORM, true);
-                _events.ScheduleEvent(EVENT_MALIGNANCY, 6s);
-                _events.ScheduleEvent(EVENT_SILKEN_TOMB, 24s);
+                DoCastSelf(SPELL_SPIDER_FORM);
+                _events.ScheduleEvent(EVENT_MALIGNANCY, 9s);
+                _events.ScheduleEvent(EVENT_SILKEN_TOMB, 27s);
                 break;
             default:
-                DoCastSelf(SPELL_LIZARD_FORM, true);
-                _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 6s);
-                _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 3s);
-                _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 21s);
+                DoCastSelf(SPELL_LIZARD_FORM);
+                _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 6s);
+                _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 16s);
+                _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 26s);
                 break;
         }
-        _events.ScheduleEvent(EVENT_NEXT_FORM, 30s);
+        // 3 s cast and 30 s of the form; the times above count from the start of the cast as well
+        _events.ScheduleEvent(EVENT_FORM_OVER, 33s);
     }
 
     void ClearFormEvents()
@@ -1635,8 +1698,8 @@ private:
     Form _lastAnimalForm = FORM_NONE;
     uint32 _wildRotation = 0;
     bool _wildFormStarted = false;
-    bool _dreamfallStarted = false;
-    bool _convokeStarted = false;
+    HealthMark _dreamfall = MARK_AHEAD;
+    HealthMark _convoke = MARK_AHEAD;
 };
 
 // Wild Spirit (256654), summoned by Convoke the Spirits: "these spirits will close in on the Wild King's enemies and
@@ -1804,26 +1867,44 @@ class classic_aura_hyjal_assimilation : public AuraScript
 };
 
 // Time-Lost Battalion (encounter 3339): Vaelorian 250081, Basaltus 250080 and Astraea 261790 (live ids and displays,
-// Wowhead's WoW Forever NPC pages). Health handover, per the method.gg and mobalytics guides of the live fight: one fights at
-// a time, Vaelorian first. At 50% the next one joins; at 40% the current one leaves the fight (immune, back to its spot). Order
-// Vaelorian -> Basaltus -> Astraea -> Vaelorian. On the second lap each one fights from its 40% to death, and the next one joins
-// when it reaches 10%. All three must die. A wipe resets all three (and brings back any that died).
-// Spells (client 71346; timers INFERRED):
+// Wowhead's WoW Forever NPC pages). Health handover, per the method.gg and mobalytics guides and the world first video
+// (https://www.youtube.com/watch?v=x1_Rr0X6v10&t=1190): one fights at a time, Vaelorian first. At 50% the next one joins; at 40%
+// the current one gets ready to leave and is gone 6 s later (video: Vaelorian left with 32.7%, Basaltus with 34.4%, Astraea,
+// under her shield, with 39.9%). Order Vaelorian -> Basaltus -> Astraea -> Vaelorian. On the second lap each one fights to the
+// death, and the next one joins when it dies (video). All three must die. A wipe resets all three (and brings back any that died).
+// About 40 s after joining each one calls its allies (video): Basaltus a Druid of the Claw and two Treant Saplings, Astraea a Dryad,
+// a Treant Sapling and an Archer, Vaelorian a Huntress. The lines they yell are read off the video too.
+// Spells (client 71346; first casts per the video, repeats INFERRED unless the video shows two):
 //   Vaelorian: Chaos Brand 1290793 on the tank every 12-16 s; Fel Kindling 1290729 (magic debuff on players near him) every
 //              20-25 s; Metamorphosis 1291019 every 40-45 s, 10 s in demon form with Chaotic Attack 1291026 at random players
 //              every 2 s, then a threat wipe.
 //   Basaltus:  Curse of the Mountain 1313152 (root) on a random player every 25-30 s; Avalanche Wave 1291107 every 20-25 s.
-//              Boulder Toss is left out: it summons the boulder through summon data we do not have.
-//   Astraea:   Phasic Rend 1291146 on the tank every 12-16 s; Prismatic Aegis 1291148 (shield and arcane pulses) every 30-35 s.
+//              Boulder Toss 20 s after he joins and every 18-20 s.
+//   Astraea:   Phasic Rend 1291146 on the tank every 12-16 s; Prismatic Aegis 1291148 (shield and arcane pulses) every 50 s.
 //              Arcane Bloom is left out (endless aura, see world 2026_12_12_88).
-// Left out (no data): the small waves of adds through the fight.
 namespace ClassicHyjalBattalion
 {
 enum : uint32
 {
     NPC_VAELORIAN = 250081,
     NPC_BASALTUS  = 250080,
-    NPC_ASTRAEA   = 261790
+    NPC_ASTRAEA   = 261790,
+
+    // the allies they call: names, levels and health from the video, own entries because the live ids are not known
+    NPC_DRUID_OF_THE_CLAW = 8387221,
+    NPC_TREANT_SAPLING    = 8387222,
+    NPC_DRYAD             = 8387223,
+    NPC_ARCHER            = 8387224,
+    NPC_HUNTRESS          = 8387225
+};
+
+enum Says : uint8
+{
+    SAY_JOIN       = 0,
+    SAY_JOIN_AGAIN = 1,
+    SAY_ALLIES     = 2,
+    SAY_SPELL      = 3,
+    SAY_DEATH      = 4
 };
 
 uint32 NextOf(uint32 entry)
@@ -1925,6 +2006,7 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
         EVENT_PHASIC_REND,
         EVENT_PRISMATIC_AEGIS,
         EVENT_BOULDER_TOSS,
+        EVENT_ALLIES,
 
         ACTION_ACTIVATE        = 1,
         ACTION_GROUP_RESET     = 2,
@@ -1938,7 +2020,9 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
         _events.Reset();
         me->SetRegenerateHealth(false);
         me->SetFullHealth();
+        _summons.DespawnAll();
         _calledNext = false;
+        _leaveTimer = 0;
         if (me->GetEntry() == ClassicHyjalBattalion::NPC_VAELORIAN)
         {
             _lap = 1;
@@ -1972,7 +2056,9 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
                 return;
             _lap = _lap == 0 ? 1 : 2;
             _calledNext = false;
+            _leaveTimer = 0;
             SetInactive(false);
+            Yell(_lap == 1 ? ClassicHyjalBattalion::SAY_JOIN : ClassicHyjalBattalion::SAY_JOIN_AGAIN);
             DoZoneInCombat();
             ScheduleSpells();
         }
@@ -2001,7 +2087,8 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
         uint64 const maxHealth = std::max<uint64>(me->GetMaxHealth(), 1);
         if (_lap == 1)
         {
-            uint64 const floor = me->CountPctFromMaxHealth(40);
+            // it leaves 6 s after it reaches 40%; nobody dies on the first lap
+            uint64 const floor = me->CountPctFromMaxHealth(10);
             if (health <= floor)
                 damage = 0;
             else if (health - damage < floor)
@@ -2010,21 +2097,47 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
 
         uint64 const after = health > damage ? health - damage : 0;
         float const pctAfter = float(after) * 100.0f / float(maxHealth);
-        if (!_calledNext && pctAfter <= (_lap == 1 ? 50.0f : 10.0f))
-        {
-            _calledNext = true;
-            if (Creature* next = me->FindNearestCreature(ClassicHyjalBattalion::NextOf(me->GetEntry()), 150.0f, true))
-                next->AI()->DoAction(ACTION_ACTIVATE);
-        }
+        if (!_calledNext && _lap == 1 && pctAfter <= 50.0f)
+            CallNext();
 
-        if (_lap == 1 && after <= me->CountPctFromMaxHealth(40))
-            Leave();
+        if (_lap == 1 && !_leaveTimer && after <= me->CountPctFromMaxHealth(40))
+            _leaveTimer = 6000;
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        Yell(ClassicHyjalBattalion::SAY_DEATH);
+        _events.Reset();
+        if (!_calledNext)
+            CallNext();
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        if (summon->GetEntry() != NPC_BOULDER)
+            _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
     }
 
     void UpdateAI(uint32 diff) override
     {
         if (_inactive || !UpdateVictim())
             return;
+
+        if (_leaveTimer)
+        {
+            if (_leaveTimer <= diff)
+            {
+                _leaveTimer = 0;
+                Leave();
+                return;
+            }
+            _leaveTimer -= diff;
+        }
 
         _events.Update(diff);
         if (me->HasUnitState(UNIT_STATE_CASTING))
@@ -2034,6 +2147,9 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
         {
             switch (eventId)
             {
+                case EVENT_ALLIES:
+                    CallAllies();
+                    break;
                 case EVENT_CHAOS_BRAND:
                     DoCastVictim(SPELL_CHAOS_BRAND);
                     _events.Repeat(12s, 16s);
@@ -2044,6 +2160,7 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
                     break;
                 case EVENT_METAMORPHOSIS:
                     DoCastSelf(SPELL_METAMORPHOSIS);
+                    Yell(ClassicHyjalBattalion::SAY_SPELL);
                     for (uint32 i = 0; i < 5; ++i)
                         _events.ScheduleEvent(EVENT_CHAOTIC_ATTACK, Milliseconds(2000 * (i + 1)));
                     _events.ScheduleEvent(EVENT_META_END, 11s);
@@ -2071,7 +2188,7 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
                     break;
                 case EVENT_PRISMATIC_AEGIS:
                     DoCastSelf(SPELL_PRISMATIC_AEGIS);
-                    _events.Repeat(30s, 35s);
+                    _events.Repeat(50s);
                     break;
                 case EVENT_BOULDER_TOSS:
                 {
@@ -2083,8 +2200,9 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
                     {
                         _boulderSpot = target->GetPosition();
                         DoCastSelf(SPELL_BOULDER_TOSS);
+                        Yell(ClassicHyjalBattalion::SAY_SPELL);
                     }
-                    _events.Repeat(14s, 17s);
+                    _events.Repeat(18s, 20s);
                     break;
                 }
                 default:
@@ -2103,17 +2221,20 @@ private:
         {
             case ClassicHyjalBattalion::NPC_VAELORIAN:
                 _events.ScheduleEvent(EVENT_CHAOS_BRAND, 5s, 8s);
-                _events.ScheduleEvent(EVENT_FEL_KINDLING, 8s, 12s);
-                _events.ScheduleEvent(EVENT_METAMORPHOSIS, 25s);
+                _events.ScheduleEvent(EVENT_FEL_KINDLING, 12s, 17s);
+                _events.ScheduleEvent(EVENT_METAMORPHOSIS, 34s);
+                _events.ScheduleEvent(EVENT_ALLIES, 44s);
                 break;
             case ClassicHyjalBattalion::NPC_BASALTUS:
-                _events.ScheduleEvent(EVENT_AVALANCHE, 5s, 10s);
+                _events.ScheduleEvent(EVENT_AVALANCHE, 25s);
                 _events.ScheduleEvent(EVENT_CURSE, 10s, 15s);
-                _events.ScheduleEvent(EVENT_BOULDER_TOSS, 8s, 11s);
+                _events.ScheduleEvent(EVENT_BOULDER_TOSS, 20s);
+                _events.ScheduleEvent(EVENT_ALLIES, _lap == 2 ? 33s : 40s);
                 break;
             case ClassicHyjalBattalion::NPC_ASTRAEA:
                 _events.ScheduleEvent(EVENT_PHASIC_REND, 3s, 7s);
-                _events.ScheduleEvent(EVENT_PRISMATIC_AEGIS, 12s, 15s);
+                _events.ScheduleEvent(EVENT_PRISMATIC_AEGIS, _lap == 2 ? 30s : 40s);
+                _events.ScheduleEvent(EVENT_ALLIES, _lap == 2 ? 46s : 42s);
                 break;
             default:
                 break;
@@ -2127,7 +2248,45 @@ private:
         me->SetImmuneToPC(inactive, false);
     }
 
-    // At 40% on the first lap: out of the fight until the one before it reaches 50% again on its own turn.
+    // not every line is known (see world 2027_01_08_16)
+    void Yell(uint8 group)
+    {
+        if (sCreatureTextMgr->TextExist(me->GetEntry(), group))
+            Talk(group);
+    }
+
+    void CallNext()
+    {
+        _calledNext = true;
+        if (Creature* next = me->FindNearestCreature(ClassicHyjalBattalion::NextOf(me->GetEntry()), 150.0f, true))
+            next->AI()->DoAction(ACTION_ACTIVATE);
+    }
+
+    // INFERRED: they come from about 25 yd away, out of the ghostly army around the boss.
+    void CallAllies()
+    {
+        using namespace ClassicHyjalBattalion;
+        Yell(SAY_ALLIES);
+        std::vector<uint32> allies;
+        switch (me->GetEntry())
+        {
+            case NPC_VAELORIAN: allies = { NPC_HUNTRESS }; break;
+            case NPC_BASALTUS:  allies = { NPC_DRUID_OF_THE_CLAW, NPC_TREANT_SAPLING, NPC_TREANT_SAPLING }; break;
+            case NPC_ASTRAEA:   allies = { NPC_DRYAD, NPC_TREANT_SAPLING, NPC_ARCHER }; break;
+            default: break;
+        }
+
+        float const base = frand(0.0f, 2.0f * float(M_PI));
+        for (std::size_t i = 0; i < allies.size(); ++i)
+        {
+            Position const spot = me->GetFirstCollisionPosition(25.0f, base + 0.15f * float(i));
+            if (Creature* ally = me->SummonCreature(allies[i], spot, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10s))
+                if (ally->IsAIEnabled())
+                    ally->AI()->DoZoneInCombat();
+        }
+    }
+
+    // 6 s after 40% on the first lap: out of the fight until its second turn.
     void Leave()
     {
         _events.Reset();
@@ -2170,7 +2329,9 @@ private:
     }
 
     EventMap _events;
+    SummonList _summons{ me };
     Position _boulderSpot;
+    uint32 _leaveTimer = 0;
     uint8 _lap = 0;
     bool _inactive = false;
     bool _calledNext = false;
@@ -2481,6 +2642,36 @@ class classic_aura_hyjal_bandalar_thorns : public AuraScript
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(classic_aura_hyjal_bandalar_thorns::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// Bandalar's Force of Nature 1250316: he channels it for 10 s (world first video: the channel is on his cast bar 20, 80 and 141 s after
+// the pull) and the Treants come down one after the other while he does. The client's own summon (1250320 -> 1250350, a random spot within
+// 50 yd) uses SummonProperties 64, which our data has no row for, so he summons them here. Seven of them: DBM.
+// INFERRED: even spacing over the channel, and 8 to 25 yd from him so that they stay on his platform.
+class classic_aura_hyjal_bandalar_force_of_nature : public AuraScript
+{
+    static constexpr uint32 NPC_TREANT = 249823;
+    static constexpr uint32 TREANTS = 7;
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* owner = GetTarget();
+        for (uint32 i = 0; i < TREANTS; ++i)
+            owner->m_Events.AddEventAtOffset([owner, id = GetId()]()
+            {
+                if (!owner->IsAlive() || !owner->IsInCombat() || !owner->HasAura(id))
+                    return;
+                Position const spot = owner->GetFirstCollisionPosition(frand(8.0f, 25.0f), frand(0.0f, 2.0f * float(M_PI)));
+                if (Creature* treant = owner->SummonCreature(NPC_TREANT, spot, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5s))
+                    if (treant->IsAIEnabled())
+                        treant->AI()->DoZoneInCombat();
+            }, Milliseconds(700 + i * 1400));
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(classic_aura_hyjal_bandalar_force_of_nature::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -3043,6 +3234,78 @@ private:
     uint32 _checkTimer = 0;
 };
 
+// Anara Chillwind: Singularity 1293989, a black hole in the middle of her platform for 15 s (client duration). World first video
+// (https://www.youtube.com/watch?v=x1_Rr0X6v10&t=5941): the raid runs off the platform while everybody on it carries the damage aura
+// 1293991 (every 0.5 s). It is two area triggers, 42815 (the damage) and 42814 (the pull). INFERRED: 25 yd, the size of the stone
+// platform, and the strength of the pull. A hidden marker stands in the middle so that the raid bots know where not to be.
+struct classic_at_hyjal_anara_singularity : AreaTriggerAI
+{
+    static constexpr uint32 AREATRIGGER_DAMAGE = 48181921;
+    static constexpr uint32 SPELL_SINGULARITY_DAMAGE = 1293991;
+    static constexpr uint32 NPC_SINGULARITY_MARKER = 8387226;
+
+    using AreaTriggerAI::AreaTriggerAI;
+
+    bool IsDamage() const { return at->GetEntry() == AREATRIGGER_DAMAGE; }
+
+    void OnCreate(Spell const* /*creatingSpell*/) override
+    {
+        if (IsDamage())
+            if (Unit* caster = at->GetCaster())
+                caster->SummonCreature(NPC_SINGULARITY_MARKER, at->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 15s);
+    }
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        Unit* caster = at->GetCaster();
+        if (!caster || !caster->IsAlive() || !unit->IsPlayer() || !unit->IsAlive())
+            return;
+        if (IsDamage())
+            caster->CastSpell(unit, SPELL_SINGULARITY_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+        else
+            unit->ApplyMovementForce(at->GetGUID(), at->GetPosition(), 2.5f, MovementForceType::Gravity);
+    }
+
+    void OnUnitExit(Unit* unit, AreaTriggerExitReason /*reason*/) override
+    {
+        if (IsDamage())
+            unit->RemoveAurasDueToSpell(SPELL_SINGULARITY_DAMAGE, at->GetCasterGuid());
+        else
+            unit->RemoveMovementForce(at->GetGUID());
+    }
+
+    void OnUpdate(uint32 /*diff*/) override
+    {
+        Unit* caster = at->GetCaster();
+        if (!caster || !caster->IsAlive() || !caster->IsInCombat())
+            at->Remove();
+    }
+};
+
+// Old Gloomlurker: Beseech the Mists. He casts 1315307, which sends 1271853 to a random spot; that one summons a Mist-Forgotten Horror
+// through SummonProperties 64, which our data has no row for, so the script brings it.
+class classic_spell_hyjal_gloomlurker_beseech_the_mists : public SpellScript
+{
+    static constexpr uint32 NPC_MIST_FORGOTTEN_HORROR = 257495;
+
+    void HandleSummon(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        Unit* caster = GetCaster();
+        WorldLocation const* dest = GetHitDest();
+        if (!caster || !caster->IsInCombat())
+            return;
+        if (Creature* horror = caster->SummonCreature(NPC_MIST_FORGOTTEN_HORROR, dest ? dest->GetPosition() : caster->GetPosition(), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5s))
+            if (horror->IsAIEnabled())
+                horror->AI()->DoZoneInCombat();
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(classic_spell_hyjal_gloomlurker_beseech_the_mists::HandleSummon, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
 // Nythus the Dreambound (250078). Order and times are measured in the world first kill (before the 10 Dec health cut,
 // https://www.youtube.com/watch?v=x1_Rr0X6v10&t=12977, pull to kill 278 s): Emerald Lightning 9 s after the pull and then about
 // every 15 s, Breath of Decay at 13 s and then about every 17.5 s, Crushing Brambles on the raid at 31 s and then every 52 s,
@@ -3266,6 +3529,65 @@ class classic_aura_hyjal_nythus_unstable_dream : public AuraScript
     }
 };
 
+// Astraea's Prismatic Aegis (Time-Lost Battalion): 1291148 is a one hour channel that puts up the shield 1291149 and sends out
+// 1291150 every 2 s. The raid has to break the shield, and the channel ends with it (video of the live fight: broken after 7 s
+// and 13 s). The shield's client amount is the plain number (aura text in the video "Absorbs 87963 damage" with 100000 in the data
+// of that build, 60000 since the live hotfix of 17 Dec): the creature scaling turned it into a shield nobody could break.
+class classic_aura_hyjal_astraea_prismatic_aegis : public AuraScript
+{
+    static constexpr uint32 SPELL_AEGIS_CHANNEL = 1291148;
+    static constexpr uint32 SPELL_AEGIS_INTERRUPT_IMMUNITY = 1294942;
+
+    void CalcAmount(AuraEffect const* aurEff, SpellEffectValue& amount, bool& canBeRecalculated)
+    {
+        amount = aurEff->GetSpellEffectInfo().BasePoints;
+        canBeRecalculated = false;
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* astraea = GetTarget();
+        astraea->RemoveAurasDueToSpell(SPELL_AEGIS_INTERRUPT_IMMUNITY);
+        astraea->InterruptNonMeleeSpells(true, SPELL_AEGIS_CHANNEL);
+        astraea->RemoveAurasDueToSpell(SPELL_AEGIS_CHANNEL);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(classic_aura_hyjal_astraea_prismatic_aegis::CalcAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        AfterEffectRemove += AuraEffectRemoveFn(classic_aura_hyjal_astraea_prismatic_aegis::AfterRemove, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 1291150, the pulse of the Aegis, is a dummy on the raid in the client; the missile's explosion is 1291152 (arcane, 6 yd).
+// INFERRED: one missile per pulse, at a random player (in the video some of the raid lose 10 to 30 percent over 13 s).
+class classic_spell_hyjal_astraea_prismatic_missile : public SpellScript
+{
+    static constexpr uint32 SPELL_MISSILE_EXPLOSION = 1291152;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MISSILE_EXPLOSION });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target) { return !target->IsPlayer(); });
+        Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit()->GetPosition(), SPELL_MISSILE_EXPLOSION, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_hyjal_astraea_prismatic_missile::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(classic_spell_hyjal_astraea_prismatic_missile::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 // Tracker Stillwind (250074): Howling Wind (1285990, 3 s cast) is a dummy in the client. In the world first kill about four
 // whirlwinds stand on the ground at its end and the raid walks around them; 1286358 is their 10 s area trigger (41972). INFERRED:
 // where they appear (5 to 12 yd from random players, never on top of one), their 4 yd radius, and what they do: no source names
@@ -3371,6 +3693,7 @@ void AddSC_classic_instance_forever_raids()
     RegisterCreatureAI(classic_boss_hyjal_gharalis);
     RegisterCreatureAI(classic_npc_hyjal_kathris_spirit);
     RegisterSpellScript(classic_aura_hyjal_bandalar_thorns);
+    RegisterSpellScript(classic_aura_hyjal_bandalar_force_of_nature);
     RegisterCreatureAI(classic_boss_hyjal_elder_minderel);
     RegisterCreatureAI(classic_npc_hyjal_alaro);
     RegisterCreatureAI(classic_npc_hyjal_minderel_huntress);
@@ -3381,12 +3704,16 @@ void AddSC_classic_instance_forever_raids()
     RegisterSpellScript(classic_spell_hyjal_basaltus_boulder_toss);
     RegisterSpellScript(classic_aura_hyjal_kathris_soul_rip);
     RegisterAreaTriggerAI(classic_at_hyjal_fight_ground);
+    RegisterAreaTriggerAI(classic_at_hyjal_anara_singularity);
+    RegisterSpellScript(classic_spell_hyjal_gloomlurker_beseech_the_mists);
     RegisterSpellScript(classic_spell_hyjal_nythus_emerald_lightning);
     RegisterSpellScript(classic_spell_hyjal_nythus_brambles);
     RegisterCreatureAI(classic_npc_hyjal_crushing_bramble);
     RegisterSpellScript(classic_aura_hyjal_nythus_brambles);
     RegisterSpellScript(classic_spell_hyjal_nythus_embrace);
     RegisterSpellScript(classic_aura_hyjal_nythus_unstable_dream);
+    RegisterSpellScript(classic_aura_hyjal_astraea_prismatic_aegis);
+    RegisterSpellScript(classic_spell_hyjal_astraea_prismatic_missile);
     RegisterSpellScript(classic_spell_hyjal_stillwind_howling_wind);
     RegisterAreaTriggerAI(classic_at_hyjal_howling_wind);
     RegisterSpellScript(classic_spell_hyjal_stillwind_gust);
