@@ -2338,8 +2338,8 @@ private:
     bool _calledNext = false;
 };
 
-// Boulder Toss 1291080: its summon effect uses SummonProperties 64, which is not in our data, so Basaltus rolls the boulder
-// himself once the cast completes.
+// Boulder Toss 1291080: Basaltus rolls the boulder himself once the cast completes, so the summon effect must not bring a second one.
+// The core summons in the launch phase: a hook on the hit comes too late to prevent it.
 class classic_spell_hyjal_basaltus_boulder_toss : public SpellScript
 {
     void HandleSummon(SpellEffIndex effIndex)
@@ -2352,7 +2352,7 @@ class classic_spell_hyjal_basaltus_boulder_toss : public SpellScript
 
     void Register() override
     {
-        OnEffectHit += SpellEffectFn(classic_spell_hyjal_basaltus_boulder_toss::HandleSummon, EFFECT_0, SPELL_EFFECT_SUMMON);
+        OnEffectLaunch += SpellEffectFn(classic_spell_hyjal_basaltus_boulder_toss::HandleSummon, EFFECT_0, SPELL_EFFECT_SUMMON);
     }
 };
 
@@ -3298,8 +3298,9 @@ struct classic_at_hyjal_anara_singularity : AreaTriggerAI
     }
 };
 
-// Old Gloomlurker: Beseech the Mists. He casts 1315307, which sends 1271853 to a random spot; that one summons a Mist-Forgotten Horror
-// through SummonProperties 64, which our data has no row for, so the script brings it.
+// Old Gloomlurker: Beseech the Mists. He casts 1315307, which sends 1271853 to a random spot; that one summons a Mist-Forgotten Horror.
+// The script brings it instead of the core, so that it joins the fight at once and goes when the fight ends. The core summons in the launch
+// phase: with a hook on the hit there were two Horrors.
 class classic_spell_hyjal_gloomlurker_beseech_the_mists : public SpellScript
 {
     static constexpr uint32 NPC_MIST_FORGOTTEN_HORROR = 257495;
@@ -3318,7 +3319,7 @@ class classic_spell_hyjal_gloomlurker_beseech_the_mists : public SpellScript
 
     void Register() override
     {
-        OnEffectHit += SpellEffectFn(classic_spell_hyjal_gloomlurker_beseech_the_mists::HandleSummon, EFFECT_0, SPELL_EFFECT_SUMMON);
+        OnEffectLaunch += SpellEffectFn(classic_spell_hyjal_gloomlurker_beseech_the_mists::HandleSummon, EFFECT_0, SPELL_EFFECT_SUMMON);
     }
 };
 
