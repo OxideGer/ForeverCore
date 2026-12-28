@@ -32,6 +32,7 @@
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "GameObject.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -50,6 +51,7 @@
 #include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 
 namespace
 {
@@ -143,6 +145,8 @@ public:
 
     struct classic_instance_hyjal_summit_InstanceScript : public InstanceScript
     {
+        static constexpr uint32 GO_ROOTSPIRE_TRAPDOOR = 660993;
+
         classic_instance_hyjal_summit_InstanceScript(InstanceMap* map) : InstanceScript(map)
         {
             SetHeaders("CHS");
@@ -193,7 +197,8 @@ public:
 
         // Live: the three wings (north Undergrove, east Verdant Labyrinth, south Southern Peaks; nine bosses) must all be
         // cleared before "the circle under Bandalar" opens the way to the last three (Council of Thorns, Nythus, the Wild
-        // King; Warcraft Tavern's guide). No door or object for it is known, so until then the last three cannot be attacked.
+        // King; Warcraft Tavern's guide). The circle is the stone trapdoor 660993: it opens when the ninth wing boss is dead. Until then
+        // the last three cannot be attacked either, so nobody can pull them through the floor.
         // They open one after the other: Nythus lies at the edge of the council's platform and wakes when the council is dead, the
         // way to the Wild King opens when Nythus is dead (player report and world first video, 24 Dec).
         // GMs: .instance setbossstate <id> 3 marks a boss done.
@@ -234,8 +239,28 @@ public:
             }
         }
 
+        void OnGameObjectCreate(GameObject* go) override
+        {
+            InstanceScript::OnGameObjectCreate(go);
+            if (go->GetEntry() != GO_ROOTSPIRE_TRAPDOOR)
+                return;
+            _trapdoorGUID = go->GetGUID();
+            if (WingsCleared())
+                go->SetGoState(GO_STATE_ACTIVE);
+        }
+
         void UpdateRootspireGate()
         {
+            if (GameObject* trapdoor = instance->GetGameObject(_trapdoorGUID))
+            {
+                GOState const state = WingsCleared() ? GO_STATE_ACTIVE : GO_STATE_READY;
+                if (trapdoor->GetGoState() != state)
+                {
+                    trapdoor->SetGoState(state);
+                    TC_LOG_INFO("server.raids", "[raids] Hyjal Summit instance {}: the trapdoor to The Rootspire is {}", instance->GetInstanceId(),
+                        state == GO_STATE_ACTIVE ? "open" : "closed");
+                }
+            }
             for (ObjectGuid const& guid : _rootspireBosses)
                 if (Creature* boss = instance->GetCreature(guid))
                     if (boss->IsImmuneToPC() && IsRootspireBossOpen(boss->GetEntry()))
@@ -243,6 +268,7 @@ public:
         }
 
         GuidVector _rootspireBosses;
+        ObjectGuid _trapdoorGUID;
 
         void OnCreatureRemove(Creature* creature) override
         {
@@ -1697,6 +1723,12 @@ struct classic_npc_hyjal_silken_tomb_web : public ScriptedAI
     void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
     {
         _prisoner = guid;
+        // in combat from the start, so the raid (and bots) see it as an enemy to kill
+        if (Unit* prisoner = ObjectAccessor::GetUnit(*me, guid))
+        {
+            me->EngageWithTarget(prisoner);
+            me->Attack(prisoner, false);   // no melee; only so it has a target: raid bots leave out an enemy without one
+        }
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -3003,11 +3035,316 @@ private:
         {
             case 48181913: return 1323243; // Rain of Arrows
             case 48181914: return 1289433; // Shadow Vent
+            case 48181915: return 1270810; // Unstable Dream (strengthens the raid)
             default:       return 0;
         }
     }
 
     uint32 _checkTimer = 0;
+};
+
+// Nythus the Dreambound (250078). Order and times are measured in the world first kill (before the 10 Dec health cut,
+// https://www.youtube.com/watch?v=x1_Rr0X6v10&t=12977, pull to kill 278 s): Emerald Lightning 9 s after the pull and then about
+// every 15 s, Breath of Decay at 13 s and then about every 17.5 s, Crushing Brambles on the raid at 31 s and then every 52 s,
+// Unstable Dream at 51.6 s (once), and Dreamless Waking when Unstable Dream runs out.
+//
+// Emerald Lightning (1296416, 2 s cast) picks one enemy; the lightning itself is 1270262 (jumps to up to 20 targets).
+class classic_spell_hyjal_nythus_emerald_lightning : public SpellScript
+{
+    static constexpr uint32 SPELL_EMERALD_LIGHTNING = 1270262;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_EMERALD_LIGHTNING });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_EMERALD_LIGHTNING, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_hyjal_nythus_emerald_lightning::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// Crushing Brambles (1270998) picks up to five players (client data); each gets the brambles 1271000 (root, nature damage).
+class classic_spell_hyjal_nythus_brambles : public SpellScript
+{
+    static constexpr uint32 SPELL_CRUSHING_BRAMBLES = 1271000;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CRUSHING_BRAMBLES });
+    }
+
+    // INFERRED: the player he is on is left out. In the five casts of the kill (25 players) it was never the tank holding him, while the
+    // second tank was held three times.
+    void SelectTargets(std::list<WorldObject*>& targets)
+    {
+        if (targets.size() > 1)
+            targets.remove(GetCaster()->GetVictim());
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_CRUSHING_BRAMBLES, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_hyjal_nythus_brambles::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(classic_spell_hyjal_nythus_brambles::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// Crushing Bramble (257210): holds one player. 3.5 s after it grows it casts Crushing Embrace (1331365, 20 s), which kills that
+// player (video: 18.8 s left on the cast 4.5 s after the brambles). Killing it frees them. It goes away with the brambles, and
+// when Nythus is dead or out of the fight.
+struct classic_npc_hyjal_crushing_bramble : public ScriptedAI
+{
+    enum
+    {
+        SPELL_CRUSHING_BRAMBLES = 1271000,
+        SPELL_CRUSHING_EMBRACE  = 1331365
+    };
+
+    explicit classic_npc_hyjal_crushing_bramble(Creature* creature) : ScriptedAI(creature) { }
+
+    void InitializeAI() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetCanMelee(false);
+        me->SetControlled(true, UNIT_STATE_ROOT);
+        ScriptedAI::InitializeAI();
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+    {
+        _prisoner = guid;
+        // in combat from the start, so the raid (and bots) see it as an enemy to kill
+        if (Unit* prisoner = ObjectAccessor::GetUnit(*me, guid))
+        {
+            me->EngageWithTarget(prisoner);
+            me->Attack(prisoner, false);   // no melee; only so it has a target: raid bots leave out an enemy without one
+            TC_LOG_INFO("server.raids", "[raids] Hyjal Summit: a Crushing Bramble holds {}", prisoner->GetName());
+        }
+    }
+
+    ObjectGuid GetGUID(int32 /*id*/) const override
+    {
+        return _prisoner;
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit: a Crushing Bramble was killed");
+        FreePrisoner();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        Unit const* summoner = me->ToTempSummon() ? me->ToTempSummon()->GetSummonerUnit() : nullptr;
+        if (!summoner || !summoner->IsAlive() || !summoner->IsInCombat())
+        {
+            FreePrisoner();
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (_embraceTimer == 0)
+            return;
+        if (_embraceTimer > diff)
+        {
+            _embraceTimer -= diff;
+            return;
+        }
+        _embraceTimer = 0;
+        me->CastSpell(me, SPELL_CRUSHING_EMBRACE);
+    }
+
+private:
+    void FreePrisoner()
+    {
+        if (Unit* prisoner = ObjectAccessor::GetUnit(*me, _prisoner))
+            prisoner->RemoveAurasDueToSpell(SPELL_CRUSHING_BRAMBLES);
+    }
+
+    ObjectGuid _prisoner;
+    uint32 _embraceTimer = 3500;
+};
+
+// Crushing Brambles (1271000) on a player. As with the Silken Tomb above, the linked summon uses SummonProperties 64, which our
+// client data has no row for, so Nythus summons the bramble.
+class classic_aura_hyjal_nythus_brambles : public AuraScript
+{
+    static constexpr uint32 NPC_CRUSHING_BRAMBLE = 257210;
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        PreventDefaultAction();
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster)
+            return;
+
+        if (TempSummon* bramble = caster->SummonCreature(NPC_CRUSHING_BRAMBLE, target->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, Milliseconds(std::max(GetDuration(), 1000))))
+        {
+            _bramble = bramble->GetGUID();
+            if (bramble->AI())
+                bramble->AI()->SetGUID(target->GetGUID(), 0);
+        }
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        PreventDefaultAction();
+        if (Creature* bramble = ObjectAccessor::GetCreature(*GetTarget(), _bramble))
+            if (bramble->IsAlive())
+                bramble->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(classic_aura_hyjal_nythus_brambles::HandleApply, EFFECT_2, SPELL_AURA_LINKED_SUMMON, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(classic_aura_hyjal_nythus_brambles::HandleRemove, EFFECT_2, SPELL_AURA_LINKED_SUMMON, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    ObjectGuid _bramble;
+};
+
+// Crushing Embrace (1331365): the client data names every enemy in range as a target. Only the held player may die.
+class classic_spell_hyjal_nythus_embrace : public SpellScript
+{
+    void SelectTargets(std::list<WorldObject*>& targets)
+    {
+        Creature* bramble = GetCaster()->ToCreature();
+        ObjectGuid const prisoner = bramble && bramble->AI() ? bramble->AI()->GetGUID(0) : ObjectGuid::Empty;
+        targets.remove_if([prisoner](WorldObject const* target) { return target->GetGUID() != prisoner; });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_hyjal_nythus_embrace::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
+// Unstable Dream (1270643): for 30 s Nythus takes his dragon form (client: 270696) and stands in a field that strengthens the raid
+// (area trigger 40741 -> aura 1270810). When it runs out he falls into Dreamless Waking (1270648: 10 s stunned, double damage
+// taken); in the video his cast breaks off at that moment.
+class classic_aura_hyjal_nythus_unstable_dream : public AuraScript
+{
+    static constexpr uint32 SPELL_DREAMLESS_WAKING = 1270648;
+    static constexpr uint8 SAY_UNBOUND = 0;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DREAMLESS_WAKING });
+    }
+
+    void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Creature* nythus = GetTarget()->ToCreature())
+            if (nythus->AI())
+                nythus->AI()->Talk(SAY_UNBOUND);
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* nythus = GetTarget();
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE || !nythus->IsAlive())
+            return;
+        nythus->InterruptNonMeleeSpells(false);
+        nythus->CastSpell(nythus, SPELL_DREAMLESS_WAKING, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(classic_aura_hyjal_nythus_unstable_dream::AfterApply, EFFECT_4, SPELL_AURA_TRANSFORM, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(classic_aura_hyjal_nythus_unstable_dream::AfterRemove, EFFECT_4, SPELL_AURA_TRANSFORM, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Tracker Stillwind (250074): Howling Wind (1285990, 3 s cast) is a dummy in the client. In the world first kill about four
+// whirlwinds stand on the ground at its end and the raid walks around them; 1286358 is their 10 s area trigger (41972). INFERRED:
+// where they appear (5 to 12 yd from random players, never on top of one), their 4 yd radius, and what they do: no source names
+// the damage, so the client's Howling Gust 1310514 (frost damage, 80% slow for 6 s) hits a player who touches one.
+class classic_spell_hyjal_stillwind_howling_wind : public SpellScript
+{
+    static constexpr uint32 SPELL_WHIRLWIND = 1286358;
+    static constexpr uint32 AREATRIGGER_WHIRLWIND = 41972;
+    static constexpr std::size_t WHIRLWINDS = 4;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WHIRLWIND });
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        SpellInfo const* whirlwind = sSpellMgr->GetSpellInfo(SPELL_WHIRLWIND, GetCastDifficulty());
+        if (!whirlwind)
+            return;
+
+        std::list<Player*> players;
+        caster->GetPlayerListInGrid(players, 60.0f);
+        players.remove_if([](Player const* player) { return !player->IsAlive() || player->IsGameMaster(); });
+        Trinity::Containers::RandomResize(players, WHIRLWINDS);
+        for (Player* player : players)
+        {
+            Position const spot = player->GetNearPosition(frand(5.0f, 12.0f), frand(0.0f, float(2 * M_PI)));
+            AreaTrigger::CreateAreaTrigger({ .Id = AREATRIGGER_WHIRLWIND, .IsCustom = false }, spot, whirlwind->GetMaxDuration(), caster, nullptr,
+                { whirlwind->GetSpellXSpellVisualId(caster), 0 }, whirlwind);
+        }
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(classic_spell_hyjal_stillwind_howling_wind::HandleAfterCast);
+    }
+};
+
+struct classic_at_hyjal_howling_wind : AreaTriggerAI
+{
+    using AreaTriggerAI::AreaTriggerAI;
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        Unit* caster = at->GetCaster();
+        if (caster && caster->IsAlive() && unit->IsPlayer() && unit->IsAlive())
+            caster->CastSpell(unit, SPELL_HOWLING_GUST, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+    }
+
+    void OnUpdate(uint32 /*diff*/) override
+    {
+        Unit const* caster = at->GetCaster();
+        if (!caster || !caster->IsAlive() || !caster->IsInCombat())
+            at->Remove();
+    }
+
+private:
+    static constexpr uint32 SPELL_HOWLING_GUST = 1310514;
+};
+
+// Howling Gust splashes 8 yd. From Stillwind's whirlwinds it hits only the player who touched one, not those next to them.
+class classic_spell_hyjal_stillwind_gust : public SpellScript
+{
+    static constexpr uint32 NPC_TRACKER_STILLWIND = 250074;
+
+    void SelectTargets(std::list<WorldObject*>& targets)
+    {
+        if (GetCaster()->GetEntry() != NPC_TRACKER_STILLWIND)
+            return;
+        Unit const* touched = GetExplTargetUnit();
+        targets.remove_if([touched](WorldObject const* target) { return target != touched; });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_hyjal_stillwind_gust::SelectTargets, EFFECT_ALL, TARGET_UNIT_DEST_AREA_ENEMY);
+    }
 };
 
 void AddSC_classic_instance_forever_raids()
@@ -3044,4 +3381,13 @@ void AddSC_classic_instance_forever_raids()
     RegisterSpellScript(classic_spell_hyjal_basaltus_boulder_toss);
     RegisterSpellScript(classic_aura_hyjal_kathris_soul_rip);
     RegisterAreaTriggerAI(classic_at_hyjal_fight_ground);
+    RegisterSpellScript(classic_spell_hyjal_nythus_emerald_lightning);
+    RegisterSpellScript(classic_spell_hyjal_nythus_brambles);
+    RegisterCreatureAI(classic_npc_hyjal_crushing_bramble);
+    RegisterSpellScript(classic_aura_hyjal_nythus_brambles);
+    RegisterSpellScript(classic_spell_hyjal_nythus_embrace);
+    RegisterSpellScript(classic_aura_hyjal_nythus_unstable_dream);
+    RegisterSpellScript(classic_spell_hyjal_stillwind_howling_wind);
+    RegisterAreaTriggerAI(classic_at_hyjal_howling_wind);
+    RegisterSpellScript(classic_spell_hyjal_stillwind_gust);
 }
