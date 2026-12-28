@@ -42,6 +42,8 @@ namespace Playerbot::Raid {
         // COUNCIL OF THORNS. Six Treants 275929 every 33.5 s fall on a random player and live 30 s: they killed seven bots of the cloth and
         // leather in one try (hy_council, 28 Dec 2026).
         r.priority.push_back({ 275929, 4 });
+        // Mave's Tranquility 1280634 heals every member for 18000 every 2 s; it is kicked before any other cast.
+        r.interruptFirst.push_back(1280634);
 
         // NYTHUS (250078). Breath of Decay 1315237: a 90 degree cone, 40 y deep, nature damage plus a stacking debuff (client data). Only
         // his tank stands in front of him; bots stood in it and died to it (hy_nythus, 28 Dec 2026).
