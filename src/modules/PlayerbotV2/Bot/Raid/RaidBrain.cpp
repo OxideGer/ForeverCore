@@ -278,12 +278,19 @@ bool InPhase(Unit const* enemy, float hpMax, float hpMin)
     return pct <= hpMax && pct >= hpMin;
 }
 
+// In flight. A rooted creature with gravity off stands on its spot, it does not fly: Nythus the Dreambound (Hyjal Summit) is made that
+// way, and read as flying he had no frontal cone for the raid and was forbidden to its tanks.
+bool Flies(Unit const* enemy)
+{
+    return enemy->IsFlying() && !enemy->HasUnitMovementFlag(MOVEMENTFLAG_ROOT);
+}
+
 // An enemy up in the air has no ground cone: flying (Onyxia's phase 2) or hovering (Sapphiron's air phase, where he only breathes and
 // throws Icebolts). naxx_sapphiron r27: the arc guard dropped three bots' walks to an ice block as crossing his Cleave arc while he hovered,
 // and two of them died to the Frost Breath where they stood.
 bool Airborne(Unit const* enemy)
 {
-    return enemy->IsFlying() || enemy->IsHovering();
+    return Flies(enemy) || (enemy->IsHovering() && !enemy->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
 }
 
 float Dist2D(float ax, float ay, float bx, float by) { return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
@@ -5371,7 +5378,7 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             // A tank whose enemy is airborne (Onyxia in phase 2) cannot hold it: the enemy is forbidden for it and it takes the best ground
             // target (the whelps, Priority) so they do not reach the healers. The main tank keeps its enemy while it is on the ground.
             Unit* victim = m.p->GetVictim();
-            bool const airborne = victim && victim->IsFlying();
+            bool const airborne = victim && Flies(victim);
             // A boss no taunt reaches (TauntImmune: Nefarian) is never taken back by a taunt when his tank dies: he goes to the next name on his
             // threat list, a DPS held at just under his tank's threat (bwl_nefarian 0136-r10: his tank died at 13% and at 8%, the three other
             // tanks had stood idle all of phase two with no threat on him, none could taunt him, and he killed the warriors one by one). So a tank
@@ -5380,7 +5387,7 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             if (!victim && o.tank_fallback_target.IsEmpty())
                 for (Unit* enemy : plan.enemies)
                 {
-                    if (!IsBoss(enemy->ToCreature(), plan.rules) || !enemy->IsAlive() || enemy->IsFlying() || !TauntImmune(enemy))
+                    if (!IsBoss(enemy->ToCreature(), plan.rules) || !enemy->IsAlive() || Flies(enemy) || !TauntImmune(enemy))
                         continue;
                     Player* holder = enemy->GetVictim() ? enemy->GetVictim()->ToPlayer() : nullptr;
                     Member const* hm = holder ? FindMember(plan, holder) : nullptr;
@@ -5394,7 +5401,7 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             // one is never the fallback.
             if ((m.p != plan.mainTank || airborne || !victim) && o.tank_fallback_target.IsEmpty())
                 if (Unit* best = bestFor(m))
-                    if (!best->IsFlying() &&
+                    if (!Flies(best) &&
                         std::find(o.forbidden_targets.begin(), o.forbidden_targets.end(), best->GetGUID()) == o.forbidden_targets.end())
                         o.tank_fallback_target = best->GetGUID();
             if (airborne)

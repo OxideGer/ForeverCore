@@ -11,12 +11,24 @@ namespace Playerbot::Raid {
     void RegisterHyjalSummit(RaidRules& r)
     {
         r.name = "Hyjal Summit";
-        r.bosses = { 249790, 250070, 263564,             // Bandalar, Old Gloomlurker, Time-Lost Battalion
-                     257638, 8387004,                    // Sylvestris Dusksong and Stormwraith
+        r.bosses = { 249790, 250070,                     // Bandalar, Old Gloomlurker
+                     250080, 250081, 261790,             // Time-Lost Battalion: Basaltus, Vaelorian, Astraea
+                     257638, 250071,                     // Sylvestris Dusksong and Stormwraith
                      249787, 253861, 250074,             // Anara (Priestess of the Eclipse), Elder Minderel, Tracker Stillwind
                      250076, 250075, 250077,             // Ancient of Decay, Gharalis, Kathris
-                     8387011, 8387012, 8387013,          // the Council of Thorns
-                     250078, 8387015 };                  // Nythus, the Wild King
+                     250082, 250083, 250084, 250085,     // the Council of Thorns
+                     250078, 250079 };                   // Nythus, the Wild King
+
+        // NYTHUS (250078). Breath of Decay 1315237: a 90 degree cone, 40 y deep, nature damage plus a stacking debuff (client data). Only
+        // his tank stands in front of him; bots stood in it and died to it (hy_nythus, 28 Dec 2026).
+        r.avoidFrontal.push_back({ 250078, 42.0f, 45.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+        // Crushing Brambles: each held player's bramble (257210) kills them with a 20 s cast unless the raid kills it first.
+        r.priority.push_back({ 257210, 7 });
+        r.noTank.push_back(257210);
+
+        // THE WILD KING (250079), spider form: a Silken Tomb web (256746) holds a player until it is killed.
+        r.priority.push_back({ 256746, 7 });
+        r.noTank.push_back(256746);
     }
 
     void RegisterBarrowDeeps(RaidRules& r)
