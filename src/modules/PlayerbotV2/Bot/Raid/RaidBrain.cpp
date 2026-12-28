@@ -4753,6 +4753,10 @@ void ElectAllyHeals(Election& e)
             Creature* ally = enemy->FindNearestCreature(rule.ally, 80.0f, true);
             if (!ally || ally->IsFullHealth())
                 break;
+            bool const bossFights = rule.boss && std::any_of(e.plan.enemies.begin(), e.plan.enemies.end(),
+                [&](Unit* u) { return u->GetEntry() == rule.boss && u->GetVictim(); });
+            if (bossFights && ally->GetHealthPct() > 50.0f)
+                break;
             uint32_t given = 0;
             for (auto m = e.plan.members.rbegin(); m != e.plan.members.rend() && given < rule.healers; ++m)
             {

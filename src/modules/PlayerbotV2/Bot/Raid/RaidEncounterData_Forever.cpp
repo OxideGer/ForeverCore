@@ -47,7 +47,7 @@ namespace Playerbot::Raid {
 
         // ELDER MINDEREL (253861). The Restoration of Ala'ro 250073: she starts at a quarter of her health, the adds hit her, and he fights only
         // once she is healed to full. Until then he takes no part, so his Huntresses and adds count too. Four healers, as the world first raid.
-        r.healAlly.push_back({ { 253861, 254160, 254161, 270731, 270764, 270765 }, 250073, 4 });
+        r.healAlly.push_back({ { 253861, 254160, 254161, 270731, 270764, 270765 }, 250073, 4, 253861 });
         r.priority.push_back({ 270764, 5 });   // Druid of the Talon: Debilitate on Ala'ro until he dies, cannot be kicked
         r.priority.push_back({ 270731, 4 });   // Blackthorne Sentinel
         r.priority.push_back({ 270765, 3 });   // Druid of the Claw

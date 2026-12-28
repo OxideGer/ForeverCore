@@ -142,7 +142,8 @@ struct Dispel { uint32_t aura; DispelKind kind; bool urgent = false; int hurtBel
 
 // While one of <enemies> is alive and fighting, up to <healers> of the raid's healers heal the friendly creature <ally> until it is at full health
 // (Minderel's Ala'ro: the fight goes on only once she is healed). The healers left over keep the raid alive.
-struct HealAlly { std::vector<uint32_t> enemies; uint32_t ally; uint32_t healers; };
+// Once <boss> itself fights, she is only kept above half health.
+struct HealAlly { std::vector<uint32_t> enemies; uint32_t ally; uint32_t healers; uint32_t boss = 0; };
 
 // The group coordinator's crowd control (icon marks, the automatic picks) never holds this enemy in this raid. For an enemy the fight is
 // better off killed than held (Lucifron's Flamewaker Protectors: the mage sheep, the raid loses a target and the Protector's Dominate
