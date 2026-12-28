@@ -4748,7 +4748,7 @@ void ElectAllyHeals(Election& e)
     for (HealAlly const& rule : e.plan.rules->healAlly)
         for (Unit* enemy : e.plan.enemies)
         {
-            if (enemy->GetEntry() != rule.enemy)
+            if (std::find(rule.enemies.begin(), rule.enemies.end(), enemy->GetEntry()) == rule.enemies.end())
                 continue;
             Creature* ally = enemy->FindNearestCreature(rule.ally, 80.0f, true);
             if (!ally || ally->IsFullHealth())

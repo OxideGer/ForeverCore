@@ -46,8 +46,11 @@ namespace Playerbot::Raid {
         r.priority.push_back({ 275929, 4 });
 
         // ELDER MINDEREL (253861). The Restoration of Ala'ro 250073: she starts at a quarter of her health, the adds hit her, and he fights only
-        // once she is healed to full. The world first raid put four healers on her.
-        r.healAlly.push_back({ 253861, 250073, 4 });
+        // once she is healed to full. Until then he takes no part, so his Huntresses and adds count too. Four healers, as the world first raid.
+        r.healAlly.push_back({ { 253861, 254160, 254161, 270731, 270764, 270765 }, 250073, 4 });
+        r.priority.push_back({ 270764, 5 });   // Druid of the Talon: channels Debilitate on Ala'ro
+        r.priority.push_back({ 270731, 4 });   // Blackthorne Sentinel
+        r.priority.push_back({ 270765, 3 });   // Druid of the Claw
 
         // SYLVESTRIS AND STORMWRAITH (257638, 250071). Ruination 1272973 is a curse on 8 players: after 10 s it takes about 10000 health
         // from each (client data; DBM: priority dispel). Left alone it killed five of the raid (hy_sylvestris, 28 Dec 2026). Rupture 1272982
