@@ -6,6 +6,7 @@
 -- time the raid misses Kathris's spirit, so the fight took far too long. 180.6 * 3331 (level 63 base health) = 602 thousand.
 UPDATE `creature_classic_stats` SET `health_multiplier` = 180.6 WHERE `entry` = 250075;
 
--- 2. Ala'ro has to be healed from a quarter to full health before Elder Minderel fights. She had 1.5 times live, more than the healers of a
--- raid have mana for. Live: modifier 55.2 = 264 thousand. In the video the raid's healers do about 2900 a second on her, 70 seconds.
+-- 2. Ala'ro has to be healed from a quarter to full health before Elder Minderel fights. She had 400 thousand, a guess.
+-- Modifier 55.2 = 264 thousand. The world first video, recorded before that build, shows about 360 thousand (342.4K at 95%, second 7470);
+-- the newer data is used, as for the trash of 2027_01_08_08.
 UPDATE `creature_classic_stats` SET `health_multiplier` = 79.2 WHERE `entry` = 250073;
