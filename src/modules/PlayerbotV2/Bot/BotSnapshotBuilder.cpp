@@ -8924,6 +8924,10 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                     // which is the conservative radius we want the bot to
                     // clear.
                     SpellInfo const* si = sSpellMgr->GetSpellInfo(at->GetSpellId(), DIFFICULTY_NONE);
+                    // An effect that fills the whole room is no puddle to step out of (Nythus' Unstable Dream 1270643, 60 y, which
+                    // even strengthens the raid): bots walked for its edge and stopped fighting (hy_nythus, 28 Dec 2026).
+                    if (at->GetMaxSearchRadius() >= 50.0f)
+                        continue;
                     AreaTriggerTemplate const* att = at->GetTemplate();
                     // what the template's actions do to an enemy that walks in
                     bool action_hurts = false;
