@@ -50,6 +50,7 @@
 #include "DB2Structure.h"
 #include "Util/ChestLock.h"
 #include "Creature.h"
+#include "InstanceScript.h"
 #include "UnitDefines.h"
 #include "Loot.h"
 #include "Group.h"
@@ -4540,6 +4541,16 @@ Result API::stop_attack(bool clear_ghost_combat)
         for (auto const& [guid, ref] : p_->GetCombatManager().GetPvECombatRefs())
         {
             Unit* const other = ref->GetOther(p_);
+            // A boss that waits passively while its adds fight (Elder Minderel, Hyjal Summit) has no victim. Between two waves every bot
+            // dropped its combat with him, so he reset with 19 of 20 alive.
+            Creature const* const waiting = other && other->IsAlive() ? other->ToCreature() : nullptr;
+            if (waiting && waiting->HasReactState(REACT_PASSIVE) && waiting->IsEngaged() && p_->GetInstanceScript()
+                && p_->GetInstanceScript()->IsEncounterInProgress())
+            {
+                fightStillOn = other;
+                fightVictim = p_;
+                break;
+            }
             Unit* const victim = other && other->IsAlive() ? other->GetVictim() : nullptr;
             if (!victim)
                 continue;
