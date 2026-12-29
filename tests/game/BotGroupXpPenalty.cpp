@@ -62,7 +62,7 @@ TEST_CASE("Bot group XP penalty: disabled keeps the party split", "[BotGroupXpPe
     REQUIRE(Share({ P, P, P, P, P }, P, false) == Catch::Approx(1.4f / 5));
     REQUIRE(Share({ P, P, P, P, P }, P, true) == Catch::Approx(1.4f / 5));
     // bots count like any member while it is off
-    REQUIRE(Share({ P, B }, P, false) == Catch::Approx(0.5f));
+    REQUIRE(Share({ P, B }, P, false) == Catch::Approx(1.1f / 2));
     REQUIRE(Share({ P, B, B, B, B }, P, false) == Catch::Approx(1.4f / 5));
     REQUIRE(Share({ P, P, B, B, B }, B, false) == Catch::Approx(1.4f / 5));
 }
@@ -85,8 +85,8 @@ TEST_CASE("Bot group XP penalty: levels stay in the split", "[BotGroupXpPenalty]
 {
     Member const low{ 10, false }, high{ 30, false }, highBot{ 60, true };
     // a high bot no longer takes the share of the level sum, the real players split by their own levels
-    REQUIRE(Share({ low, high, highBot }, low, true) == Catch::Approx(10.0f / 40));
-    REQUIRE(Share({ low, high, highBot }, high, true) == Catch::Approx(30.0f / 40));
+    REQUIRE(Share({ low, high, highBot }, low, true) == Catch::Approx(1.1f * 10 / 40));
+    REQUIRE(Share({ low, high, highBot }, high, true) == Catch::Approx(1.1f * 30 / 40));
 }
 
 TEST_CASE("Bot group XP penalty: no real player in range", "[BotGroupXpPenalty]")
