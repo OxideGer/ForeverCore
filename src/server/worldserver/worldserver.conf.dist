@@ -447,17 +447,19 @@ DisconnectToleranceInterval = 0
 mmap.enablePathFinding = 1
 
 #
-#    mmap.EndOnLastPolygon
-#        Description: An incomplete path ends on the last navmesh polygon it reaches, instead of going
-#                     straight on to a point the unit cannot walk to (a ledge or another floor).
-#                     A destination more than 2.5 yards over or under its own polygon is moved onto it.
-#                     Only with mmaps that hold the links of
-#                     src/tools/mmaps_generator/Info/offmesh_dungeons.txt: without them units stop at
-#                     those gaps.
-#        Default:     0 - (Disabled)
-#                     1 - (Enabled)
+#    mmap.StrictFloorMaps
+#        Description: Map ids, separated by spaces, on which units keep to the floor: a path that cannot
+#                     reach its destination ends on the last navmesh polygon it reaches, instead of going
+#                     straight on to a ledge or another floor. A destination more than 2.5 yards off its
+#                     own polygon is moved onto it. Navmesh tiles are not linked over a height of more
+#                     than one step.
+#                     Only for maps whose gaps have links in
+#                     src/tools/mmaps_generator/Info/offmesh_dungeons.txt, and with mmaps baked with
+#                     them: on other maps units stop at the gaps. Tested: 33 (Shadowfang Keep).
+#        Example:     "33"
+#        Default:     "" - (Disabled)
 
-mmap.EndOnLastPolygon = 0
+mmap.StrictFloorMaps = ""
 
 #
 #    Pathfinding.PreferRoads

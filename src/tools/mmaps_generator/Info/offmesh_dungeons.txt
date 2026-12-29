@@ -1,7 +1,7 @@
 # Off-mesh links for dungeon places the generated navmesh leaves unconnected. Bake: mmaps_generator <map> --offMeshInput <this file>
 # into an output folder without that map's tiles (existing tiles are skipped).
 # Format: map tileX,tileY (from x y z) (to x y z) radius area flags; both ways.
-# mmap.EndOnLastPolygon needs these links: without them units stop at each of these gaps.
+# mmap.StrictFloorMaps needs these links: without them units stop at each of these gaps.
 # Check a new link with ".playerbot terrainprofile": it has to follow real floor, not lead through a wall or onto the terrain
 # under a building's floor (world.mmap_closed_area closes that layer on purpose).
 # Shadowfang Keep: the gallery (z 87) before the stair down to Rethilgore. The floor is flat, the mesh has a gap of a few yards.

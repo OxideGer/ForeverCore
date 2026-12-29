@@ -16,6 +16,7 @@
  */
 
 #include "MMapManager.h"
+#include "Config.h"
 #include "Errors.h"
 #include "Hash.h"
 #include "Log.h"
@@ -26,6 +27,8 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <sstream>
+#include <unordered_set>
 
 namespace MMAP
 {
@@ -233,6 +236,21 @@ namespace MMAP
         return itr != closedAreas.end() && !itr->second.empty() ? &itr->second : nullptr;
     }
 
+    bool MMapManager::IsStrictFloorMap(uint32 mapId)
+    {
+        static std::unordered_set<uint32> const maps = []
+        {
+            std::unordered_set<uint32> ids;
+            std::istringstream list(sConfigMgr->GetStringDefault("mmap.StrictFloorMaps", ""));
+            for (uint32 id; list >> id;)
+                ids.insert(id);
+            if (!list.eof())
+                TC_LOG_ERROR("server.loading", "mmap.StrictFloorMaps: not a list of map ids separated by spaces; {} read before the error", ids.size());
+            return ids;
+        }();
+        return maps.contains(mapId);
+    }
+
     std::size_t MMapManager::CloseAreasInTile(dtNavMesh& navMesh, dtTileRef tileRef, uint32 terrainMapId) const
     {
         std::vector<NavClosedArea> const* areas = GetClosedAreas(terrainMapId);
@@ -301,6 +319,11 @@ namespace MMAP
             TC_LOG_ERROR("maps", "MMAP:loadMapData: Failed to initialize dtNavMesh for mmap {:04}", mapId);
             return LoadResult::LibraryError;
         }
+
+        // Detour links polygons at a tile border up to twice the step height apart: a floor and the one 3-5 yards under it (25 such links in
+        // Shadowfang Keep; a priest dropped 5 yards into a cell over one and climbed back up).
+        if (IsStrictFloorMap(mapId))
+            meshItr->second.navMesh.setBorderLinkClimbs(1.0f);
 
         TC_LOG_DEBUG("maps", "MMAP:loadMapData: Loaded {:04}.mmap", mapId);
         (void)loadGuard.release();
