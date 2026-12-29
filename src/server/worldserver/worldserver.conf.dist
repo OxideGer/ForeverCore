@@ -447,6 +447,18 @@ DisconnectToleranceInterval = 0
 mmap.enablePathFinding = 1
 
 #
+#    mmap.EndOnLastPolygon
+#        Description: An incomplete path ends on the last navmesh polygon it reaches, instead of going
+#                     straight on to a point the unit cannot walk to (a ledge or another floor).
+#                     Only with mmaps that hold the links of
+#                     src/tools/mmaps_generator/Info/offmesh_dungeons.txt: without them units stop at
+#                     those gaps.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+mmap.EndOnLastPolygon = 0
+
+#
 #    Pathfinding.PreferRoads
 #        Description: Road-aware pathfinding. When enabled, Detour's
 #                     query filter biases shortest-path search toward

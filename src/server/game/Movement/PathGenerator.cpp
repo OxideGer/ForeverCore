@@ -916,6 +916,15 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
             };
             _incompleteReason = Trinity::StringFormat("the polygon route ({} polygons) stops on polygon {}; the destination's polygon is {}, "
                 "{:.2f} yd away", _polyLength, describe(_pathPolyRefs[_polyLength - 1]), describe(endPoly), distToEndPoly);
+
+            // The route stops on another polygon than the destination's, so it ends on that polygon, at that polygon's height. Without this
+            // a route of one polygon ended on the requested point itself (FindSmoothPath copies it), and a longer one kept the requested
+            // height wherever the point lies over the last polygon (closestPointOnPolyBoundary returns such a point unchanged): the unit
+            // walked straight up to a ledge it cannot reach (Shadowfang Keep, -106.7 2123.5 145.8 -> -103.5 2122.1 155.7).
+            static bool const endOnLastPolygon = sConfigMgr->GetBoolDefault("mmap.EndOnLastPolygon", false);
+            float onLast[VERTEX_SIZE];
+            if (endOnLastPolygon && dtStatusSucceed(_navMeshQuery->closestPointOnPoly(_pathPolyRefs[_polyLength - 1], endPoint, onLast, nullptr)))
+                dtVcopy(endPoint, onLast);
         }
         _type = PATHFIND_INCOMPLETE;
     }
