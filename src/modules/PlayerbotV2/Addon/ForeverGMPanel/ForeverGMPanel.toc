@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: ForeverGM Panel |cff9fd4ffv1.3.1|r
+## Title: ForeverGM Panel |cff9fd4ffv1.3.2|r
 ## Notes: Game Master window for WoW Forever / ForeverCore servers: GM tools, players, items, creatures, objects with live preview, teleports, server and bots. |n/fgm — open; Options > AddOns — settings.
 ## Notes-deDE: Gamemaster-Fenster für WoW-Forever-/ForeverCore-Server: GM-Werkzeuge, Spieler, Gegenstände, Kreaturen, Objekte mit Live-Vorschau, Teleports, Server und Bots. |n/fgm – öffnen; Optionen > AddOns – Einstellungen.
 ## Notes-esES: Ventana de Maestro de Juego para servidores WoW Forever / ForeverCore. |n/fgm: abrir; Opciones > Accesorios: ajustes.
@@ -14,7 +14,7 @@
 ## Author: Tempritscher
 ## X-Credits: Tempritscher
 ## X-Discord: https://discord.gg/QJBM6tR3E4
-## Version: 1.3.1
+## Version: 1.3.2
 ## IconTexture: Interface\ChatFrame\UI-ChatIcon-Blizz
 ## SavedVariables: ForeverGMPanelDB
 

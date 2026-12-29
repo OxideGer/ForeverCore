@@ -1,6 +1,14 @@
 ForeverGM Panel — Changelog
 ===========================
 
+v1.3.2
+------
+ENGLISH
+
+  * Fixed: ".revive" and every other button did nothing while you were dead or a ghost, because the game blocks
+    /say then. The panel now whispers the command to yourself instead; the server runs it all the same.
+    Thanks to Karrz for the report and the fix.
+
 v1.3.1
 ------
 ENGLISH

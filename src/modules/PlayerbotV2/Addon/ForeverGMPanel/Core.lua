@@ -10,7 +10,7 @@
 
 local ADDON, ns = ...
 
-ns.VERSION     = "1.3.1"
+ns.VERSION     = "1.3.2"
 ns.CREDITS     = "Tempritscher"
 ns.DISCORD_URL = "https://discord.gg/QJBM6tR3E4"
 ns.DONATE_URL  = "https://www.paypal.com/paypalme/tempritscher"
@@ -149,6 +149,19 @@ end
 local goHideUntil = 0   -- the panel's own background .gobject info: its reply lines are kept out of the chat until then
 local popHideUntil = 0  -- the same for the background .bot population question
 
+-- the one place that hands a command to the game; false when there is no way to send it.
+-- The client drops SAY without an error while you are dead or a ghost, so then the command goes out as a
+-- whisper to yourself: the server reads commands from every chat type and never delivers the whisper.
+local function SendChat(cmd)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if not send then return false end
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then
+        local me = UnitName("player")
+        if me and me ~= "" then return (pcall(send, cmd, "WHISPER", nil, me)) end
+    end
+    return (pcall(send, cmd, "SAY"))
+end
+
 -- sends at once (no questions). Returns true when sent or placed into the chat box.
 function ns.Send(cmd)
     if type(cmd) ~= "string" then return false end
@@ -165,8 +178,7 @@ function ns.Send(cmd)
         ns.Fire("SENT", cmd)
         return true
     end
-    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    local ok = send and pcall(send, cmd, "SAY")
+    local ok = SendChat(cmd)
     if not ok and not OpenChat(cmd) then ns.PrintT("Could not send it, please type it yourself: %s", cmd) end
     if ns.DB.echo then ns.PrintT("Sent: %s", cmd) end
     ns.Fire("SENT", cmd)
@@ -180,14 +192,12 @@ end
 function ns.SendMany(cmds, summary)
     if type(cmds) ~= "table" or #cmds == 0 then return 0 end
     if InCombatLockdown and InCombatLockdown() then ns.PrintT("Not possible in combat."); return 0 end
-    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if not send then return 0 end
     goHideUntil, popHideUntil = 0, 0
     local sent = 0
     for _, cmd in ipairs(cmds) do
         cmd = ns.Normalize(cmd)
         if cmd ~= "" and cmd ~= "." and #cmd <= 255 then
-            if not pcall(send, cmd, "SAY") then break end
+            if not SendChat(cmd) then break end
             sent = sent + 1
         end
     end
@@ -318,11 +328,9 @@ end
 function ns.AskPopulation()
     if InCombatLockdown and InCombatLockdown() then return end
     if GetTime() - popAsked < 2 then return end
-    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if not send then return end
     popAsked = GetTime()
     popHideUntil = popAsked + 3
-    if not pcall(send, ".bot population", "SAY") then popHideUntil = 0 end
+    if not SendChat(".bot population") then popHideUntil = 0 end
 end
 
 local function HidePopulation(_, _, msg)
@@ -472,12 +480,10 @@ function ns.ObjectModel(entry, fn)
     if d ~= nil then fn(d or nil, d and ns.GO_MODELS and ns.GO_MODELS[d] or nil); return end
     if goQuery and goQuery.entry == entry and GetTime() < goQuery.untilT then goQuery.fn = fn; return end
     if InCombatLockdown and InCombatLockdown() then fn(nil, nil); return end   -- no chat box spam in combat
-    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if not send then fn(nil, nil); return end
     local q = { entry = entry, untilT = GetTime() + 3, fn = fn }
     goQuery = q
     goHideUntil = q.untilT
-    if not pcall(send, ".gobject info " .. entry, "SAY") then goQuery = nil; goHideUntil = 0; fn(nil, nil); return end
+    if not SendChat(".gobject info " .. entry) then goQuery = nil; goHideUntil = 0; fn(nil, nil); return end
     if C_Timer and C_Timer.After then
         C_Timer.After(3.2, function() if goQuery == q then goQuery = nil; if q.fn then q.fn(nil, nil) end end end)
     end

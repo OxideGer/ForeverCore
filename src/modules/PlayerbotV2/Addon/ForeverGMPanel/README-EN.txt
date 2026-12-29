@@ -1,4 +1,4 @@
-ForeverGM Panel 1.3.1 — Game Master window for WoW Forever servers (ForeverCore)
+ForeverGM Panel 1.3.2 — Game Master window for WoW Forever servers (ForeverCore)
 ===============================================================================
 Credits: Tempritscher        Discord: https://discord.gg/QJBM6tR3E4
 
