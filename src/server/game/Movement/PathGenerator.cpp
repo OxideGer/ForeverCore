@@ -921,9 +921,10 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
             // a route of one polygon ended on the requested point itself (FindSmoothPath copies it), and a longer one kept the requested
             // height wherever the point lies over the last polygon (closestPointOnPolyBoundary returns such a point unchanged): the unit
             // walked straight up to a ledge it cannot reach (Shadowfang Keep, -106.7 2123.5 145.8 -> -103.5 2122.1 155.7).
+            // A forced destination is reached in any case (BuildPointPath), so its route stays as it was.
             static bool const endOnLastPolygon = sConfigMgr->GetBoolDefault("mmap.EndOnLastPolygon", false);
             float onLast[VERTEX_SIZE];
-            if (endOnLastPolygon && dtStatusSucceed(_navMeshQuery->closestPointOnPoly(_pathPolyRefs[_polyLength - 1], endPoint, onLast, nullptr)))
+            if (endOnLastPolygon && !_forceDestination && dtStatusSucceed(_navMeshQuery->closestPointOnPoly(_pathPolyRefs[_polyLength - 1], endPoint, onLast, nullptr)))
                 dtVcopy(endPoint, onLast);
         }
         _type = PATHFIND_INCOMPLETE;
