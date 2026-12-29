@@ -2756,6 +2756,32 @@ static bool DungeonTryDoorTalk(BotSnapshotView const& s, BotAI& ai, BotIntentEmi
             GameObject const* door = self->FindNearestGameObject(talk.after_door, 500.0f);
             if (!door || door->GetGoState() == GO_STATE_READY) continue;
         }
+        // The creature sits in a shut cell: the lever that opens it comes first. Height counts too, the gallery runs 4 y above the
+        // levers. One pull per 5 s (the hand-door lockout, keyed apart from doors and hellos by bit 42).
+        if (talk.cell_door && talk.cell_lever)
+        {
+            GameObject const* cell = self->FindNearestGameObject(talk.cell_door, 500.0f);
+            GameObject const* lever = self->FindNearestGameObject(talk.cell_lever, 500.0f);
+            if (cell && lever && cell->GetGoState() == GO_STATE_READY)
+            {
+                float const lx = lever->GetPositionX() - sx, ly = lever->GetPositionY() - sy, lz = lever->GetPositionZ() - sz;
+                if (lx * lx + ly * ly > kTalkReach * kTalkReach || std::fabs(lz) > 3.0f)
+                {
+                    emit.move_to(lever->GetPositionX(), lever->GetPositionY(), lever->GetPositionZ(), /*run=*/true);
+                    ai.set_last_rule_fired("idle:dungeon_walk_to_cell_lever");
+                    return true;
+                }
+                uint64 const pull_key = lever->GetGUID().GetCounter() | (uint64(1) << 42);
+                if (!ai.action_recently_tried(BotAI::ActionKind::DungeonHandDoor, pull_key, now_ms))
+                {
+                    emit.use_game_object(lever->GetGUID());
+                    ai.note_action_retry(BotAI::ActionKind::DungeonHandDoor, pull_key, now_ms);
+                    TC_LOG_INFO("playerbot.v2", "[cell_lever] {} pulls lever {} for the cell of {}", s.name(), talk.cell_lever, talk.npc_entry);
+                }
+                ai.set_last_rule_fired("idle:dungeon_pull_cell_lever");
+                return true;
+            }
+        }
 
         ObjectGuid const npc_guid = npc->GetGUID();
         const float ux = npc->GetPositionX() - sx, uy = npc->GetPositionY() - sy, uz = npc->GetPositionZ() - sz;

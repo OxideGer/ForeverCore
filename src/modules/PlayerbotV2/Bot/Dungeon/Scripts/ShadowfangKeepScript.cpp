@@ -42,6 +42,10 @@ DungeonAdvice ShadowfangKeepClassicAdvice()
         3855,   // Shadowfang Darksoul
         3873,   // Tormented Officer
     };
+    // Deathstalker Vincent lies in the yard and cannot be killed: his script keeps him at 1 health and resets him after 60 s. He starts
+    // no fight himself. An Alliance party fought him for 20 minutes between Rethilgore and Razorclaw (sfk_full 2026-12-29).
+    // ignore_entries drops him as a victim, unfightable_entries keeps the target pickers off him.
+    a.ignore_entries = { 4444 };
     // Fenrus the Devourer's Toxic Saliva (spell_template: periodic damage, poison), cleansed first.
     a.dispel_priority_spells = { 7125 };
     // The Courtyard Door to Razorclaw opens when a prisoner of Rethilgore's cells is freed: a player talks to him once Rethilgore is
@@ -49,9 +53,11 @@ DungeonAdvice ShadowfangKeepClassicAdvice()
     // data). Sorcerer Ashcrombe speaks to the Alliance, Deathstalker Adamant to the Horde; the other one is hostile and is left
     // alone. Spawns from the Classic creature data (map 33). Nobody talked to them, so the party walked back and forth at the shut
     // door for 45 minutes (sfk_full af58).
+    // Each prisoner sits behind his own cell door, which the lever beside it opens (2026_11_19_84_world_classic_sfk_cell_levers.sql).
+    // A bot's path does not go through a shut door, so without the lever the tank stood on the gallery above the cell for good.
     a.door_talks = {
-        { 3850, -240.9f, 2122.6f, 81.3f, 3886, { 3914 } },   // Sorcerer Ashcrombe
-        { 3849, -243.7f, 2113.7f, 81.3f, 3886, { 3914 } },   // Deathstalker Adamant
+        { 3850, -240.9f, 2122.6f, 81.3f, 3886, { 3914 }, 0, 0.f, 18936, 18901 },   // Sorcerer Ashcrombe
+        { 3849, -243.7f, 2113.7f, 81.3f, 3886, { 3914 }, 0, 0.f, 18934, 18900 },   // Deathstalker Adamant
     };
     a.bosses = {
         3914,   // Rethilgore
@@ -81,6 +87,7 @@ class ShadowfangKeepScript final : public DungeonScript
 public:
     uint32_t  map_id() const override { return 33; }
     char const* name() const override { return "shadowfang_keep"; }
+    std::vector<uint32_t> unfightable_entries() const override { return { 4444 }; }   // Deathstalker Vincent
 
     // Apothecary Hummel (36296) is SFK instance encounter index 5, but his
     // spawn is gated to the "Love is in the Air" holiday (game_event 8), so he
