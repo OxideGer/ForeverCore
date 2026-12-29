@@ -92,6 +92,10 @@ namespace MMAP
             // the tile change lock, as for the addTile before it. Returns how many it closed.
             std::size_t CloseAreasInTile(dtNavMesh& navMesh, dtTileRef tileRef, uint32 terrainMapId) const;
 
+            // The maps of mmap.StrictFloorMaps (worldserver.conf): there no path leaves the floor it runs on (PathGenerator::BuildPolyPath)
+            // and polygons at a tile border are linked only within one step height, as inside a tile. Read once, at the first call.
+            static bool IsStrictFloorMap(uint32 mapId);
+
         private:
             LoadResult loadMapData(std::string_view basePath, uint32 mapId, uint32 instanceId);
             uint32 packTileID(int32 x, int32 y);

@@ -361,6 +361,10 @@ public:
 	/// @return The status flags for the operation.
 	dtStatus init(const dtNavMeshParams* params);
 
+	/// Sets how far apart in height two polygons at a tile border may lie and still be linked, in multiples of walkableClimb.
+	/// The default of 2 is Detour's own value. Only tiles added afterwards are affected.
+	void setBorderLinkClimbs(float climbs) { m_borderLinkClimbs = climbs; }
+
 	/// Initializes the navigation mesh for single tile use.
 	///  @param[in]	data		Data of the new tile. (See: #dtCreateNavMeshData)
 	///  @param[in]	dataSize	The data size of the new tile.
@@ -671,6 +675,7 @@ private:
 	dtNavMeshParams m_params;			///< Current initialization params. TODO: do not store this info twice.
 	float m_orig[3];					///< Origin of the tile (0,0)
 	float m_tileWidth, m_tileHeight;	///< Dimensions of each tile.
+	float m_borderLinkClimbs;			///< Largest height gap of a tile border link, in multiples of walkableClimb.
 	int m_maxTiles;						///< Max number of tiles.
 	int m_tileLutSize;					///< Tile hash lookup size (must be pot).
 	int m_tileLutMask;					///< Tile hash lookup mask.
