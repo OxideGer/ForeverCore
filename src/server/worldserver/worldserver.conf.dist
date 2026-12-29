@@ -450,6 +450,7 @@ mmap.enablePathFinding = 1
 #    mmap.EndOnLastPolygon
 #        Description: An incomplete path ends on the last navmesh polygon it reaches, instead of going
 #                     straight on to a point the unit cannot walk to (a ledge or another floor).
+#                     A destination more than 2.5 yards over or under its own polygon is moved onto it.
 #                     Only with mmaps that hold the links of
 #                     src/tools/mmaps_generator/Info/offmesh_dungeons.txt: without them units stop at
 #                     those gaps.

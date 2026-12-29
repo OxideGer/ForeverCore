@@ -170,6 +170,10 @@ struct DungeonAdvice
         // from it). A creature on the route that the boss advance walks the tank up to (Pusillin on his spot) takes a short reach,
         // so the walk to him is the advance's paced one and not a straight run past the trash in between.
         float    near_yd = 0.f;
+        // The creature stands in a cell a lever opens (Shadowfang Keep's two prisoners): while cell_door (GO entry) is shut, the tank
+        // walks to cell_lever (GO entry) and pulls it before he goes to the creature. 0 = the creature stands free.
+        uint32_t cell_door = 0;
+        uint32_t cell_lever = 0;
     };
     std::vector<DoorTalk> door_talks;
 
@@ -328,6 +332,11 @@ public:
     // hand door, and idle:dungeon_open_hand_door opens it as it opens the Heavy Doors. Read through the O(1) registry lookup, like
     // event_summoned_bosses(), so it is a static fact about the dungeon, never snapshot-dependent.
     virtual std::vector<uint32_t> hand_doors() const { return {}; }
+
+    // Creatures no bot fights, not even when they join a fight themselves (Shadowfang Keep: Deathstalker Vincent cannot be killed).
+    // The snapshot marks them like a pacified creature, so every target picker passes them over; advice.ignore_entries alone only
+    // drops such a victim again after a rule has picked it. Static, like hand_doors().
+    virtual std::vector<uint32_t> unfightable_entries() const { return {}; }
 
     // Chests (GO entries) of this dungeon that hold the key to a door on the way, opened by the tank as he passes (Dire Maul North:
     // Fengus's Chest holds the Gordok Courtyard Key). A bot opens no other chest on its own: one it opened for nothing kept loot made

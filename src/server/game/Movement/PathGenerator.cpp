@@ -582,6 +582,24 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
     // we may need a better number here
     bool startFarFromPoly = distToStartPoly > 7.0f;
     bool endFarFromPoly = distToEndPoly > 7.0f;
+
+    // mmap.EndOnLastPolygon, both uses: a route does not end off the floor it runs on.
+    static bool const endOnLastPolygon = sConfigMgr->GetBoolDefault("mmap.EndOnLastPolygon", false);
+    // A destination over or under its own polygon by more than a step (kOffFloorYd) is moved onto that polygon. Left alone, the
+    // unit walked there through the floor: in Shadowfang Keep a hunter sent to -168.0 2182.6 124.7, under a landing at 129.3, stood
+    // below the landing and climbed straight back out. Swimmers and fliers do go to points off the navmesh, and a forced destination
+    // is reached in any case.
+    static constexpr float kOffFloorYd = 2.5f;
+    if (endOnLastPolygon && !_forceDestination && !endFarFromPoly && endPoly != INVALID_POLYREF
+        && !(_source->IsCreature() && _source->ToCreature()->CanFly())
+        && !InSwimWater(_source->GetMap(), _source->GetPhaseShift(), endPos.x, endPos.y, endPos.z))
+    {
+        // Over its polygon this keeps x and y; beside it (a point inside a wall) it is the nearest point of the polygon's edge.
+        float onFloor[VERTEX_SIZE];
+        if (dtStatusSucceed(_navMeshQuery->closestPointOnPoly(endPoly, endPoint, onFloor, nullptr)) && std::fabs(onFloor[1] - endPoint[1]) > kOffFloorYd)
+            dtVcopy(endPoint, onFloor);
+    }
+
     if (startFarFromPoly || endFarFromPoly)
     {
         TC_LOG_DEBUG("maps.mmaps", "++ BuildPolyPath :: farFromPoly distToStartPoly={:.3f} distToEndPoly={:.3f}", distToStartPoly, distToEndPoly);
@@ -922,7 +940,6 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
             // height wherever the point lies over the last polygon (closestPointOnPolyBoundary returns such a point unchanged): the unit
             // walked straight up to a ledge it cannot reach (Shadowfang Keep, -106.7 2123.5 145.8 -> -103.5 2122.1 155.7).
             // A forced destination is reached in any case (BuildPointPath), so its route stays as it was.
-            static bool const endOnLastPolygon = sConfigMgr->GetBoolDefault("mmap.EndOnLastPolygon", false);
             float onLast[VERTEX_SIZE];
             if (endOnLastPolygon && !_forceDestination && dtStatusSucceed(_navMeshQuery->closestPointOnPoly(_pathPolyRefs[_polyLength - 1], endPoint, onLast, nullptr)))
                 dtVcopy(endPoint, onLast);

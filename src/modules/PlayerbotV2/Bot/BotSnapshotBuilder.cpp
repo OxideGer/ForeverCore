@@ -1978,6 +1978,21 @@ static bool IsShutHandDoor(GameObject const* go)
     return false;
 }
 
+// A creature the bot's dungeon names as one no bot fights (DungeonScript::unfightable_entries).
+static bool IsDungeonUnfightable(Creature const* c)
+{
+    Map const* map = c->GetMap();
+    if (!map || !map->IsDungeon())
+        return false;
+    DungeonScript const* ds = Services::Dungeons().GetScriptFor(map->GetId(), uint32(map->GetDifficultyID()));
+    if (!ds)
+        return false;
+    for (uint32_t e : ds->unfightable_entries())
+        if (e == c->GetEntry())
+            return true;
+    return false;
+}
+
 // A shut door the bot's dungeon names as opened by hand (DungeonScript::hand_doors: a door with no lock that players open, the Hall of
 // Thanes' Vault Door). Same state and flag tests as IsShutHandDoor; the dungeon's list stands in for the lock.
 static bool IsListedShutHandDoor(GameObject const* go)
@@ -5222,7 +5237,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
             // hazards that enter m_attackers via aura damage (e.g. Glubtok
             // Firewall Platters — encounter mechanics the bot can't kill).
             u.no_xp_kill = !ac->CanGiveExperience() && !ac->GetVictim();   // one hitting somebody is no prop (nearby_enemies below)
-            u.is_pacified = ac->HasUnitFlag(UNIT_FLAG_PACIFIED);
+            u.is_pacified = ac->HasUnitFlag(UNIT_FLAG_PACIFIED) || IsDungeonUnfightable(ac);
             u.damage_immune = TakesNoDamage(ac);
             // Uninteractible (NOT_SELECTABLE) attackers can never be acquired as a
             // victim (IsValidAttackTarget rejects them). Mark so the self-acquire
@@ -5903,7 +5918,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                 // template / a difficulty row overrides it), so the runtime-only
                 // HasUnitFlag check read false and the bot still engaged it. The
                 // template flag is the reliable signal for these static props.
-                u.is_pacified = c->HasUnitFlag(UNIT_FLAG_PACIFIED);
+                u.is_pacified = c->HasUnitFlag(UNIT_FLAG_PACIFIED) || IsDungeonUnfightable(c);
                 u.damage_immune = TakesNoDamage(c);
                 {
                     MovementGeneratorType const mt = c->GetMotionMaster()->GetCurrentMovementGeneratorType();
