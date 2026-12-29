@@ -70,6 +70,11 @@ namespace WorldPackets
         struct Utf8 { static void Validate(std::string_view value); };
         struct Hyperlinks { static void Validate(std::string_view value); };
         struct NoHyperlinks { static void Validate(std::string_view value); };
+        struct CharCount { static void Validate(std::string_view value, std::size_t maxChars); };
+
+        // A limit the client counts in characters (UTF-8 code points); use it with a byte limit of 4 bytes per character
+        template <std::size_t MaxChars>
+        struct MaxCharacters { static void Validate(std::string_view value) { CharCount::Validate(value, MaxChars); } };
     }
 
     /**

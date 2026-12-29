@@ -298,6 +298,11 @@ class TC_GAME_API InstanceScript : public ZoneScript
         // Get's the current entrance id
         uint32 GetEntranceLocation() const { return _temporaryEntranceId ? _temporaryEntranceId : _entranceId; }
 
+        // Where a player who logs in to this copy after the one they logged out in is gone starts (WorldSafeLoc id), for maps
+        // entered by a script rather than an area trigger. Unlike the entrance above it never moves a released ghost.
+        void SetLoginEntranceLocation(uint32 worldSafeLocationId) { _loginEntranceId = worldSafeLocationId; }
+        uint32 GetLoginEntranceLocation() const { return _loginEntranceId; }
+
         // Only used by areatriggers that inherit from OnlyOnceAreaTriggerScript
         void MarkAreaTriggerDone(uint32 id) { _activatedAreaTriggers.insert(id); }
         void ResetAreaTriggerDone(uint32 id) { _activatedAreaTriggers.erase(id); }
@@ -372,6 +377,7 @@ class TC_GAME_API InstanceScript : public ZoneScript
         std::unordered_set<uint32> _activatedAreaTriggers;
         uint32 _entranceId;
         uint32 _temporaryEntranceId;
+        uint32 _loginEntranceId;
         uint32 _combatResurrectionTimer;
         uint8 _combatResurrectionCharges; // the counter for available battle resurrections
         bool _combatResurrectionTimerStarted;

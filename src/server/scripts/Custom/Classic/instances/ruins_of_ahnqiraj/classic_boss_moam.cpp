@@ -32,6 +32,7 @@
 #include "classic_ruins_of_ahnqiraj.h"
 #include "classic_script_text.h"
 #include <algorithm>
+#include <utility>
 
 namespace
 {
@@ -107,10 +108,11 @@ struct classic_boss_moam : public ScriptedAI
 
     void DespawnManaFiends()
     {
-        for (ObjectGuid const& guid : m_manaFiendGuids)
+        // each despawn takes the fiend out of the list (SummonedCreatureDespawn), so walk over a copy that nothing changes
+        GuidList const fiends = std::exchange(m_manaFiendGuids, {});
+        for (ObjectGuid const& guid : fiends)
             if (Creature* fiend = ObjectAccessor::GetCreature(*me, guid))
                 fiend->DespawnOrUnsummon();
-        m_manaFiendGuids.clear();
     }
 
     void JustEngagedWith(Unit* /*who*/) override

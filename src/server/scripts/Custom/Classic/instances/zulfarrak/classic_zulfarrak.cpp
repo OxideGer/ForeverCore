@@ -221,6 +221,10 @@ void ClassicZFInitBlyCrewMember(InstanceScript* instance, GameObject* source, ui
         crew->SetHomePosition(x, y, z, 4.7f);
         crew->GetMotionMaster()->MovePoint(1, x, y, z, true, {}, {}, MovementWalkRunSpeedSelectionMode::ForceWalk);
         crew->SetFaction(FACTION_ZF_FREED);
+        // Once freed the crew must stay where the event took it, as on live, where a dungeon's map never unloads a part of itself.
+        // Ours unloads a grid nobody is near for a few minutes (a wipe and the long run back), which put the crew back in the
+        // cages from their spawn rows while the event went on: an active creature keeps its grid loaded.
+        crew->setActive(true);
     }
 }
 }
@@ -233,6 +237,12 @@ struct classic_go_troll_cage : public GameObjectAI
     {
         if (InstanceScript* instance = me->GetInstanceScript())
         {
+            // The first cage frees them all; a cage opened later must not put the running event back to its start. When the map unloaded
+            // them meanwhile they stand in their cages again, and opening one is the only way to go on.
+            Creature const* bly = ObjectAccessor::GetCreature(*me, instance->GetGuidData(ENTRY_ZF_BLY));
+            if (instance->GetData(EVENT_ZF_PYRAMID) != PYRAMID_ZF_NOT_STARTED && !(bly && bly->IsAlive() && bly->GetFaction() == FACTION_ZF_FRIENDLY))
+                return false;
+
             instance->SetData(EVENT_ZF_PYRAMID, PYRAMID_ZF_CAGES_OPEN);
             // set bly & co to aggressive & start moving to top of stairs
             ClassicZFInitBlyCrewMember(instance, me, ENTRY_ZF_BLY, 1887.17f, 1263.72f, 41.484f);

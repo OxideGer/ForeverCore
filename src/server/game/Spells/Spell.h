@@ -787,6 +787,7 @@ class TC_GAME_API Spell
         // Delayed spells system
         uint64 m_delayStart;                                // time of spell delay start, filled by event handler, zero = just started
         uint64 m_delayMoment;                               // moment of next delay call, used internally
+        uint8 m_pushbackCount = 0;                          // hits that pushed this cast back so far
         bool m_launchHandled;                               // were launch actions handled
         bool m_immediateHandled;                            // were immediate actions handled? (used by delayed spells only)
 
@@ -820,6 +821,7 @@ class TC_GAME_API Spell
         // Damage and healing in effects need just calculate
         int32 m_damage;           // Damage  in effects count here
         int32 m_healing;          // Healing in effects count here
+        bool m_hitCrit = false;   // The target being processed was critically hit (SpellScript::IsHitCrit)
 
         // ******************************************
         // Spell trigger system
@@ -942,6 +944,7 @@ class TC_GAME_API Spell
         void CallScriptAfterCastHandlers();
         SpellCastResult CallScriptCheckCastHandlers();
         int32 CallScriptCalcCastTimeHandlers(int32 originalCastTime);
+        void ApplyClassicItemCastTime();
         bool CallScriptEffectHandlers(SpellEffIndex effIndex, SpellEffectHandleMode mode);
         void CallScriptSuccessfulDispel(SpellEffIndex effIndex);
         void CallScriptBeforeHitHandlers(SpellMissInfo missInfo);

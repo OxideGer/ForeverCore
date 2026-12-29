@@ -434,6 +434,9 @@ WorldPacket const* EnumCharactersResult::Write()
     _worldPacket << Bits<1>(IsAccountLapsedPlayer);
     _worldPacket << OptionalInit(ClassDisableMask);
     _worldPacket << Bits<1>(ForceCharacterListSort);
+    _worldPacket << Bits<1>(SDModelsEnabled);
+    _worldPacket << Bits<1>(IsPreferredLocality);
+    _worldPacket << Bits<1>(ShowSubscriptionInterstitial);
     _worldPacket << Size<uint32>(Characters);
     _worldPacket << Size<uint32>(RegionwideCharacters);
     _worldPacket << int32(MaxCharacterLevel);

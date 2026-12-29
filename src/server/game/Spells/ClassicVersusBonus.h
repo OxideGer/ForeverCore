@@ -45,7 +45,9 @@ namespace ClassicVersusBonus
         GROUP_DINOSAUR        = 0x1000,
         GROUP_SERPENTINE      = 0x2000,
         GROUP_FURBOLG         = 0x4000,
-        GROUP_ALL             = 0x7FFF
+        GROUP_MURLOC          = 0x8000,
+        GROUP_OGRE            = 0x10000,
+        GROUP_ALL             = 0x1FFFF
     };
 
     // spell_versus_bonus.kind: what the factor scales

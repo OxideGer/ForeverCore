@@ -19,6 +19,7 @@
 #define ADT_H
 
 #include "Define.h"
+#include "loadlib.h"
 
 #define TILESIZE (533.33333f)
 #define CHUNKSIZE ((TILESIZE) / 16.0f)
@@ -186,6 +187,45 @@ struct adt_MH2O
         uint32 used;
         uint32 OffsetAttributes;
     } liquid[ADT_CELLS_PER_GRID][ADT_CELLS_PER_GRID];
+
+    /// Is everything the functions below read for this cell inside the file, and the liquid inside the cell?
+    bool IsValid(FileChunk const& chunk, int32 x, int32 y) const
+    {
+        adt_LIQUID const& cell = liquid[x][y];
+        if (!cell.used || !cell.OffsetInstances)
+            return true;
+
+        if (!chunk.Contains(8 + uint64(cell.OffsetInstances), sizeof(adt_liquid_instance)))
+            return false;
+
+        if (cell.OffsetAttributes && !chunk.Contains(8 + uint64(cell.OffsetAttributes), sizeof(adt_liquid_attributes)))
+            return false;
+
+        adt_liquid_instance const* h = GetLiquidInstance(x, y);
+        if (h->GetOffsetX() + h->GetWidth() > ADT_CELL_SIZE || h->GetOffsetY() + h->GetHeight() > ADT_CELL_SIZE)
+            return false;
+
+        if (h->OffsetExistsBitmap && !chunk.Contains(8 + uint64(h->OffsetExistsBitmap), sizeof(uint64)))
+            return false;
+
+        uint32 heightSize = 0;
+        switch (GetLiquidVertexFormat(h))
+        {
+            case LiquidVertexFormatType::HeightDepth:
+            case LiquidVertexFormatType::HeightTextureCoord:
+            case LiquidVertexFormatType::HeightDepthTextureCoord:
+                heightSize = 4;
+                break;
+            case LiquidVertexFormatType::Unk4:
+            case LiquidVertexFormatType::Unk5:
+                heightSize = 8;
+                break;
+            default:
+                break;
+        }
+
+        return !h->OffsetVertexData || chunk.Contains(8 + uint64(h->OffsetVertexData), uint64(h->GetWidth() + 1) * (h->GetHeight() + 1) * heightSize);
+    }
 
     adt_liquid_instance const* GetLiquidInstance(int32 x, int32 y) const
     {

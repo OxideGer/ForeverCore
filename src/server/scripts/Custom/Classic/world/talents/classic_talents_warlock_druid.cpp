@@ -26,6 +26,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "Random.h"
+#include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
@@ -43,6 +44,7 @@
 enum ClassicWarlockDruidTalentSpells
 {
     // warlock
+    SPELL_CWD_DEMONHEART_LIFE_TAP           = 1301715,  // Tier 1 set bonus
     SPELL_CWD_LIFE_TAP_ENERGIZE             = 31818,    // energize mana (bp = mana gained)
     SPELL_CWD_IMPROVED_LIFE_TAP             = 18182,
     SPELL_CWD_METAMORPHOSIS                 = 403816,   // effect 3: "increasing mana gained from Life Tap by $403816s4%"
@@ -424,6 +426,9 @@ class classic_talent_warl_life_tap : public SpellScript
             AddPct(mana, improved->GetAmountAsInt());
         if (AuraEffect const* metamorphosis = caster->GetAuraEffect(SPELL_CWD_METAMORPHOSIS, EFFECT_3))
             AddPct(mana, metamorphosis->GetAmountAsInt());
+        // Demonheart Raiment (5 pieces): "Your Life Tap generates $s1% more Mana at no additional Health cost."
+        if (AuraEffect const* demonheart = caster->GetAuraEffect(SPELL_CWD_DEMONHEART_LIFE_TAP, EFFECT_0))
+            AddPct(mana, demonheart->GetAmountAsInt());
 
         if (mana <= 0)
             return;
@@ -918,8 +923,7 @@ class classic_spell_warl_incinerate : public SpellScript
 
 // 440870 - Decimation (70532): "When you cast Shadow Bolt or Searing Pain on an enemy below $m3% health, they deal $m4% increased damage, and
 // for the next $440873d your Soul Fire spell has its cast time reduced by $m1% and costs no Soul Shards." Effect 3 is a damage spell modifier
-// on Shadow Bolt and Searing Pain that the client data applies at any health, so the talent keeps it at 0 and the bonus is given per target by
-// classic_spell_warl_decimation. Effects 0 and 2 (cast time, health threshold) are dummies.
+// on Shadow Bolt and Searing Pain, kept at 0 here: classic_spell_warl_decimation gives the bonus. Effects 0 and 2 (cast time, health threshold) are dummies.
 class classic_talent_warl_decimation : public AuraScript
 {
     void CalculateAmount(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& /*canBeRecalculated*/)
@@ -934,7 +938,8 @@ class classic_talent_warl_decimation : public AuraScript
 };
 
 // Shadow Bolt (686, 695, 705, 1088, 1106, 7641, 11659, 11660, 11661, 25307) and Searing Pain (5676, 17919, 17920, 17921, 17922, 17923) with
-// Decimation: on a target below $m3% health, +$m4% damage and 440873 (Soul Fire cast time -$m1%, no Soul Shard) on the warlock.
+// Decimation: +$m4% damage at any health, whatever the tooltip says (wowsims/forever, MIT, docs/evidence EV-0232), and on a target below
+// $m3% health 440873 (Soul Fire cast time -$m1%, no Soul Shard) on the warlock.
 class classic_spell_warl_decimation : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -952,8 +957,7 @@ class classic_spell_warl_decimation : public SpellScript
     void HandleCalcDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod)
     {
         Unit* caster = GetCaster();
-        int32 const threshold = GetThreshold(caster);
-        if (!victim || threshold <= 0 || !victim->HealthBelowPct(threshold))
+        if (!victim || GetThreshold(caster) <= 0)
             return;
 
         // effect 3 of the talent at the warlock's rank (the aura itself is kept at 0)
@@ -1352,6 +1356,105 @@ static void UpdateHeartOfTheWild(Unit* druid, ShapeshiftForm form)
     if (amount > 0)
         druid->CastSpell(druid, wanted, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(amount));
 }
+
+// 408120, 1238214, 1238215 - Wild Growth: "The amount healed is applied quickly at first, and slows down as Wild Growth reaches its full
+// duration." The client row holds one amount for every tick. On live the ticks step down by a fixed amount, a seventh of the spell's own
+// base heal: tick k of 7 heals base + (4 - k) x base / 7, and the bonus healing is the same on every tick (wowsims/forever, MIT,
+// docs/evidence EV-0274: 6,728 of 6,744 ticks within 3 points). The sum over the full duration stays the same.
+class classic_spell_dru_wild_growth_forever : public AuraScript
+{
+    void StoreBaseHeal(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& /*canBeRecalculated*/)
+    {
+        _baseHeal = amount;
+    }
+
+    void HandleTickUpdate(AuraEffect* aurEff)
+    {
+        uint32 const ticks = aurEff->GetTotalTicks();
+        if (!ticks)
+            return;
+
+        SpellEffectValue const stepsFromMiddle = (float(ticks) + 1.0f) / 2.0f - float(aurEff->GetTickNumber());
+        aurEff->SetAmount(_baseHeal + _baseHeal * stepsFromMiddle / float(ticks));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(classic_spell_dru_wild_growth_forever::StoreBaseHeal, EFFECT_0, SPELL_AURA_PERIODIC_HEAL);
+        OnEffectUpdatePeriodic += AuraEffectUpdatePeriodicFn(classic_spell_dru_wild_growth_forever::HandleTickUpdate, EFFECT_0, SPELL_AURA_PERIODIC_HEAL);
+    }
+
+    SpellEffectValue _baseHeal = 0;
+};
+
+// the power the unit uses now: mana, rage in bear form, energy in cat form
+static uint32 GetEnergizeSpellForPower(Unit const* unit, uint32 manaSpell, uint32 rageSpell, uint32 energySpell)
+{
+    switch (unit->GetPowerType())
+    {
+        case POWER_MANA:   return manaSpell;
+        case POWER_RAGE:   return rageSpell;
+        case POWER_ENERGY: return energySpell;
+        default:           return 0;
+    }
+}
+
+// 27798 - Nature's Bounty (Feralheart Raiment 4 pieces, 27781): "When struck in combat has a chance of returning 300 mana, 10 rage, or 40
+// energy to the wearer." The proc triggers this empty dummy, which picks the spell by the wearer's power (VMaNGOS, GPL-2.0).
+class classic_spell_dru_natures_bounty : public SpellScript
+{
+    static constexpr uint32 SPELL_NATURES_BOUNTY_MANA = 27782;
+    static constexpr uint32 SPELL_NATURES_BOUNTY_RAGE = 27783;
+    static constexpr uint32 SPELL_NATURES_BOUNTY_ENERGY = 27784;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_NATURES_BOUNTY_MANA, SPELL_NATURES_BOUNTY_RAGE, SPELL_NATURES_BOUNTY_ENERGY });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* wearer = GetHitUnit();
+        if (uint32 spellId = GetEnergizeSpellForPower(wearer, SPELL_NATURES_BOUNTY_MANA, SPELL_NATURES_BOUNTY_RAGE, SPELL_NATURES_BOUNTY_ENERGY))
+            wearer->CastSpell(wearer, spellId, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_dru_natures_bounty::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 28716 - Rejuvenation (Dreamwalker Raiment 2 pieces): "Your Rejuvenation ticks have a chance to restore 60 mana, 8 energy, or 2 rage to
+// your target." The chance and the Rejuvenation filter are in the spell_proc row.
+class classic_spell_dru_dreamwalker_rejuvenation : public AuraScript
+{
+    static constexpr uint32 SPELL_DREAMWALKER_MANA = 28722;
+    static constexpr uint32 SPELL_DREAMWALKER_RAGE = 28723;
+    static constexpr uint32 SPELL_DREAMWALKER_ENERGY = 28724;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DREAMWALKER_MANA, SPELL_DREAMWALKER_RAGE, SPELL_DREAMWALKER_ENERGY });
+    }
+
+    void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* target = eventInfo.GetActionTarget();
+        if (!target)
+            return;
+
+        if (uint32 spellId = GetEnergizeSpellForPower(target, SPELL_DREAMWALKER_MANA, SPELL_DREAMWALKER_RAGE, SPELL_DREAMWALKER_ENERGY))
+            GetTarget()->CastSpell(target, spellId, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(classic_spell_dru_dreamwalker_rejuvenation::HandleProc, EFFECT_0, SPELL_AURA_OVERRIDE_CLASS_SCRIPTS);
+    }
+};
 
 // 17002 - Feral Swiftness (70532): "Increases your movement speed while in Cat Form by $m2%, and increases your chance to Dodge by $m1%."
 // Effect 0 is the dodge aura; effect 1 is the Cat Form speed as a dummy, so the speed never applied. Behaviour from vMaNGOS (GPL-2.0,
@@ -2036,12 +2139,14 @@ class classic_spell_dru_entangling_roots_limit : public AuraScript
 std::mutex classic_spell_dru_entangling_roots_limit::_lock;
 std::unordered_map<ObjectGuid, std::vector<classic_spell_dru_entangling_roots_limit::RootedTarget>> classic_spell_dru_entangling_roots_limit::_rootedByCaster;
 
-// 18562 - Swiftmend: "Consumes a Rejuvenation or Regrowth effect on a friendly target to instantly heal them an amount equal to 12 sec of
-// Rejuvenation or 18 sec of Regrowth." The client spell is a plain heal of 1 and consumed nothing. The heal is now the periodic effect's
-// base amount times the ticks of 12 / 18 sec, the effect is removed, and the cast needs one of the two from the druid on the target.
+// 18562 - Swiftmend: the client spell is a plain heal of 1; the cast needs a Rejuvenation or Regrowth of the druid on the target. On live it
+// heals the full-duration total of that heal over time (Rejuvenation 5 ticks, Regrowth 9), healing power and the talents of that spell
+// included, takes the one with the larger total and consumes nothing; it can critically strike (wowsims/forever, MIT, docs/evidence
+// EV-0274: 392 of 406 heals match the larger total, 1 aura gone after 406 casts). It healed only the vanilla 4 or 6 ticks of the bare
+// base amount, without healing power, and took the heal over time away (Discord 12-24, Jkick).
 // 1291075 - Swiftmend Cooldown Reduction (Idol of Synthesis 272429): "Each of your heal over time effects on the target reduces the remaining
 // cooldown on Swiftmend by 1 sec when you cast it." The equip aura is a dummy holding the 1000 ms that nothing read. The druid's heals over
-// time on the target are counted as the cast launches, the consumed one included, and the cooldown the cast started (Spell::_cast sends
+// time on the target are counted as the cast launches, and the cooldown the cast started (Spell::_cast sends
 // it before AfterCast) is shortened by that many. Credit: Everlake (buildthehomelab, GPL-3) found it first.
 class classic_spell_dru_swiftmend : public SpellScript
 {
@@ -2049,21 +2154,20 @@ class classic_spell_dru_swiftmend : public SpellScript
     static constexpr uint32 FAMILY_REJUVENATION = 0x10;
     static constexpr uint32 FAMILY_REGROWTH = 0x40;
 
-    // vMaNGOS (GPL-2.0, src/scripts/spells/spell_druid.cpp, DruidSwiftmendScript): the Rejuvenation or Regrowth with the shortest duration
-    // left is consumed, the heal is its tick amount times 4 ticks ("12 sec of Rejuvenation") or 6 ticks ("18 sec of Regrowth")
-    static constexpr int32 TICKS_REJUVENATION = 4;
-    static constexpr int32 TICKS_REGROWTH = 6;
-
-    static AuraEffect const* FindHot(Unit const* druid, Unit const* target)
+    // What the druid's Rejuvenation or Regrowth on the target heals over its whole duration, the larger one if both are up
+    static int32 GetHotTotal(Unit const* druid, Unit* target)
     {
-        AuraEffect const* best = nullptr;
+        int32 best = 0;
         for (AuraEffect const* effect : target->GetAuraEffectsByType(SPELL_AURA_PERIODIC_HEAL))
         {
             SpellInfo const* info = effect->GetSpellInfo();
-            if (effect->GetCasterGUID() == druid->GetGUID() && info->SpellFamilyName == SPELLFAMILY_DRUID
-                && (info->SpellFamilyFlags[0] & (FAMILY_REJUVENATION | FAMILY_REGROWTH))
-                && (!best || effect->GetBase()->GetDuration() < best->GetBase()->GetDuration()))
-                best = effect;
+            if (effect->GetCasterGUID() != druid->GetGUID() || info->SpellFamilyName != SPELLFAMILY_DRUID
+                || !(info->SpellFamilyFlags[0] & (FAMILY_REJUVENATION | FAMILY_REGROWTH)))
+                continue;
+
+            int32 const tick = druid->SpellHealingBonusDone(target, info, effect->GetAmountAsInt(), DOT, effect->GetSpellEffectInfo(),
+                effect->GetBase()->GetStackAmount(), nullptr, effect);
+            best = std::max(best, tick * int32(effect->GetTotalTicks()));
         }
         return best;
     }
@@ -2071,21 +2175,22 @@ class classic_spell_dru_swiftmend : public SpellScript
     SpellCastResult CheckCast()
     {
         Unit* target = GetExplTargetUnit();
-        if (!target || !FindHot(GetCaster(), target))
+        if (!target || !GetHotTotal(GetCaster(), target))
             return SPELL_FAILED_BAD_TARGETS;
         return SPELL_CAST_OK;
     }
 
-    void HandleLaunchHeal(SpellEffIndex /*effIndex*/)
+    void HandleLaunchHeal(SpellEffIndex effIndex)
     {
+        // the total holds the druid's bonuses already, so the default heal, which would add them again, is replaced
+        PreventHitDefaultEffect(effIndex);
+
         Unit* target = GetHitUnit();
-        AuraEffect const* hot = target ? FindHot(GetCaster(), target) : nullptr;
-        if (!hot)
+        int32 const total = target ? GetHotTotal(GetCaster(), target) : 0;
+        if (!total)
             return;
 
-        int32 ticks = (hot->GetSpellInfo()->SpellFamilyFlags[0] & FAMILY_REJUVENATION) ? TICKS_REJUVENATION : TICKS_REGROWTH;
-        SetEffectValue(hot->GetAmount() * ticks);
-        _consumedSpell = hot->GetId();
+        SetHitHeal(target->SpellHealingBonusTaken(GetCaster(), GetSpellInfo(), total, HEAL));
 
         std::vector<uint32> hots;
         for (AuraEffect const* effect : target->GetAuraEffectsByType(SPELL_AURA_PERIODIC_HEAL))
@@ -2104,23 +2209,14 @@ class classic_spell_dru_swiftmend : public SpellScript
             druid->GetSpellHistory()->ModifyCooldown(GetSpellInfo(), -Milliseconds(int64(idol->GetAmountAsInt()) * _hotCount));
     }
 
-    void HandleHitHeal(SpellEffIndex /*effIndex*/)
-    {
-        if (_consumedSpell)
-            if (Unit* target = GetHitUnit())
-                target->RemoveAurasDueToSpell(_consumedSpell, GetCaster()->GetGUID());
-    }
-
     void Register() override
     {
         OnCheckCast += SpellCheckCastFn(classic_spell_dru_swiftmend::CheckCast);
         OnEffectLaunchTarget += SpellEffectFn(classic_spell_dru_swiftmend::HandleLaunchHeal, EFFECT_0, SPELL_EFFECT_HEAL);
-        OnEffectHitTarget += SpellEffectFn(classic_spell_dru_swiftmend::HandleHitHeal, EFFECT_0, SPELL_EFFECT_HEAL);
         AfterCast += SpellCastFn(classic_spell_dru_swiftmend::HandleAfterCast);
     }
 
 private:
-    uint32 _consumedSpell = 0;
     uint32 _hotCount = 0;
 };
 
@@ -2353,6 +2449,25 @@ private:
         OnEffectUpdatePeriodic += AuraEffectUpdatePeriodicFn(classic_spell_dru_poised::CheckEnergy, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
         DoCheckProc += AuraCheckProcFn(classic_spell_dru_poised::CheckProc);
         AfterEffectRemove += AuraEffectRemoveFn(classic_spell_dru_poised::OnRemove, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 1328827 - Poised (buff): a Claw, Rake or Shred that Clearcasting (16870) makes free keeps it for the next ability; used on 0 of 253 such casts
+// (wowsims/forever, MIT, docs/evidence EV-0252)
+class classic_spell_dru_poised_buff : public AuraScript
+{
+    static constexpr uint32 SPELL_CLEARCASTING = 16870;
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Spell const* procSpell = eventInfo.GetProcSpell();
+        return !procSpell || std::none_of(procSpell->m_appliedMods.begin(), procSpell->m_appliedMods.end(),
+            [](Aura const* aura) { return aura->GetId() == SPELL_CLEARCASTING; });
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_dru_poised_buff::CheckProc);
     }
 };
 
@@ -2595,8 +2710,68 @@ class classic_talent_warl_demonic_brand_debuff : public AuraScript
     int32 _attacksLeft = 1;
 };
 
+// 89 - Infernal, summoned by Inferno (1122): "An Infernal rises from the crater, under the command of the caster for $20882d. Once control is
+// lost, the Infernal must be Subjugated to maintain control." The warlock's Subjugate Demon 20882 (no cost, 5 min) lands on it as it appears,
+// then its Inferno Effect 22703 (Fire damage and a 2 sec stun around it) and a short Root 22707 on itself (VMaNGOS WarlockInfernoScript).
+// Its burning aura 19483 is in creature_template_addon. When control ends, CreatureAI::OnCharmed sends it at its former master.
+struct classic_npc_warl_infernal : public ScriptedAI
+{
+    static constexpr uint32 SPELL_INFERNO               = 1122;
+    static constexpr uint32 SPELL_SUBJUGATE_INFERNAL    = 20882;
+    static constexpr uint32 SPELL_INFERNO_EFFECT        = 22703;
+    static constexpr uint32 SPELL_INFERNO_ROOT          = 22707;
+
+    explicit classic_npc_warl_infernal(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        Player* warlock = Object::ToPlayer(summoner);
+        if (!warlock || *me->m_unitData->CreatedBySpell != int32(SPELL_INFERNO))
+            return;
+
+        // one demon at a time: a creature the warlock controls is let go (its pet goes with the cast, SPELL_ATTR1_DISMISS_PET_FIRST)
+        if (Unit* charmed = warlock->GetCharmed())
+            charmed->RemoveCharmAuras();
+
+        warlock->CastSpell(me, SPELL_SUBJUGATE_INFERNAL, true);
+        me->CastSpell(me, SPELL_INFERNO_ROOT, true);
+        me->CastSpell(me, SPELL_INFERNO_EFFECT, true);
+    }
+};
+
+// 603 - Bane of Doom: "If the target dies from this damage, there is a chance that a Doomguard will be summoned." (18662, uncontrolled; 10%,
+// VMaNGOS Aura::PeriodicTick)
+class classic_spell_warl_bane_of_doom : public AuraScript
+{
+    static constexpr uint32 SPELL_BANE_OF_DOOM_EFFECT   = 18662;
+    static constexpr float DOOMGUARD_CHANCE             = 10.0f;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BANE_OF_DOOM_EFFECT });
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        // the damage comes with the last moment of the aura: a target that dies earlier dies of something else
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH || !IsExpired())
+            return;
+
+        Unit* caster = GetCaster();
+        if (caster && caster->IsAlive() && roll_chance(DOOMGUARD_CHANCE))
+            caster->CastSpell(caster, SPELL_BANE_OF_DOOM_EFFECT, aurEff);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(classic_spell_warl_bane_of_doom::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 void AddSC_classic_talents_warlock_druid()
 {
+    RegisterCreatureAI(classic_npc_warl_infernal);
+    RegisterSpellScript(classic_spell_warl_bane_of_doom);
     RegisterSpellScript(classic_talent_warl_demonic_brand_searing_pain);
     RegisterSpellScript(classic_talent_warl_demonic_brand_debuff);
     RegisterSpellScript(classic_spell_dru_bloom);
@@ -2656,6 +2831,10 @@ void AddSC_classic_talents_warlock_druid()
     RegisterSpellScript(classic_spell_dru_faerie_fire_threat);
     RegisterSpellScript(classic_spell_dru_omen_of_clarity);
     RegisterSpellScriptWithArgs(classic_spell_dru_poised, "classic_spell_dru_poised", 1328827u);
+    RegisterSpellScript(classic_spell_dru_poised_buff);
+    RegisterSpellScript(classic_spell_dru_wild_growth_forever);
+    RegisterSpellScript(classic_spell_dru_natures_bounty);
+    RegisterSpellScript(classic_spell_dru_dreamwalker_rejuvenation);
     RegisterSpellScript(classic_spell_dru_shifting_power);
     RegisterSpellScriptWithArgs(classic_spell_dru_poised, "classic_spell_rog_poised", 1328826u);
 

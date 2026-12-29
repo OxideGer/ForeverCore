@@ -51,6 +51,7 @@
 #include "World.h"
 #include "WorldSession.h"
 #include <sstream>
+#include <unordered_set>
 
 Item* NewItemOrBag(ItemTemplate const* proto)
 {
@@ -166,6 +167,19 @@ void AddItemsSetItem(Player* player, Item const* item)
     }
 }
 
+static bool IsSetSpellGivenByAnotherSet(Player const* player, ItemSetEffect const* except, uint32 spellId)
+{
+    return std::ranges::any_of(player->ItemSetEff, [&](ItemSetEffect const* other)
+    {
+        return other && other != except && std::ranges::any_of(other->SetBonuses, [&](ItemSetSpellEntry const* bonus)
+        {
+            return bonus->SpellID == spellId
+                && (!bonus->ChrSpecID || ChrSpecialization(bonus->ChrSpecID) == player->GetPrimarySpecialization())
+                && (!bonus->TraitSubTreeID || int32(bonus->TraitSubTreeID) == player->m_playerData->CurrentCombatTraitConfigSubTreeID);
+        });
+    });
+}
+
 void RemoveItemsSetItem(Player* player, Item const* item)
 {
     uint32 setid = item->GetTemplate()->GetItemSet();
@@ -204,6 +218,11 @@ void RemoveItemsSetItem(Player* player, Item const* item)
                 continue;
 
             if (!eff->SetBonuses.erase(itemSetSpell))
+                continue;
+
+            // Many PvP and dungeon sets share a bonus spell (Warlord's Earthshaker and Warlord's Wartide both give theirs for 2 pieces): taking
+            // one set off must not take the bonus away while another worn set still gives it.
+            if (IsSetSpellGivenByAnotherSet(player, eff, itemSetSpell->SpellID))
                 continue;
 
             player->ApplyEquipSpell(sSpellMgr->AssertSpellInfo(itemSetSpell->SpellID, DIFFICULTY_NONE), nullptr, false);
@@ -619,50 +638,6 @@ void Item::UpdateDuration(Player* owner, uint32 diff)
     SetState(ITEM_CHANGED, owner);                          // save new time in database
 }
 
-// The client reads an effect's charges from SpellCharges[LegacySlotIndex], the item's old spell slot. Classic items keep their vanilla
-// slots: every healthstone and mana gem has its one use effect in slot 1, so a charge written to slot 0 showed them as 0 and grey on the
-// action bar. Each effect takes its own slot: the first effect naming a slot gets it, and an effect without a usable slot of its own
-// takes the lowest slot no other effect has. In the 70790 data one item, 239695, has two effects in slot 1 (charges -1 and 0); giving
-// the second one slot 1 as well wrote its 0 over the first one's charge when the item was made, and the item could not be used.
-static uint32 GetSpellChargesSlotForEffect(BonusData const& bonusData, uint32 effectIndex)
-{
-    static constexpr uint32 MaxSpellChargesSlot = UF::size<decltype(UF::ItemData::SpellCharges)>();
-    if (effectIndex >= MaxSpellChargesSlot)
-        return effectIndex;
-
-    uint32 const count = std::min<uint32>(uint32(bonusData.EffectCount), MaxSpellChargesSlot);
-    std::array<uint32, MaxSpellChargesSlot> slots;
-    std::array<bool, MaxSpellChargesSlot> taken = { };
-    slots.fill(MaxSpellChargesSlot);
-    for (uint32 i = 0; i < count; ++i)
-    {
-        ItemEffectEntry const* effect = bonusData.Effects[i];
-        if (effect && effect->LegacySlotIndex < MaxSpellChargesSlot && !taken[effect->LegacySlotIndex])
-        {
-            slots[i] = effect->LegacySlotIndex;
-            taken[slots[i]] = true;
-        }
-    }
-
-    for (uint32 i = 0; i < count; ++i)
-    {
-        if (slots[i] != MaxSpellChargesSlot)
-            continue;
-
-        for (uint32 slot = 0; slot < MaxSpellChargesSlot; ++slot)
-        {
-            if (!taken[slot])
-            {
-                slots[i] = slot;
-                taken[slot] = true;
-                break;
-            }
-        }
-    }
-
-    return effectIndex < count ? slots[effectIndex] : effectIndex;
-}
-
 static uint32 FindSpellChargesSlot(BonusData const& bonusData, ItemEffectEntry const* effect)
 {
     static constexpr uint32 MaxSpellChargesSlot = UF::size<decltype(UF::ItemData::SpellCharges)>();
@@ -672,14 +647,14 @@ static uint32 FindSpellChargesSlot(BonusData const& bonusData, ItemEffectEntry c
         // return fist effect that has charges
         for (uint32 i = 0; i < bonusData.EffectCount && i < MaxSpellChargesSlot; ++i)
             if (bonusData.Effects[i] && bonusData.Effects[i]->Charges != 0)
-                return GetSpellChargesSlotForEffect(bonusData, i);
+                return i;
 
         return MaxSpellChargesSlot;
     }
 
     for (uint32 i = 0; i < bonusData.EffectCount && i < MaxSpellChargesSlot; ++i)
         if (bonusData.Effects[i] == effect)
-            return GetSpellChargesSlotForEffect(bonusData, i);
+            return i;
 
     return MaxSpellChargesSlot;
 }
@@ -721,9 +696,9 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
             stmt->setUInt32(++index, m_itemData->Expiration);
 
             std::ostringstream ssSpells;
-            // saved in effect order, as before; only the slot the client reads differs
-            for (uint8 i = 0; i < m_itemData->SpellCharges.size() && i < _bonusData.EffectCount; ++i)
-                ssSpells << m_itemData->SpellCharges[GetSpellChargesSlotForEffect(_bonusData, i)] << ' ';
+            // a gift-wrapped item has the wrapping's entry, which has no effects: the charges of the item inside are kept all the same
+            for (uint8 i = 0; i < m_itemData->SpellCharges.size() && (i < _bonusData.EffectCount || IsWrapped()); ++i)
+                ssSpells << m_itemData->SpellCharges[i] << ' ';
             stmt->setString(++index, ssSpells.str());
 
             stmt->setUInt32(++index, m_itemData->DynamicFlags);
@@ -1025,7 +1000,7 @@ bool Item::LoadFromDB(ObjectGuid::LowType guid, ObjectGuid ownerGuid, Field* fie
     uint32 duration = fields[5].GetUInt32();
     SetExpiration(duration);
     // update duration if need, and remove if not need
-    if ((proto->GetDuration() == 0) != (duration == 0))
+    if ((proto->GetDuration() == 0) != (duration == 0) && !(itemFlags & ITEM_FIELD_FLAG_WRAPPED))
     {
         SetExpiration(proto->GetDuration());
         need_save = true;
@@ -1066,8 +1041,8 @@ bool Item::LoadFromDB(ObjectGuid::LowType guid, ObjectGuid ownerGuid, Field* fie
 
     // load charges after bonuses, they can add more item effects
     std::vector<std::string_view> tokens = Trinity::Tokenize(fields[6].GetStringView(), ' ', false);
-    for (uint8 i = 0; i < m_itemData->SpellCharges.size() && i < _bonusData.EffectCount && i < tokens.size(); ++i)
-        SetUpdateFieldValue(m_values.ModifyValue(&Item::m_itemData).ModifyValue(&UF::ItemData::SpellCharges, GetSpellChargesSlotForEffect(_bonusData, i)),
+    for (uint8 i = 0; i < m_itemData->SpellCharges.size() && (i < _bonusData.EffectCount || IsWrapped()) && i < tokens.size(); ++i)
+        SetUpdateFieldValue(m_values.ModifyValue(&Item::m_itemData).ModifyValue(&UF::ItemData::SpellCharges, i),
             Trinity::StringTo<int32>(tokens[i]).value_or(0));
 
     SetModifier(ITEM_MODIFIER_TRANSMOG_APPEARANCE_ALL_SPECS, fields[20].GetUInt32());
@@ -1122,6 +1097,8 @@ bool Item::LoadFromDB(ObjectGuid::LowType guid, ObjectGuid ownerGuid, Field* fie
             SetUpdateFieldValue(enchantmentField.ModifyValue(&UF::ItemEnchantment::Duration), Trinity::StringTo<uint32>(enchantmentTokens[i * MAX_ENCHANTMENT_OFFSET + 1]).value_or(0));
             SetUpdateFieldValue(enchantmentField.ModifyValue(&UF::ItemEnchantment::Charges), Trinity::StringTo<int16>(enchantmentTokens[i * MAX_ENCHANTMENT_OFFSET + 2]).value_or(0));
         }
+
+        MoveImbueToItsSlot();
     }
     m_randomBonusListId = fields[9].GetUInt32();
 
@@ -1144,6 +1121,54 @@ bool Item::LoadFromDB(ObjectGuid::LowType guid, ObjectGuid ownerGuid, Field* fie
     }
 
     return true;
+}
+
+namespace
+{
+// Every enchantment an imbue spell (SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY_2) puts on a weapon: rogue poisons, shaman imbues, firestone, spellstone.
+bool IsImbueEnchantment(uint32 enchantId)
+{
+    static std::unordered_set<uint32> const imbues = []
+    {
+        std::unordered_set<uint32> ids;
+        sSpellMgr->ForEachSpellInfo([&ids](SpellInfo const* spellInfo)
+        {
+            for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+                if (effect.IsEffect(SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY_2) && effect.MiscValue > 0)
+                    ids.insert(uint32(effect.MiscValue));
+        });
+        return ids;
+    }();
+    return imbues.contains(enchantId);
+}
+}
+
+// Classic 1.60: a poison or shaman imbue saved in the temporary slot (by a build from before the imbue had a slot of its own) moves to the
+// imbue slot at load, so the weapon is free for a stone or an oil again. Only these two slots are read or written, so the permanent
+// enchant and the socket slots stay as saved. Safe to run any number of times: once moved, the temporary slot holds no imbue. An imbue
+// found in the temporary slot is the newer one (this build never puts one there, an older build does), so it takes the imbue slot over;
+// anything in the imbue slot that is not an imbue is left alone, and then nothing moves.
+void Item::MoveImbueToItsSlot()
+{
+    uint32 const enchantId = GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+    if (!enchantId || !IsImbueEnchantment(enchantId))
+        return;
+
+    if (uint32 const held = GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT); held && !IsImbueEnchantment(held))
+        return;
+
+    uint32 const duration = GetEnchantmentDuration(TEMP_ENCHANTMENT_SLOT);
+    uint32 const charges = GetEnchantmentCharges(TEMP_ENCHANTMENT_SLOT);
+
+    auto imbue = m_values.ModifyValue(&Item::m_itemData).ModifyValue(&UF::ItemData::Enchantment, IMBUE_ENCHANTMENT_SLOT);
+    SetUpdateFieldValue(imbue.ModifyValue(&UF::ItemEnchantment::ID), enchantId);
+    SetUpdateFieldValue(imbue.ModifyValue(&UF::ItemEnchantment::Duration), duration);
+    SetUpdateFieldValue(imbue.ModifyValue(&UF::ItemEnchantment::Charges), charges);
+
+    auto temporary = m_values.ModifyValue(&Item::m_itemData).ModifyValue(&UF::ItemData::Enchantment, TEMP_ENCHANTMENT_SLOT);
+    SetUpdateFieldValue(temporary.ModifyValue(&UF::ItemEnchantment::ID), 0);
+    SetUpdateFieldValue(temporary.ModifyValue(&UF::ItemEnchantment::Duration), 0);
+    SetUpdateFieldValue(temporary.ModifyValue(&UF::ItemEnchantment::Charges), 0);
 }
 
 void Item::LoadAdditionalDataFromDB(Player const* owner, ItemAdditionalLoadInfo* addionalData)
@@ -1437,6 +1462,12 @@ void Item::SetCount(uint32 value)
 
 uint64 Item::CalculateDurabilityRepairCost(float discount, bool useRateConfig /*= true*/) const
 {
+    Player const* owner = GetOwner();
+    return owner ? CalculateDurabilityRepairCost(owner, discount, useRateConfig) : 0;
+}
+
+uint64 Item::CalculateDurabilityRepairCost(Player const* owner, float discount, bool useRateConfig /*= true*/) const
+{
     uint32 maxDurability = m_itemData->MaxDurability;
     if (!maxDurability)
         return 0;
@@ -1450,7 +1481,9 @@ uint64 Item::CalculateDurabilityRepairCost(float discount, bool useRateConfig /*
 
     ItemTemplate const* itemTemplate = GetTemplate();
 
-    DurabilityCostsEntry const* durabilityCost = sDurabilityCostsStore.LookupEntry(GetItemLevel(GetOwner()));
+    // The caller names the owner: GetOwner() only finds a player who is in the world, so a repair while the owner is between maps
+    // (loading screen, far teleport) handed GetItemLevel a null owner and crashed.
+    DurabilityCostsEntry const* durabilityCost = sDurabilityCostsStore.LookupEntry(GetItemLevel(owner));
     if (!durabilityCost)
         return 0;
 
@@ -1570,7 +1603,8 @@ void Item::SetEnchantment(EnchantmentSlot slot, uint32 id, uint32 duration, uint
         return;
 
     Player* owner = GetOwner();
-    if (slot < MAX_INSPECTED_ENCHANTMENT_SLOT)
+    // the imbue slot is logged too: live sends SMSG_ENCHANTMENT_LOG with slot 8 for every poison and shaman imbue
+    if (owner && (slot < MAX_INSPECTED_ENCHANTMENT_SLOT || slot == IMBUE_ENCHANTMENT_SLOT))
     {
         if (SpellItemEnchantmentEntry const* oldEnchant = sSpellItemEnchantmentStore.LookupEntry(GetEnchantmentId(slot)))
             if (!oldEnchant->GetFlags().HasFlag(SpellItemEnchantmentFlags::DoNotLog))
@@ -1589,7 +1623,7 @@ void Item::SetEnchantment(EnchantmentSlot slot, uint32 id, uint32 duration, uint
     SetUpdateFieldValue(enchantmentField.ModifyValue(&UF::ItemEnchantment::Duration), duration);
     SetUpdateFieldValue(enchantmentField.ModifyValue(&UF::ItemEnchantment::Charges), charges);
     SetState(ITEM_CHANGED, owner);
-    if (slot == TEMP_ENCHANTMENT_SLOT && owner)
+    if (IsWeaponBuffEnchantmentSlot(slot) && owner)
         owner->RefreshVisibleItemEnchantment(this, true);
 }
 
@@ -1624,7 +1658,7 @@ void Item::ClearEnchantment(EnchantmentSlot slot)
     SetUpdateFieldValue(enchantmentField.ModifyValue(&UF::ItemEnchantment::Inactive), 0);
     Player* owner = GetOwner();
     SetState(ITEM_CHANGED, owner);
-    if (slot == TEMP_ENCHANTMENT_SLOT && owner)
+    if (IsWeaponBuffEnchantmentSlot(slot) && owner)
         owner->RefreshVisibleItemEnchantment(this, true);
 }
 
@@ -2168,7 +2202,7 @@ uint32 Item::GetBuyPrice(ItemTemplate const* proto, uint32 quality, uint32 itemL
     standardPrice = false;
 
     if (proto->HasFlag(ITEM_FLAG2_OVERRIDE_GOLD_COST))
-        return proto->GetBuyPrice();
+        return proto->ExtendedData->BuyPrice;
 
     ImportPriceQualityEntry const* qualityPrice = sImportPriceQualityStore.LookupEntry(quality + 1);
     if (!qualityPrice)
@@ -2275,7 +2309,7 @@ uint32 Item::GetBuyPrice(ItemTemplate const* proto, uint32 quality, uint32 itemL
             weapType = 4;
             break;
         default:
-            return proto->GetBuyPrice();
+            return proto->ExtendedData->BuyPrice;
     }
 
     if (weapType != -1)
@@ -2304,7 +2338,7 @@ uint32 Item::GetSellPrice(Player const* owner, bool forVendor /*= false*/) const
         if (effectWithCharges != effects.end())
             price = price * GetSpellCharges(*effectWithCharges) / (*effectWithCharges)->Charges;
 
-        int64 repairCost = CalculateDurabilityRepairCost(1.0f, false);
+        int64 repairCost = CalculateDurabilityRepairCost(owner, 1.0f, false);
         if (repairCost < price)
             price -= repairCost;
         else
@@ -2316,22 +2350,19 @@ uint32 Item::GetSellPrice(Player const* owner, bool forVendor /*= false*/) const
 
 uint32 Item::GetSellPrice(ItemTemplate const* proto, uint32 quality, uint32 itemLevel)
 {
-    // Classic: the item's own sell price, the one its tooltip shows, wins whenever it has one. 919 client items have no
-    // gold-cost override flag, and the retail item level formula gives most of them a different price than their own
-    if (uint32 sellPrice = proto->GetSellPrice())
-        return sellPrice;
-
-    // No price and the gold-cost override flag: the game marks the item as unsellable
+    // Classic 1.60 (WoW Forever): an item with the gold-cost override flag sells for its own price (none = a vendor does not take it). Every
+    // other worn item sells for the price of its item level, slot and quality, which is what its tooltip shows; its own price is left over
+    // from an older item level (Eventide Blade 278221: 5 gold 36 silver in the data, 11 gold on live). Slots the price tables do not cover
+    // (bags, shirts, thrown weapons, anything not worn) keep their own price. wowsims/forever, MIT, docs/evidence EV-0309, and 89 live
+    // tooltips: 57 with the flag show their own price, 21 without it show a different one.
+    uint32 const ownPrice = proto->ExtendedData->SellPrice;
     if (proto->HasFlag(ITEM_FLAG2_OVERRIDE_GOLD_COST))
-        return 0;
+        return ownPrice;
 
-    // No price and no override flag (the Forever quest reward greens, e.g. 282064 Tim's Lost Rib): live prices these with the
-    // item level formula, so they sell and disenchant there (412 copper for Tim's Lost Rib, the same as live). Items the formula
-    // does not cover (quest items, consumables, anything not worn) keep no price
     bool standardPrice = false;
     uint32 cost = Item::GetBuyPrice(proto, quality, itemLevel, standardPrice);
     if (!standardPrice || !cost)
-        return 0;
+        return ownPrice;
 
     ItemClassEntry const* classEntry = sDB2Manager.GetItemClassByOldEnum(proto->GetClass());
     if (!classEntry)
@@ -2730,8 +2761,11 @@ uint16 Item::ResolveVisibleItemVisual(uint32 visibleEnchantmentId) const
         if (enchant->ItemVisual)
             return enchant->ItemVisual;
 
-    if (SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)))
-        return enchant->ItemVisual;
+    // the imbue's glow (Flametongue, Frostbrand, Windfury, Rockbiter) comes before the one of a stone or oil beside it
+    for (EnchantmentSlot slot : { IMBUE_ENCHANTMENT_SLOT, TEMP_ENCHANTMENT_SLOT })
+        if (SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(GetEnchantmentId(slot)))
+            if (enchant->ItemVisual)
+                return enchant->ItemVisual;
 
     return 0;
 }
@@ -2771,6 +2805,20 @@ void Item::ClearBonuses()
     SetUpdateFieldValue(m_values.ModifyValue(&Item::m_itemData).ModifyValue(&UF::ItemData::ItemBonusKey), std::move(itemBonusKey));
     _bonusData.Initialize(GetTemplate());
     SetUpdateFieldValue(m_values.ModifyValue(&Item::m_itemData).ModifyValue(&UF::ItemData::ItemAppearanceModID), _bonusData.AppearanceModID);
+}
+
+void Item::Unwrap(uint32 entry, ItemFieldFlags flags)
+{
+    SetGiftCreator(ObjectGuid::Empty);
+    SetEntry(entry);
+    ReplaceAllItemFlags(flags);
+    SetMaxDurability(GetTemplate()->MaxDurability);
+
+    // A gift loaded from the database while wrapped was set up as the wrapping (no stats, no binding, no effects): set it up again as the
+    // item inside, with its random suffix.
+    std::vector<int32> bonusListIDs = GetBonusListIDs();
+    ClearBonuses();
+    SetBonuses(std::move(bonusListIDs));
 }
 
 bool Item::IsArtifactDisabled() const

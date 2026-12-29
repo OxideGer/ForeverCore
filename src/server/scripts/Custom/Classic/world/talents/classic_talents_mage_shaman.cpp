@@ -42,6 +42,7 @@
 #include "Unit.h"
 #include "World.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 enum ClassicMageTalentSpells
@@ -65,6 +66,7 @@ enum ClassicMageTalentSpells
     SPELL_MAGE_FIRE_POWER                   = 11124,    // effect 0: dummy, % per Fire effect of the mage on the target (70532)
     SPELL_MAGE_FROST_WARDING                = 11189,    // 70630 effect 2: % more absorb for Ice Barrier and Frost Ward
     SPELL_MAGE_FRIGID_POWER                 = 1326891,  // 70630: Frost damage buff that Ice Barrier grants for its duration
+    SPELL_MAGE_IMPROVED_FROSTBOLT_TALENT    = 11070,    // effect 0: ms off Frostbolt's cast time
     SPELL_MAGE_WINTERS_CHILL_TALENT         = 11180,    // effect 1: proc chance
     SPELL_MAGE_WINTERS_CHILL                = 12579,    // 70630 effect 1: % spell power for the caster's next Cone of Cold, per stack
     SPELL_MAGE_MISSILE_BARRAGE_BUFF         = 400589,   // 70707: next Arcane Missiles faster, -100% mana cost, 1 charge
@@ -113,11 +115,34 @@ static void TryGrantFingersOfFrost(Unit* mage)
         .AddSpellMod(SPELLVALUE_AURA_STACK, std::max(1, charges->GetAmountAsInt())));
 }
 
+// The part of the Winter's Chill chance a Frostbolt rank rolls: its cast time over the longest Frostbolt cast time, both less Improved
+// Frostbolt (Blizzard hotfix notes 2026-12-14: a 1 s Frostbolt with Improved Frostbolt has 40%, a 1.5 s one without it 50%; same
+// formula in wowsims/forever, MIT, sim/mage/talents_frost.go). Haste does not count, as in both examples. Other spells: the full chance.
+static float GetWintersChillShare(Unit const* mage, SpellInfo const* spellInfo)
+{
+    // the client data has no rank chain for Frostbolt (SkillLineAbility.SupercedesSpell is empty)
+    static constexpr std::array<uint32, 11> FrostboltRanks = { 116, 205, 837, 7322, 8406, 8407, 8408, 10179, 10180, 10181, 25304 };
+
+    SpellInfo const* topRank = sSpellMgr->GetSpellInfo(FrostboltRanks.back(), DIFFICULTY_NONE);
+    if (!spellInfo || !topRank || std::ranges::find(FrostboltRanks, spellInfo->Id) == FrostboltRanks.end())
+        return 1.0f;
+
+    float reduction = 0.0f;
+    if (AuraEffect const* improvedFrostbolt = mage->GetAuraEffect(SPELL_MAGE_IMPROVED_FROSTBOLT_TALENT, EFFECT_0))
+        reduction = std::abs(float(improvedFrostbolt->GetAmount()));
+
+    float const topCastTime = float(topRank->CalcCastTime()) - reduction;
+    if (topCastTime <= 0.0f)
+        return 1.0f;
+
+    return std::clamp((float(spellInfo->CalcCastTime()) - reduction) / topCastTime, 0.0f, 1.0f);
+}
+
 // 11180 - Winter's Chill (client 70630): the talent's effect 1 % chance to put Winter's Chill 12579 on the target
-static void TryApplyWintersChill(Unit* mage, Unit* target)
+static void TryApplyWintersChill(Unit* mage, Unit* target, float share = 1.0f)
 {
     AuraEffect const* chance = mage->GetAuraEffect(SPELL_MAGE_WINTERS_CHILL_TALENT, EFFECT_1);
-    if (!chance || !target || !roll_chance(float(chance->GetAmount())))
+    if (!chance || !target || !roll_chance(float(chance->GetAmount()) * share))
         return;
 
     mage->CastSpell(target, SPELL_MAGE_WINTERS_CHILL, true);
@@ -394,6 +419,25 @@ class classic_spell_mage_heating_up : public AuraScript
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(classic_spell_mage_heating_up::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 400625 - Heating Up (the buff): a Pyroblast uses up every stack, unless Presence of Mind (12043) made it instant (wowsims/forever, MIT,
+// docs/evidence EV-0005).
+class classic_spell_mage_heating_up_buff : public AuraScript
+{
+    static constexpr uint32 SPELL_MAGE_PRESENCE_OF_MIND = 12043;
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Spell const* spell = eventInfo.GetProcSpell();
+        Aura* presenceOfMind = GetTarget()->GetAura(SPELL_MAGE_PRESENCE_OF_MIND);
+        return !spell || !presenceOfMind || !spell->m_appliedMods.contains(presenceOfMind);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_mage_heating_up_buff::CheckProc);
     }
 };
 
@@ -877,7 +921,7 @@ class classic_spell_mage_frost_ward_absorb : public AuraScript
 // 11180 - Winter's Chill, client 70630: "Gives your Frostbolt, Frost Blast, and Fingers of Frost empowered Ice Lance spells a $m2% chance to
 // apply Winter's Chill, increasing the target's damage taken from your next Cone of Cold by $12579s1% and it gains an additional $s3% of
 // your spell damage, stacking up to $s1 times." The row limits the proc to Frostbolt and Frost Blast (family flag 0x20); the empowered
-// Ice Lance rolls in classic_spell_mage_ice_lance. 70630 gives the talent one proc charge, which would end the passive talent on its first
+// Ice Lance rolls in classic_spell_mage_ice_lance. A lower Frostbolt rank rolls less (GetWintersChillShare). 70630 gives the talent one proc charge, which would end the passive talent on its first
 // proc: it keeps none.
 class classic_spell_mage_winters_chill : public AuraScript
 {
@@ -894,7 +938,7 @@ class classic_spell_mage_winters_chill : public AuraScript
     void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
-        TryApplyWintersChill(GetTarget(), eventInfo.GetActionTarget());
+        TryApplyWintersChill(GetTarget(), eventInfo.GetActionTarget(), GetWintersChillShare(GetTarget(), eventInfo.GetSpellInfo()));
     }
 
     void Register() override
@@ -959,7 +1003,9 @@ class classic_spell_mage_arcane_wrath : public SpellScript
 // 400574, 1239696, 1239697, 1239699, 1239700 - Arcane Blast (70707): "Each time you cast Arcane Blast, you gain $400573s1% of your
 // Intellect as Spell Damage and the mana cost of Arcane Blast is increased by $400573s2%. Effect stacks up to $400573u times and lasts
 // $400573d from time of initial application." The client spell has only its damage effect, nothing gave 400573, so the buff never
-// stacked (Discord 2026-11-12, pennywhi). A new stack keeps the time left of the first one.
+// stacked (Discord 2026-11-12, pennywhi). A new stack keeps the time left of the first one. The charge goes on before the blast deals its
+// damage, a blast that misses included, so the hit counts it; the mana cost was settled before (wowsims/forever, MIT, docs/evidence
+// EV-0190).
 class classic_spell_mage_arcane_blast : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -967,7 +1013,7 @@ class classic_spell_mage_arcane_blast : public SpellScript
         return ValidateSpellInfo({ SPELL_MAGE_ARCANE_BLAST_BUFF });
     }
 
-    void HandleAfterCast()
+    void HandleCast()
     {
         Unit* caster = GetCaster();
         Aura* buff = caster->GetAura(SPELL_MAGE_ARCANE_BLAST_BUFF, caster->GetGUID());
@@ -983,13 +1029,14 @@ class classic_spell_mage_arcane_blast : public SpellScript
 
     void Register() override
     {
-        AfterCast += SpellCastFn(classic_spell_mage_arcane_blast::HandleAfterCast);
+        OnCast += SpellCastFn(classic_spell_mage_arcane_blast::HandleCast);
     }
 };
 
 // 400588 - Missile Barrage (70707): "Gives your Arcane Blast spell a $m1% chance, and your Arcane Wrath, Fireball, Frostbolt, Frost Blast,
 // and Frostfire Bolt spells a ${$m1/2}% chance to [give 400589]". The client proc data is a flat 50% on any harmful spell. The spell_proc
-// row sets the chance to 100; the chance per spell is rolled here. The 70532 text also gave Arcane Missile hits a ${$m1/4}% chance; live
+// row sets the chance to 100; the chance per spell is rolled here. The roll comes as the cast completes, a spell that then misses included,
+// not when it lands (wowsims/forever, MIT, docs/evidence EV-0330: 0 of 56,620 gains at the impact). The 70532 text also gave Arcane Missile hits a ${$m1/4}% chance; live
 // dropped that, so the missiles of a Missile Barrage no longer give the next one (glacier, Discord 17 Nov).
 class classic_spell_mage_missile_barrage : public AuraScript
 {
@@ -1071,6 +1118,32 @@ class classic_spell_mage_arcane_missiles_barrage : public AuraScript
 ## Shaman
 ######*/
 
+// The extra attacks of Windfury Weapon (ranks 1 to 4)
+static bool IsWindfuryWeaponAttack(uint32 spellId)
+{
+    return spellId == 8233 || spellId == 8236 || spellId == 10484 || spellId == 16361;
+}
+
+// The strike of Windfury Totem (ranks 1 to 3)
+static bool IsWindfuryTotemStrike(uint32 spellId)
+{
+    return spellId == 8516 || spellId == 10608 || spellId == 10610;
+}
+
+// The copies Lightning Overload casts (ranks of Lightning Bolt, then of Chain Lightning)
+static bool IsLightningOverload(uint32 spellId)
+{
+    switch (spellId)
+    {
+        case 408439: case 408440: case 408441: case 408442: case 408443:
+        case 408472: case 408473: case 408474: case 408475: case 408477:
+        case 408479: case 408481: case 408482: case 408484:
+            return true;
+        default:
+            return false;
+    }
+}
+
 // 16256 - Flurry: "Increases your attack speed by 1% for your next 3 swings after dealing a melee critical strike." 16257 (3
 // charges, used by swings) with the talent amount as its haste.
 class classic_spell_sha_flurry : public AuraScript
@@ -1086,12 +1159,108 @@ class classic_spell_sha_flurry : public AuraScript
         CastSpellExtraArgs args(aurEff);
         if (aurEff->GetAmount() > 0)
             args.AddSpellBP0(aurEff->GetAmount());
-        GetTarget()->CastSpell(GetTarget(), SPELL_SHAMAN_FLURRY_BUFF, args);
+
+        Unit* shaman = GetTarget();
+        shaman->CastSpell(shaman, SPELL_SHAMAN_FLURRY_BUFF, args);
+
+        // the second Windfury Weapon attack uses no charge right after a critical strike of the first gave them (EV-0010)
+        if (IsWindfuryWeaponAttack(shaman->GetLastExtraAttackSpell()))
+            if (Aura* buff = shaman->GetAura(SPELL_SHAMAN_FLURRY_BUFF))
+                if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(buff->GetSpellInfo()))
+                    buff->AddProcCooldown(procEntry, GameTime::Now());
     }
 
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(classic_spell_sha_flurry::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 16257 - Flurry (the buff): every white swing and Windfury Weapon attack uses a charge, a missed, dodged or parried one too, at most one
+// per 0.5 s (spell_proc). A critical strike leaves all 3 charges. Stormstrike, spells and Windfury Totem's strike use none (wowsims/forever,
+// MIT, docs/evidence EV-0010: 24 of 27 dodged or parried swings used one). Without a hit mask only the swings that landed did.
+class classic_spell_sha_flurry_buff : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return !eventInfo.GetSpellInfo() && !(eventInfo.GetHitMask() & PROC_HIT_CRITICAL);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_sha_flurry_buff::CheckProc);
+    }
+};
+
+// 408510 - Water Shield: "When a spell, melee, or ranged attack hits the caster or when one of the caster's spells gets a critical result,
+// $408511s1% of maximum mana is restored to the caster, expending one water globe." The client proc flags hold the shaman's own spells
+// without the critical result, so every spell cast used up a globe.
+class classic_spell_sha_water_shield : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetActor() != GetTarget() || (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) != 0;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_sha_water_shield::CheckProc);
+    }
+};
+
+// 16164 - Elemental Focus: "a $m1% chance to enter a Clearcasting state after casting any Fire, Frost, or Nature damage spell." One roll per
+// cast, as it completes, whether it lands or not and however many enemies it hits; a Lightning Overload copy rolls once too as it is
+// launched. Heals, totems and shields never roll it, nor do other triggered spells (wowsims/forever, MIT, docs/evidence EV-0137: 66 overload
+// launches gave it 8 times, 274 heals, totems, shields and cooldowns never). It rolled once per target hit before.
+class classic_spell_sha_elemental_focus : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Spell const* spell = eventInfo.GetProcSpell();
+        if (!spell)
+            return false;
+
+        SpellInfo const* spellInfo = spell->GetSpellInfo();
+        if (spell->IsTriggered() && !IsLightningOverload(spellInfo->Id))
+            return false;
+
+        if (!spellInfo->HasEffect(SPELL_EFFECT_SCHOOL_DAMAGE) && !spellInfo->HasAura(SPELL_AURA_PERIODIC_DAMAGE))
+            return false;
+
+        AuraEffect const* chance = GetEffect(EFFECT_0);
+        return chance && roll_chance(chance->GetAmount());
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_sha_elemental_focus::CheckProc);
+    }
+};
+
+// 16246 - Clearcasting (shaman): "Reduces the Mana cost of your next damage spell by 100%." A Lightning Bolt that five stacks of Maelstrom
+// Weapon already make free keeps it (wowsims/forever, MIT, docs/evidence EV-0180). A Chain Lightning always uses it: keeping it at five stacks,
+// as EV-0180's logs of 19 Nov 2026 still show, was a bug the hotfix of 25 Nov 2026 fixed. The procs of one event are gathered before any charge drops, so the
+// Maelstrom stacks are still on the shaman here.
+class classic_spell_sha_clearcasting : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!spellInfo || spellInfo->SpellFamilyName != SPELLFAMILY_SHAMAN)
+            return true;
+
+        Unit const* shaman = GetTarget();
+        if (spellInfo->SpellFamilyFlags[0] & 0x1)                                       // Lightning Bolt
+        {
+            Aura const* maelstrom = shaman->GetAura(SPELL_SHAMAN_MAELSTROM_WEAPON_BUFF);
+            return !maelstrom || maelstrom->GetStackAmount() < maelstrom->GetSpellInfo()->StackAmount;
+        }
+        return true;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_sha_clearcasting::CheckProc);
     }
 };
 
@@ -1121,7 +1290,8 @@ class classic_spell_sha_elemental_devastation : public AuraScript
 
 // 408438 - Lightning Overload: "Gives your Lightning Bolt and Chain Lightning spells a 30% chance to cast a second, similar spell
 // on the same target at no additional cost that causes half damage and no threat." The 1.60 overload spells (half damage,
-// SPELL_ATTR1_NO_THREAT) per rank; Chain Lightning only rolls on its primary target (the overload chains by itself).
+// SPELL_ATTR1_NO_THREAT) per rank. Every enemy a Chain Lightning lands on rolls its own at a third of the chance, and that overload starts
+// on it and chains from there (wowsims/forever, MIT, docs/evidence EV-0137: 85 overloads on 918 hits, 43 of them started on a jump target).
 class classic_spell_sha_lightning_overload : public AuraScript
 {
     static uint32 GetOverloadSpell(uint32 spellId)
@@ -1161,15 +1331,16 @@ class classic_spell_sha_lightning_overload : public AuraScript
         if (!spellInfo || !spell || spell->IsTriggered() || !GetOverloadSpell(spellInfo->Id) || !eventInfo.GetActionTarget())
             return false;
 
-        // one roll per cast: the explicit target of the bolt / chain
-        Unit const* explicitTarget = spell->m_targets.GetUnitTarget();
-        return !explicitTarget || explicitTarget == eventInfo.GetActionTarget();
+        return true;
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
-        if (!roll_chance(aurEff->GetAmount()))
+        float chance = float(aurEff->GetAmount());
+        if (eventInfo.GetSpellInfo()->SpellFamilyFlags[0] & 0x2)                        // Chain Lightning
+            chance /= 3.0f;
+        if (!roll_chance(chance))
             return;
 
         eventInfo.GetActor()->CastSpell(eventInfo.GetActionTarget(), GetOverloadSpell(eventInfo.GetSpellInfo()->Id), CastSpellExtraArgs(aurEff));
@@ -1183,9 +1354,11 @@ class classic_spell_sha_lightning_overload : public AuraScript
 };
 
 // 408498 - Maelstrom Weapon: "When you deal damage with a melee attack, you have a chance to reduce the cast time and Mana cost of
-// your next Lightning Bolt spell by 20%. Stacks up to 5 times. Lasts 30 sec." Effect 1 is the chance per melee hit, effect 2 the
-// stack count that shows "Maelstrom Ready!" (408501). With 1291078 Lightning Bolt hits can also add a stack (its amount = chance).
-// 408505 and 408501 are used by the next Lightning Bolt (spell_proc).
+// your next Lightning Bolt spell by 20%. Stacks up to 5 times. Lasts 30 sec." Effect 1 is the rate per minute (6 to 10 by rank): the
+// tooltip's chance is ${($mws*$s2/60)*100}%, the main hand's speed times the rate, for either hand's hits. It was taken as the chance itself,
+// 10% a hit at rank 5 where a 2.6 speed weapon has 43% on live. Windfury Totem's strike gives no stack (wowsims/forever, MIT, docs/evidence
+// EV-0009). Effect 2 is the stack count that shows "Maelstrom Ready!" (408501) when it is reached. With 1291078 Lightning Bolt hits can also add a stack (its amount =
+// chance). 408505 is used by the next Lightning Bolt, 408501 also by Chain Lightning, Healing Wave and Lesser Healing Wave (spell_proc, EV-0180).
 class classic_spell_sha_maelstrom_weapon : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1202,10 +1375,10 @@ class classic_spell_sha_maelstrom_weapon : public AuraScript
 
         if (eventInfo.GetTypeMask() & PROC_FLAG_DEAL_MELEE_SWING)
             return true;
-        if (eventInfo.GetTypeMask() & PROC_FLAG_DEAL_MELEE_ABILITY)
-            return true;
-
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (eventInfo.GetTypeMask() & PROC_FLAG_DEAL_MELEE_ABILITY)
+            return !spellInfo || !IsWindfuryTotemStrike(spellInfo->Id);
+
         return spellInfo && spellInfo->SpellFamilyName == SPELLFAMILY_SHAMAN && (spellInfo->SpellFamilyFlags[0] & 0x1)
             && GetTarget()->HasAura(SPELL_SHAMAN_LIGHTNING_BOLT_MAELSTROM);
     }
@@ -1215,19 +1388,21 @@ class classic_spell_sha_maelstrom_weapon : public AuraScript
         PreventDefaultAction();
 
         Unit* shaman = GetTarget();
-        SpellEffectValue chance = GetAura()->GetEffect(EFFECT_1)->GetAmount();
+        float chance = shaman->GetPPMProcChance(shaman->GetBaseAttackTime(BASE_ATTACK), float(GetAura()->GetEffect(EFFECT_1)->GetAmount()), GetSpellInfo());
         if (!(eventInfo.GetTypeMask() & PROC_FLAG_DEAL_MELEE_SWING) && !(eventInfo.GetTypeMask() & PROC_FLAG_DEAL_MELEE_ABILITY))
             if (AuraEffect const* lightningBolt = shaman->GetAuraEffect(SPELL_SHAMAN_LIGHTNING_BOLT_MAELSTROM, EFFECT_0))
-                chance = lightningBolt->GetAmount();
+                chance = float(lightningBolt->GetAmount());
 
         if (!roll_chance(chance))
             return;
 
+        Aura const* before = shaman->GetAura(SPELL_SHAMAN_MAELSTROM_WEAPON_BUFF);
+        int32 const stacksBefore = before ? before->GetStackAmount() : 0;
         shaman->CastSpell(shaman, SPELL_SHAMAN_MAELSTROM_WEAPON_BUFF, true);
 
         int32 const maxStacks = std::max(1, GetAura()->GetEffect(EFFECT_2)->GetAmountAsInt());
         if (Aura const* buff = shaman->GetAura(SPELL_SHAMAN_MAELSTROM_WEAPON_BUFF))
-            if (buff->GetStackAmount() >= maxStacks && !shaman->HasAura(SPELL_SHAMAN_MAELSTROM_READY))
+            if (stacksBefore < maxStacks && buff->GetStackAmount() >= maxStacks)
                 shaman->CastSpell(shaman, SPELL_SHAMAN_MAELSTROM_READY, true);
     }
 
@@ -1774,11 +1949,6 @@ class classic_spell_sha_weapon_totem_aura : public AuraScript
         return nullptr;
     }
 
-    static bool IsWindfuryStrike(uint32 spellId)
-    {
-        return spellId == 8516 || spellId == 10608 || spellId == 10610;
-    }
-
     static bool IsHolyStrike(uint32 spellId)
     {
         switch (spellId)
@@ -1812,8 +1982,9 @@ class classic_spell_sha_weapon_totem_aura : public AuraScript
             return false;
 
         TotemProc const* proc = Find(GetSpellInfo()->Id);
+        // Flametongue Totem does nothing for a member who is under a Windfury Totem (wowsims/forever, MIT, docs/evidence EV-0102)
         if (!proc->Windfury)
-            return true;
+            return !std::ranges::any_of(Procs, [member = GetTarget()](TotemProc const& other) { return other.Windfury && member->HasAura(other.AuraSpellId); });
 
         if (DamageInfo const* damage = eventInfo.GetDamageInfo(); damage && damage->GetAttackType() == OFF_ATTACK)
             return false;
@@ -1822,7 +1993,7 @@ class classic_spell_sha_weapon_totem_aura : public AuraScript
         if (!spellInfo)
             return true;   // a white main-hand swing
 
-        if (IsWindfuryStrike(spellInfo->Id))
+        if (IsWindfuryTotemStrike(spellInfo->Id))
             return false;
         if (spellInfo->EquippedItemClass == ITEM_CLASS_ARMOR && (spellInfo->EquippedItemSubClassMask & (1 << ITEM_SUBCLASS_ARMOR_SHIELD)))
             return false;   // Shield Slam, Shield Bash
@@ -1948,6 +2119,7 @@ void AddSC_classic_talents_mage_shaman()
     RegisterSpellScript(classic_spell_mage_improved_blizzard);
     RegisterSpellScript(classic_spell_mage_counterspell);
     RegisterSpellScript(classic_spell_mage_heating_up);
+    RegisterSpellScript(classic_spell_mage_heating_up_buff);
     RegisterSpellScript(classic_spell_mage_cold_snap);
     RegisterSpellScript(classic_spell_mage_ice_lance);
     RegisterSpellScript(classic_spell_mage_combustion);
@@ -1970,6 +2142,10 @@ void AddSC_classic_talents_mage_shaman()
 
     // Shaman
     RegisterSpellScript(classic_spell_sha_flurry);
+    RegisterSpellScript(classic_spell_sha_flurry_buff);
+    RegisterSpellScript(classic_spell_sha_water_shield);
+    RegisterSpellScript(classic_spell_sha_elemental_focus);
+    RegisterSpellScript(classic_spell_sha_clearcasting);
     RegisterSpellScript(classic_spell_sha_elemental_devastation);
     RegisterSpellScript(classic_spell_sha_lightning_overload);
     RegisterSpellScript(classic_spell_sha_maelstrom_weapon);

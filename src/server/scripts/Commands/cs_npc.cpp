@@ -508,6 +508,8 @@ public:
         handler->PSendSysMessage(LANG_NPCINFO_EQUIPMENT, target->GetCurrentEquipmentId(), target->GetOriginalEquipmentId());
         handler->PSendSysMessage(LANG_NPCINFO_HEALTH, target->GetCreateHealth(), std::to_string(target->GetMaxHealth()).c_str(), std::to_string(target->GetHealth()).c_str());
         handler->PSendSysMessage(LANG_NPCINFO_MOVEMENT_DATA, target->GetMovementTemplate().ToString().c_str());
+        // Creature.WoundedSlowdown: the run speed it has now and the share of it the low-health slowdown leaves
+        handler->PSendSysMessage("Run speed: %.2f yd/s (wounded slowdown x%.1f)", target->GetSpeed(MOVE_RUN), target->GetWoundedSpeedRate());
 
         handler->PSendSysMessage(LANG_NPCINFO_UNIT_FIELD_FLAGS, *target->m_unitData->Flags);
         for (UnitFlags flag : EnumUtils::Iterate<UnitFlags>())

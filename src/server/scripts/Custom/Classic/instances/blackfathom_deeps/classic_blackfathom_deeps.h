@@ -40,9 +40,11 @@ enum ClassicBlackfathomDeepsData : uint32
     CBFD_TYPE_KELRIS                 = 10,
     CBFD_TYPE_SHRINE                 = 11,
     CBFD_TYPE_AQUANIS                = 12,
+    CBFD_TYPE_MORRIDUNE              = 13,     // DONE once Morridune came out at the altar (once per instance)
 
     CBFD_NPC_TWILIGHT_LORD_KELRIS    = 4832,
     CBFD_NPC_BARON_AQUANIS           = 12876,
+    CBFD_NPC_MORRIDUNE               = 6729,
     CBFD_GO_FATHOM_STONE             = 177964,
     CBFD_GO_SHRINE_OF_GELIHAST       = 103015,
     CBFD_GO_ALTAR_OF_THE_DEEPS       = 103016,
@@ -62,7 +64,8 @@ enum ClassicBlackfathomDeepsData : uint32
     CBFD_ENCOUNTER_KELRIS            = 0,
     CBFD_ENCOUNTER_SHRINE            = 1,
     CBFD_ENCOUNTER_AQUANIS           = 2,
-    CBFD_MAX_ENCOUNTER               = 3,
+    CBFD_ENCOUNTER_MORRIDUNE         = 3,
+    CBFD_MAX_ENCOUNTER               = 4,
 };
 
 #endif

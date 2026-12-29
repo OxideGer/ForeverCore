@@ -27,6 +27,9 @@
 //
 // INFERRED: no sniff or source says how live brings the boss in; the spot is VMaNGOS's, the trigger is the item's
 // own spell. Spell row: sql/custom/world/2026_11_29_41_world_classic_zg_edge_of_madness.sql.
+//
+// The boss is a summon, and TC deletes a summon when its grid unloads (5 min with nobody near): a long corpse run after a wipe cost
+// the raid its Mojo Madness. The instance script keeps him as an active object and, after a restart, summons him again.
 
 #include "ScriptMgr.h"
 #include "Creature.h"
@@ -43,7 +46,7 @@ namespace
 {
 constexpr uint32 GO_BRAZIER_OF_MADNESS = 180327;
 constexpr uint32 SPELL_GREEN_GHOST_VISUAL = 25039;
-Position const MadnessBossSpot = { -11901.45f, -1906.337f, 65.37f, 0.855f };
+Position const MadnessBossSpot = { CLASSIC_ZG_MADNESS_SPOT_X, CLASSIC_ZG_MADNESS_SPOT_Y, CLASSIC_ZG_MADNESS_SPOT_Z, 0.855f };
 
 // game_event 29-32: "Edge of Madness, <boss>"
 uint32 ActiveMadnessBoss()
@@ -60,13 +63,85 @@ uint32 ActiveMadnessBoss()
             return r.boss;
     return 0;
 }
+}
 
+// Summons the madness boss at his spot with his ghost visual. Shared with the instance script, which brings him back after a restart.
+Creature* ClassicZgSummonMadnessBoss(Map* map, uint32 entry)
+{
+    Creature* summoned = map->SummonCreature(entry, MadnessBossSpot);
+    if (summoned)
+        summoned->CastSpell(summoned, SPELL_GREEN_GHOST_VISUAL, true);
+    return summoned;
+}
+
+namespace
+{
 bool MadnessBossStands(GameObject const* near)
 {
     for (uint32 entry = CLASSIC_ZG_BOSS_ENTRY_GRILEK; entry <= CLASSIC_ZG_BOSS_ENTRY_WUSHOOLAY; ++entry)
         if (near->FindNearestCreature(entry, 100.0f, true))
             return true;
     return false;
+}
+
+// The ritual around the lit brazier, VMaNGOS gameobject_scripts 21608-21610/28704 and generic_scripts 180327: three Troll Hero
+// Lightning objects (180252) play their lightning waves for about a minute, and after 9 s the fire and air portals (180254,
+// 180253) and the portal sound (180385) appear for 16 s. Spawn ids are the VMaNGOS guids + 30000000.
+constexpr ObjectGuid::LowType LIGHTNING_A = 30028670;
+constexpr ObjectGuid::LowType LIGHTNING_B = 30028671;
+constexpr ObjectGuid::LowType LIGHTNING_C = 30028672;
+constexpr ObjectGuid::LowType PORTAL_SPAWNS[] = { 30396314, 30396315, 30396316 };
+constexpr uint32 PORTAL_SECONDS = 16;
+
+struct LightningWave
+{
+    uint32 AtMs;
+    ObjectGuid::LowType SpawnId;
+    uint32 Anim;
+};
+
+// VMaNGOS generic_scripts 180327, started 3 s after the brazier is used (delays below include those 3 s)
+LightningWave const LightningWaves[] =
+{
+    {  3000, LIGHTNING_A, 0 }, {  3000, LIGHTNING_B, 0 }, {  3000, LIGHTNING_C, 0 },
+    {  6000, LIGHTNING_C, 0 },
+    {  8000, LIGHTNING_A, 0 }, {  8000, LIGHTNING_B, 0 },
+    { 10000, LIGHTNING_C, 0 },
+    { 12000, LIGHTNING_A, 0 },
+    { 14000, LIGHTNING_B, 0 }, { 14000, LIGHTNING_C, 0 },
+    { 16000, LIGHTNING_A, 0 },
+    { 19000, LIGHTNING_A, 1 }, { 19000, LIGHTNING_B, 1 }, { 19000, LIGHTNING_C, 1 },
+    { 21000, LIGHTNING_A, 2 }, { 21000, LIGHTNING_B, 2 },
+    { 23000, LIGHTNING_C, 2 },
+    { 25000, LIGHTNING_A, 2 }, { 25000, LIGHTNING_B, 2 },
+    { 30000, LIGHTNING_A, 0 }, { 30000, LIGHTNING_C, 0 },
+    { 59000, LIGHTNING_B, 0 },
+};
+
+GameObject* SpawnedObject(Map* map, ObjectGuid::LowType spawnId)
+{
+    auto bounds = map->GetGameObjectBySpawnIdStore().equal_range(spawnId);
+    return bounds.first != bounds.second ? bounds.first->second : nullptr;
+}
+
+void StartMadnessRitual(GameObject* brazier)
+{
+    for (LightningWave const& wave : LightningWaves)
+    {
+        brazier->m_Events.AddEventAtOffset([brazier, wave]()
+        {
+            if (GameObject* lightning = SpawnedObject(brazier->GetMap(), wave.SpawnId))
+                lightning->SendCustomAnim(wave.Anim);
+        }, Milliseconds(wave.AtMs));
+    }
+
+    brazier->m_Events.AddEventAtOffset([brazier]()
+    {
+        for (ObjectGuid::LowType spawnId : PORTAL_SPAWNS)
+            if (GameObject* portal = SpawnedObject(brazier->GetMap(), spawnId))
+                if (!portal->isSpawnedByDefault())
+                    portal->SetRespawnTime(PORTAL_SECONDS);
+    }, 9s);
 }
 }
 
@@ -90,8 +165,11 @@ class classic_spell_zg_brazier_of_madness : public SpellScript
             boss = instance->GetData(CLASSIC_ZG_TYPE_RANDOM_BOSS);
         instance->SetData(CLASSIC_ZG_TYPE_RANDOM_BOSS, boss);
 
-        if (Creature* summoned = brazier->SummonCreature(boss, MadnessBossSpot, TEMPSUMMON_MANUAL_DESPAWN))
-            summoned->CastSpell(summoned, SPELL_GREEN_GHOST_VISUAL, true);
+        if (ClassicZgSummonMadnessBoss(brazier->GetMap(), boss))
+        {
+            instance->SetData(CLASSIC_ZG_TYPE_MADNESS_SUMMONED, 1);
+            StartMadnessRitual(brazier);
+        }
     }
 
     void Register() override

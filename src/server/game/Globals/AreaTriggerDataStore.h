@@ -28,6 +28,7 @@ class AreaTriggerCreateProperties;
 enum Difficulty : int16;
 struct AreaTriggerId;
 struct AreaTriggerSpawn;
+struct WorldSafeLocsEntry;
 
 typedef AreaTriggerId AreaTriggerCreatePropertiesId;
 
@@ -43,6 +44,9 @@ public:
     void ForEachAreaTriggerSpawn(std::function<void(AreaTriggerSpawn const&)> const& visit) const;
     AreaTriggerTemplate const* GetAreaTriggerTemplate(AreaTriggerId const& areaTriggerId) const;
     AreaTriggerCreateProperties const* GetAreaTriggerCreateProperties(AreaTriggerCreatePropertiesId const& areaTriggerCreatePropertiesId) const;
+    // Where a spawned area trigger on another map teleports players into this instance map (its entrance inside), or nullptr.
+    // For maps entered only through server-side area triggers, which have no areatrigger_teleport row.
+    WorldSafeLocsEntry const* GetInstanceEntranceFromSpawns(uint32 mapId) const;
 
     static AreaTriggerDataStore* Instance();
 };

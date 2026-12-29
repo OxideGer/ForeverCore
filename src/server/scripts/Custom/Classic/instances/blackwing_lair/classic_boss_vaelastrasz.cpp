@@ -20,6 +20,7 @@
 
 #include "ObjectAccessor.h"
 #include "ScriptMgr.h"
+#include "SpellScript.h"
 #include "DB2Stores.h"
 #include "GossipDef.h"
 #include "InstanceScript.h"
@@ -742,8 +743,35 @@ struct classic_npc_death_talon_Seether : public ScriptedAI
     }
 };
 
+// 23620 - Burning Adrenaline: a player who dies with it explodes, Burning Adrenaline 23478 (fire damage to allies within 10 yd).
+// VMaNGOS does this in its core (SpellAuras.cpp, aura removal by death); the client data has no trigger for it.
+class classic_spell_bwl_burning_adrenaline : public AuraScript
+{
+    static constexpr uint32 SPELL_BURNING_ADRENALINE_EXPLOSION = 23478;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BURNING_ADRENALINE_EXPLOSION });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH)
+            return;
+
+        GetTarget()->CastSpell(GetTarget(), SPELL_BURNING_ADRENALINE_EXPLOSION, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(classic_spell_bwl_burning_adrenaline::HandleRemove, EFFECT_2, SPELL_AURA_PERIODIC_TRIGGER_SPELL,
+            AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 void AddSC_classic_boss_vaelastrasz()
 {
+    RegisterSpellScript(classic_spell_bwl_burning_adrenaline);
     RegisterCreatureAI(classic_boss_vaelastrasz);
     RegisterCreatureAI(classic_npc_death_talon_Captain);
     RegisterCreatureAI(classic_npc_death_talon_Seether);

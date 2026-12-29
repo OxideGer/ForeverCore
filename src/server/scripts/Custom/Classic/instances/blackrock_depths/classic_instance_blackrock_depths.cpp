@@ -28,6 +28,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include <set>
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
 #include "classic_blackrock_depths.h"
@@ -267,8 +268,8 @@ public:
         ObjectGuid m_uiGoSecretDoorGUID;
 
         uint32 m_uiBarAleCount;
-        uint32 m_uiThunderbrewCount;
-        uint32 m_uiRelicCofferDoorCount;
+        std::set<ObjectGuid> m_usedThunderbrewKegs;
+        std::set<ObjectGuid> m_openedRelicCofferDoors;
 
         std::vector<ObjectGuid> m_lRibblySCronyMobGUIDList;
         std::vector<ObjectGuid> m_lArenaSpectatorMobGUIDList;
@@ -306,8 +307,8 @@ public:
             for (uint32& i : m_uiSpiritTimer)
                 i = 5 * IN_MILLISECONDS;
 
-            m_uiThunderbrewCount = 0;
-            m_uiRelicCofferDoorCount = 0;
+            m_usedThunderbrewKegs.clear();
+            m_openedRelicCofferDoors.clear();
             m_bIsTheldrenInvocated = false;
 
             m_uiBarAleCount = 0;
@@ -592,6 +593,9 @@ public:
                     break;
                 case GO_SECRET_DOOR:
                     m_uiGoSecretDoorGUID = go->GetGUID();
+                    // Watchman Doomgrip's death opens it to the Dark Coffer; a grid reload must not shut the coffer in again
+                    if (GetData(TYPE_DOOMGRIP) == DONE)
+                        go->UseDoorOrButton();
                     break;
                 case GO_JAIL_DOOR_SUPPLY:
                     m_uiGoJailSupplyRoomGUID = go->GetGUID();
@@ -868,6 +872,16 @@ public:
                         BeginTheldrenEvent(data);
                     }
                     break;
+                // Each keg and each coffer door counts once. They counted every use, so one door opened and closed twelve times
+                // brought Doomgrip, and every use after that brought another one.
+                case DATA_THUNDERBREW_KEG:
+                    if (m_auiEncounter[TYPE_THUNDERBREW] != DONE && m_usedThunderbrewKegs.insert(data).second && m_usedThunderbrewKegs.size() == 3)
+                        m_auiEncounter[TYPE_THUNDERBREW] = DONE;
+                    break;
+                case DATA_RELIC_COFFER_DOOR:
+                    if (m_auiEncounter[TYPE_RELIC_COFFER] != DONE && m_openedRelicCofferDoors.insert(data).second && m_openedRelicCofferDoors.size() == 12)
+                        m_auiEncounter[TYPE_RELIC_COFFER] = DONE;
+                    break;
                 default:
                     break;
             }
@@ -965,22 +979,6 @@ public:
                             break;
                     }
                     m_auiEncounter[TYPE_IRON_HALL] = data;
-                    break;
-                case TYPE_THUNDERBREW:
-                    if (data == IN_PROGRESS)
-                    {
-                        m_uiThunderbrewCount++;
-                        if (m_uiThunderbrewCount == 3)
-                            m_auiEncounter[TYPE_THUNDERBREW] = DONE;
-                    }
-                    break;
-                case TYPE_RELIC_COFFER:
-                    if (data == IN_PROGRESS)
-                    {
-                        m_uiRelicCofferDoorCount++;
-                        if (m_uiRelicCofferDoorCount == 12)
-                            m_auiEncounter[TYPE_RELIC_COFFER] = DONE;
-                    }
                     break;
                 case TYPE_DOOMGRIP:
                     if (data == DONE)

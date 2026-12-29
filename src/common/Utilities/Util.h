@@ -60,6 +60,8 @@ TC_COMMON_API struct tm* gmtime_r(time_t const* time, struct tm *result);
 TC_COMMON_API time_t timegm(struct tm* tm);
 #endif
 TC_COMMON_API time_t GetLocalHourTimestamp(time_t time, uint8 hour, bool onlyAfterTime = true);
+// The same wall clock time `days` calendar days later (or earlier): 23 or 25 hours across a clock change.
+TC_COMMON_API time_t AddLocalDays(time_t time, int32 days);
 TC_COMMON_API tm TimeBreakdown(time_t t);
 
 TC_COMMON_API std::string secsToTimeString(uint64 timeInSecs, TimeFormat timeFormat = TimeFormat::FullText, bool hoursOnly = false);

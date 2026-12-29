@@ -400,7 +400,10 @@ struct classic_npc_snufflenose_gopher : public FollowerAI
             return;
 
         if (_followPausedTimer < diff)
-            SetFollowPaused(false);
+        {
+            if (HasFollowState(STATE_FOLLOW_PAUSED))
+                SetFollowPaused(false);
+        }
         else
             _followPausedTimer -= diff;
 

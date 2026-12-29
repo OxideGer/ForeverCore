@@ -131,6 +131,7 @@ void WorldSession::HandleConfirmRespecWipeOpcode(WorldPackets::Talent::ConfirmRe
     _player->ModifyMoney(-cost);
     _player->IncreaseResetTalentsCostAndCounters(cost);
     _player->SendTalentsInfoData();
+    _player->SaveSoon();
 
     unit->CastSpell(_player, 14867 /*SPELL_UNTALENT_VISUAL_EFFECT*/, true);
 }

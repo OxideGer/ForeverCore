@@ -110,16 +110,15 @@ enum ArchmageTervosh
     MDQP_WAITING                    = 4, // Wait for despawn
     MDQP_TELEPORT_BACK              = 5, // Tervosh despawn during this phase
 
-    // Interface for the VMaNGOS area trigger script "at_sentry_point" (not part of this port):
+    // Interface for the area trigger script classic_at_sentry_point:
     ACTION_TERVOSH_START_EVENT          = 1, // m_eventStarted = true
     ACTION_TERVOSH_START_EVENT_DELAYED  = 2, // invisible, phase MDQP_PREPARE_TO_ARRIVE after 3 s, m_eventStarted = true
     ACTION_TERVOSH_RESET_DESPAWN_DELAY  = 3, // resetDespawnDelay()
     DATA_TERVOSH_PHASE                  = 1  // getCurrentPhase()
 };
 
-// TODO(classic): the event itself is started by the VMaNGOS area trigger script "at_sentry_point" (completes quest 1265,
-// summons Tervosh at (-3476.860840, -4106.740723, 17.107151, 5.420159) with UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_IMMUNE_TO_NPC). That AT script is not
-// part of this port; it can drive this AI through DoAction()/GetData() with the ACTION_TERVOSH_* / DATA_TERVOSH_PHASE ids.
+// The event itself is started by the area trigger script classic_at_sentry_point (below), which drives this script through
+// DoAction()/GetData() with the ACTION_TERVOSH_* / DATA_TERVOSH_PHASE ids.
 struct classic_npc_archmage_tervosh : public ScriptedAI
 {
     classic_npc_archmage_tervosh(Creature* creature) : ScriptedAI(creature)
@@ -655,10 +654,77 @@ private:
     bool _weakened;
 };
 
+/*######
+## at_sentry_point (area trigger 1667, quest 1265)
+######*/
+
+// Tervosh teleports in at Sentry Point to meet the player who found the missing diplomat's trail, the guards salute him, and he
+// leaves after a minute (classic_npc_archmage_tervosh). The quest credit itself comes from areatrigger_involvedrelation, so the
+// script lets the trigger go on (returns false) where VMaNGOS completes the quest by hand.
+
+static Position const TervoshSentryPointSpawn = { -3476.860840f, -4106.740723f, 17.107151f, 5.420159f };
+
+class classic_at_sentry_point : public AreaTriggerScript
+{
+public:
+    classic_at_sentry_point() : AreaTriggerScript("classic_at_sentry_point") { }
+
+    bool OnTrigger(Player* player, AreaTriggerEntry const* /*trigger*/) override
+    {
+        if (!player->IsAlive() || player->IsGameMaster())
+            return false;
+
+        QuestStatus status = player->GetQuestStatus(QUEST_MISSING_DIPLO_PT14);
+        if (status == QUEST_STATUS_COMPLETE || status == QUEST_STATUS_NONE || status == QUEST_STATUS_REWARDED)
+            return false;
+
+        Creature* tervosh = player->FindNearestCreature(NPC_TERVOSH, 15.0f);
+        if (!tervosh)
+        {
+            tervosh = SummonTervosh(player);
+            if (tervosh)
+                tervosh->AI()->DoAction(ACTION_TERVOSH_START_EVENT);
+            return false;
+        }
+
+        switch (tervosh->AI()->GetData(DATA_TERVOSH_PHASE))
+        {
+            case MDQP_WAITING:
+                // a new player arrives while he waits: he waits longer
+                tervosh->AI()->DoAction(ACTION_TERVOSH_RESET_DESPAWN_DELAY);
+                break;
+            case MDQP_TELEPORT_BACK:
+                // very rare: the player arrives while he leaves; a new Tervosh shows up 3 s later
+                if (Creature* newTervosh = SummonTervosh(player))
+                    newTervosh->AI()->DoAction(ACTION_TERVOSH_START_EVENT_DELAYED);
+                break;
+            default:
+                break;
+        }
+
+        return false;
+    }
+
+private:
+    static Creature* SummonTervosh(Player* player)
+    {
+        Creature* tervosh = player->SummonCreature(NPC_TERVOSH, TervoshSentryPointSpawn, TEMPSUMMON_MANUAL_DESPAWN);
+        if (!tervosh)
+            return nullptr;
+
+        tervosh->setActive(true);   // VMaNGOS keeps the cell active during the event
+        // players of the other faction could attack him during the event; unattackable as on official servers
+        tervosh->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+        tervosh->SetImmuneToNPC(true);
+        return tervosh;
+    }
+};
+
 void AddSC_classic_dustwallow_marsh()
 {
     RegisterCreatureAI(classic_npc_archmage_tervosh);
     RegisterCreatureAI(classic_npc_lady_jaina_proudmoore);
     RegisterCreatureAI(classic_npc_stinky_ignatz);
     RegisterCreatureAI(classic_npc_emberstrife);
+    new classic_at_sentry_point();
 }

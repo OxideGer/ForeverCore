@@ -87,7 +87,15 @@ AccountOpResult Battlenet::AccountMgr::ChangePassword(uint32 accountId, std::str
     stmt->setUInt32(3, accountId);
     LoginDatabase.Execute(stmt);
 
+    ForgetSavedLogins(accountId);
+
     return AccountOpResult::AOR_OK;
+}
+
+void Battlenet::AccountMgr::ForgetSavedLogins(uint32 accountId)
+{
+    LoginDatabase.PExecute("DELETE FROM battlenet_launcher_tokens WHERE account_id = {}", accountId);
+    LoginDatabase.PExecute("UPDATE battlenet_accounts SET LoginTicket = NULL, LoginTicketExpiry = NULL WHERE id = {}", accountId);
 }
 
 bool Battlenet::AccountMgr::CheckPassword(uint32 accountId, std::string password)

@@ -19,6 +19,7 @@
 
 #include "ScriptMgr.h"
 #include "Creature.h"
+#include "GameObject.h"
 #include "ScriptedCreature.h"
 
 namespace
@@ -29,6 +30,9 @@ enum ClassicMagistrateBarthilas : uint32
     SPELL_CROWDPUMMEL       = 10887,
     SPELL_MIGHTYBLOW        = 14099,
     SPELL_FURIOUS_ANGER     = 16791,
+
+    GO_PORT_ELDERS          = 175377,   // the two portcullises of Elders' Square
+    GO_PORT_ELDERS_2        = 175372,
 
     MODEL_BARTHILAS_NORMAL  = 10433,
     MODEL_BARTHILAS_HUMAN   = 3637
@@ -68,9 +72,30 @@ struct classic_boss_magistrate_barthilas : public ScriptedAI
         ScriptedAI::MoveInLineOfSight(who);
     }
 
+    // Elders' Square is shut while he is fought there, and opens again on his death or evade (cMaNGOS 600679f: both ports close
+    // on pull and open again on death; facts only).
+    void SetElderSquarePorts(bool open)
+    {
+        for (uint32 entry : { GO_PORT_ELDERS, GO_PORT_ELDERS_2 })
+            if (GameObject* port = me->FindNearestGameObject(entry, 150.0f))
+                port->SetGoState(open ? GO_STATE_ACTIVE : GO_STATE_READY);
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        SetElderSquarePorts(false);
+        ScriptedAI::JustEngagedWith(who);
+    }
+
+    void JustReachedHome() override
+    {
+        SetElderSquarePorts(true);
+    }
+
     void JustDied(Unit* /*killer*/) override
     {
         me->SetDisplayId(MODEL_BARTHILAS_HUMAN);
+        SetElderSquarePorts(true);
     }
 
     void UpdateAI(uint32 diff) override

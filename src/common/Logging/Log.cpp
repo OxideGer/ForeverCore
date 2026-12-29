@@ -28,6 +28,10 @@
 #include "StringConvert.h"
 #include "Util.h"
 #include <filesystem>
+#include <algorithm>
+#include <atomic>
+#include <map>
+#include <mutex>
 
 Log::Log() : AppenderId(0), lowestLogLevel(LOG_LEVEL_FATAL), m_logsTimestamp('_' + GetTimestampStr()), _ioContext(nullptr), _strand(nullptr)
 {
@@ -35,6 +39,21 @@ Log::Log() : AppenderId(0), lowestLogLevel(LOG_LEVEL_FATAL), m_logsTimestamp('_'
     RegisterAppender<AppenderFile>();
     RegisterAppender<AppenderCrashRing>();
 }
+
+struct LogRepeatCap
+{
+    struct Site
+    {
+        uint64 Count = 0;
+        std::string Format;
+    };
+
+    std::atomic<bool> Active{ false };
+    std::string Filter;
+    uint32 Cap = 0;
+    std::mutex Lock;
+    std::map<char const*, Site> Sites;
+};
 
 Log::~Log()
 {
@@ -220,8 +239,95 @@ void Log::RegisterAppender(uint8 index, AppenderCreatorFn appenderCreateFn)
     ASSERT(isNewAppender);
 }
 
+void Log::StartRepeatCap(std::string_view filter, uint32 cap)
+{
+    if (!cap)
+        return;
+
+    if (!_repeatCap)
+        _repeatCap = std::make_unique<LogRepeatCap>();
+
+    std::lock_guard<std::mutex> guard(_repeatCap->Lock);
+    _repeatCap->Filter = filter;
+    _repeatCap->Cap = cap;
+    _repeatCap->Sites.clear();
+    _repeatCap->Active.store(true, std::memory_order_release);
+}
+
+void Log::StopRepeatCap()
+{
+    if (!_repeatCap || !_repeatCap->Active.exchange(false, std::memory_order_acq_rel))
+        return;
+
+    std::vector<std::pair<uint64, std::string>> capped;
+    uint64 total = 0;
+    {
+        std::lock_guard<std::mutex> guard(_repeatCap->Lock);
+        for (auto const& [format, site] : _repeatCap->Sites)
+        {
+            if (site.Count <= _repeatCap->Cap)
+                continue;
+
+            capped.emplace_back(site.Count - _repeatCap->Cap, site.Format);
+            total += site.Count - _repeatCap->Cap;
+        }
+        _repeatCap->Sites.clear();
+    }
+
+    if (capped.empty())
+        return;
+
+    std::sort(capped.begin(), capped.end(), [](auto const& a, auto const& b) { return a.first > b.first; });
+
+    Logger const* logger = GetLoggerByType(_repeatCap->Filter);
+    if (!logger || logger->getLogLevel() == LOG_LEVEL_DISABLED || logger->getLogLevel() > LOG_LEVEL_ERROR)
+        return;
+
+    auto write = [&](std::string text)
+    {
+        if (_ioContext)
+            Trinity::Asio::post(*_strand, LogOperation(logger, new LogMessage(LOG_LEVEL_ERROR, _repeatCap->Filter, std::move(text))));
+        else
+        {
+            LogMessage msg(LOG_LEVEL_ERROR, _repeatCap->Filter, std::move(text));
+            logger->write(&msg);
+        }
+    };
+
+    write(Trinity::StringFormat("Startup log cap: {} more lines of {} kinds were not written (first {} of each kind are above). Set Logging.StartupRepeatCap = 0 to write them all.",
+        total, capped.size(), _repeatCap->Cap));
+    for (auto const& [count, format] : capped)
+        write(Trinity::StringFormat("Startup log cap: {} more like: {}", count, format));
+}
+
+bool Log::IsCappedRepeat(std::string_view filter, Trinity::FormatStringView messageFormat) const noexcept
+{
+    if (!_repeatCap || !_repeatCap->Active.load(std::memory_order_acquire))
+        return false;
+
+    try
+    {
+        std::lock_guard<std::mutex> guard(_repeatCap->Lock);
+        if (filter != _repeatCap->Filter)
+            return false;
+
+        LogRepeatCap::Site& site = _repeatCap->Sites[messageFormat.data()];
+        if (site.Format.empty())
+            site.Format.assign(messageFormat.data(), messageFormat.size());
+
+        return ++site.Count > _repeatCap->Cap;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 void Log::OutMessageImpl(Logger const* logger, std::string_view filter, LogLevel level, Trinity::FormatStringView messageFormat, Trinity::FormatArgs messageFormatArgs) const noexcept
 {
+    if ((level == LOG_LEVEL_WARN || level == LOG_LEVEL_ERROR) && IsCappedRepeat(filter, messageFormat))
+        return;
+
     if (_ioContext)
         Trinity::Asio::post(*_strand, LogOperation(logger, new LogMessage(level, filter, Trinity::StringVFormat(messageFormat, messageFormatArgs))));
     else

@@ -25,6 +25,7 @@
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "ObjectMgr.h"
+#include "PoolMgr.h"
 #include "ZoneScript.h"
 
 FormationMgr::FormationMgr() = default;
@@ -171,7 +172,16 @@ void FormationMgr::LoadCreatureFormations()
         }
     }
 
+    _groupMemberSpawnIds.clear();
+    for (auto const& [memberSpawnId, info] : _creatureGroupMap)
+        _groupMemberSpawnIds[info.LeaderSpawnId].push_back(memberSpawnId);
+
     TC_LOG_INFO("server.loading", ">> Loaded {} creatures in formations in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+}
+
+std::vector<ObjectGuid::LowType> const* FormationMgr::GetGroupMemberSpawnIds(ObjectGuid::LowType leaderSpawnId) const
+{
+    return Trinity::Containers::MapGetValuePtr(_groupMemberSpawnIds, leaderSpawnId);
 }
 
 FormationInfo* FormationMgr::GetFormationInfo(ObjectGuid::LowType spawnId)
@@ -182,6 +192,12 @@ FormationInfo* FormationMgr::GetFormationInfo(ObjectGuid::LowType spawnId)
 void FormationMgr::AddFormationMember(ObjectGuid::LowType spawnId, float followAng, float followDist, ObjectGuid::LowType leaderSpawnId, uint32 groupAI)
 {
     FormationInfo& member = _creatureGroupMap[spawnId];
+    if (member.LeaderSpawnId && member.LeaderSpawnId != leaderSpawnId)
+        if (std::vector<ObjectGuid::LowType>* old = Trinity::Containers::MapGetValuePtr(_groupMemberSpawnIds, member.LeaderSpawnId))
+            std::erase(*old, spawnId);
+    std::vector<ObjectGuid::LowType>& members = _groupMemberSpawnIds[leaderSpawnId];
+    if (std::find(members.begin(), members.end(), spawnId) == members.end())
+        members.push_back(spawnId);
     member.LeaderSpawnId = leaderSpawnId;
     member.FollowDist    = followDist;
     member.FollowAngle   = followAng;
@@ -190,7 +206,7 @@ void FormationMgr::AddFormationMember(ObjectGuid::LowType spawnId, float followA
         member.LeaderWaypointIDs[i] = 0;
 }
 
-CreatureGroup::CreatureGroup(ObjectGuid::LowType leaderSpawnId) : _leader(nullptr), _members(), _leaderSpawnId(leaderSpawnId), _formed(false), _engaging(false)
+CreatureGroup::CreatureGroup(ObjectGuid::LowType leaderSpawnId) : _leader(nullptr), _members(), _leaderSpawnId(leaderSpawnId), _formed(false), _engaging(false), _evading(false), _respawning(false)
 {
 }
 
@@ -202,6 +218,7 @@ void CreatureGroup::AddMember(Creature* member)
 
     //Check if it is a leader
     if ((_leaderSpawnId && member->GetSpawnId() == _leaderSpawnId)
+        || IsLeaderPoolAlternate(member)
         || (!_leaderSpawnId && !_leader))   // in formations made of tempsummons first member to be added is leader
     {
         TC_LOG_DEBUG("entities.unit", "Unit {} is formation leader. Adding group.", member->GetGUID());
@@ -210,6 +227,17 @@ void CreatureGroup::AddMember(Creature* member)
 
     _members.emplace(member, sFormationMgr->GetFormationInfo(member->GetSpawnId()));
     member->SetFormation(this);
+}
+
+// A leader spawn that is one of several creatures (a pool holding one of them at a time) leads with whichever pool
+// member is spawned; the other pool members carry a formation row whose leader is the original leader spawn.
+bool CreatureGroup::IsLeaderPoolAlternate(Creature const* member) const
+{
+    if (!_leaderSpawnId || member->GetSpawnId() == _leaderSpawnId)
+        return false;
+
+    uint32 leaderPoolId = sPoolMgr->IsPartOfAPool<Creature>(_leaderSpawnId);
+    return leaderPoolId && sPoolMgr->IsPartOfAPool<Creature>(member->GetSpawnId()) == leaderPoolId;
 }
 
 void CreatureGroup::RemoveMember(Creature* member)
@@ -258,6 +286,140 @@ void CreatureGroup::MemberEngagingTarget(Creature* member, Unit* target)
     }
 
     _engaging = false;
+}
+
+// VMaNGOS CreatureGroup::OnLeaveCombat + RespawnAll: a group flagged on its leader's row brings its dead members back when the
+// leader (or, with the any-member flag, any member) leaves combat alive, so a wipe on Garr gives back the Firesworn that died in
+// it. A dead member comes back from its corpse when that is still on the map, otherwise from its respawn entry.
+void CreatureGroup::MemberDisengaged(Creature* member)
+{
+    // a member a player has charmed (Enslave Demon) leaves combat as the player's pet, not as part of its group
+    FormationInfo const* leaderInfo = sFormationMgr->GetFormationInfo(_leaderSpawnId);
+    if (!leaderInfo || !member->IsAlive() || member->IsCharmed())
+        return;
+
+    // the leader, also a pooled alternate of the leader spawn that AddMember made the leader
+    bool leaderEvaded = member == _leader;
+    if ((leaderInfo->GroupAI & FLAG_EVADE_TOGETHER) && !_evading)
+    {
+        // a respawn below can add members, so walk a copy
+        std::vector<Creature*> others;
+        others.reserve(_members.size());
+        for (auto const& [other, _] : _members)
+            if (other != member)
+                others.push_back(other);
+
+        // An evade script can despawn members, and a creature leaves its group at once when it leaves the world; the last one
+        // out deletes the group. So after each evade the group is looked up again, and this stops if it is gone.
+        Map* map = member->GetMap();
+        ObjectGuid::LowType const leaderSpawnId = _leaderSpawnId;
+        _evading = true;
+        for (Creature* other : others)
+        {
+            if (!HasMember(other) || !other->IsInWorld() || !other->IsAlive() || !other->IsAIEnabled() || !other->IsEngaged())
+                continue;
+
+            other->AI()->EnterEvadeMode(EvadeReason::Other);
+
+            auto itr = map->CreatureGroupHolder.find(leaderSpawnId);
+            if (itr == map->CreatureGroupHolder.end() || itr->second != this)
+                return;
+        }
+        _evading = false;
+
+        if (!HasMember(member))
+            return;
+
+        if (_leader && _leader->IsAlive())
+            leaderEvaded = true;
+    }
+
+    if (!(leaderInfo->GroupAI & FLAG_RESPAWN_ALL_ON_ANY_EVADE) && !((leaderInfo->GroupAI & FLAG_RESPAWN_ALL_ON_LEADER_EVADE) && leaderEvaded))
+        return;
+
+    if (uint32 respawned = RespawnDeadMembers(member, false))
+        TC_LOG_DEBUG("entities.unit", "Group {} on map {} instance {}: {} left combat, {} dead member(s) respawned", _leaderSpawnId,
+            member->GetMap()->GetId(), member->GetMap()->GetInstanceId(), member->GetGUID(), respawned);
+}
+
+void CreatureGroup::MemberRespawned(Creature* member)
+{
+    FormationInfo const* leaderInfo = sFormationMgr->GetFormationInfo(_leaderSpawnId);
+    if (!leaderInfo || !(leaderInfo->GroupAI & FLAG_RESPAWN_TOGETHER))
+        return;
+
+    // the dead do not stand up in the middle of a fight of a living member; they keep their own respawn times then
+    for (auto const& [other, _] : _members)
+        if (other != member && other->IsAlive() && other->IsEngaged())
+            return;
+
+    if (uint32 respawned = RespawnDeadMembers(member, true))
+        TC_LOG_DEBUG("entities.unit", "Group {} on map {} instance {}: {} respawned, {} dead member(s) with it", _leaderSpawnId,
+            member->GetMap()->GetId(), member->GetMap()->GetInstanceId(), member->GetGUID(), respawned);
+}
+
+uint32 CreatureGroup::RespawnDeadMembers(Creature const* except, bool withRespawningMember)
+{
+    // a member respawned here reports its own respawn back (MemberRespawned)
+    if (_respawning)
+        return 0;
+
+    std::vector<ObjectGuid::LowType> const* spawnIds = sFormationMgr->GetGroupMemberSpawnIds(_leaderSpawnId);
+    if (!spawnIds)
+        return 0;
+
+    // With a member that respawned on its own timer, a mate whose own respawn delay is longer stays dead: a group can hold a
+    // boss or a named creature among its trash (Venoxis and his cobras, Loksey and his hounds), and its delay keeps it down
+    // for the lockout. A wipe (MemberDisengaged) brings back every dead member, as the fight starts over.
+    CreatureData const* exceptData = except->GetCreatureData();
+    int32 const exceptDelay = exceptData ? exceptData->spawntimesecs : 0;
+
+    _respawning = true;
+    Map* map = except->GetMap();
+    uint32 respawned = 0;
+    for (ObjectGuid::LowType spawnId : *spawnIds)
+    {
+        if (spawnId == except->GetSpawnId())
+            continue;
+
+        if (withRespawningMember)
+        {
+            CreatureData const* data = sObjectMgr->GetCreatureData(spawnId);
+            if (!data || data->spawntimesecs > exceptDelay)
+                continue;
+        }
+
+        Creature* corpse = nullptr;
+        bool alive = false;
+        for (auto const& [_, creature] : Trinity::Containers::MapEqualRange(map->GetCreatureBySpawnIdStore(), spawnId))
+        {
+            if (creature->IsAlive())
+                alive = true;
+            else if (!creature->IsDestroyedObject())
+                corpse = creature;
+        }
+        if (alive)
+            continue;
+
+        if (corpse)
+        {
+            // a respawn through the map's queue (below) passes Map::CheckRespawn; a corpse that respawns in place has to pass the
+            // same two checks here: its spawn group is active, and it is not held dead by a linked respawn (trash of a killed boss)
+            if (CreatureData const* data = corpse->GetCreatureData())
+                if (!map->IsSpawnGroupActive(data->spawnGroupData->groupId))
+                    continue;
+            if (map->GetLinkedRespawnTime(ObjectGuid::Create<HighGuid::Creature>(map->GetId(), corpse->GetEntry(), spawnId)))
+                continue;
+            corpse->Respawn();
+        }
+        else if (map->GetCreatureRespawnTime(spawnId))
+            map->Respawn(SPAWN_TYPE_CREATURE, spawnId);
+        else
+            continue;
+        ++respawned;
+    }
+    _respawning = false;
+    return respawned;
 }
 
 void CreatureGroup::FormationReset(bool dismiss)

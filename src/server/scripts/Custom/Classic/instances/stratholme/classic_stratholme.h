@@ -46,6 +46,7 @@ enum ClassicStratholmeData : uint32
 
     DATA_BARON              = 10,                   // GetGuidData
     DATA_YSIDA_TRIGGER      = 11,                   // GetGuidData
+    DATA_POSTBOX            = 12,                   // SetGuidData: a postbox was opened; GetData: 1 if that was its first opening
 
     TYPE_SH_QUEST           = 20,
     TYPE_SH_CATHELA         = 21,

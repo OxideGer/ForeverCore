@@ -35,7 +35,7 @@ MailAttachedItem::MailAttachedItem(::Item const* item, uint8 pos)
     Durability = item->m_itemData->Durability;
     Unlocked = !item->IsLocked();
 
-    for (uint8 j = 0; j < MAX_INSPECTED_ENCHANTMENT_SLOT; j++)
+    for (uint8 j = 0; j <= IMBUE_ENCHANTMENT_SLOT; j++)    // the imbue slot (8) right after the inspected ones: a poisoned weapon shows its poison
     {
         EnchantmentSlot slot = EnchantmentSlot(j);
         if (!item->GetEnchantmentId(slot))

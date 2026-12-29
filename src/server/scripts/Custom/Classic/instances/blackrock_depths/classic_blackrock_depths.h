@@ -81,6 +81,8 @@ enum ClassicBRDData
     DATA_ARENA_CHALLENGER      = 42,   // GetGuidData: challenger player; SetGuidData: VMaNGOS CustomSpellCasted(27517) replacement
 
     TYPE_FLAMELASH             = 43,
+    DATA_THUNDERBREW_KEG       = 44,   // SetGuidData: a Thunderbrew Lager Keg was used (each keg counts once)
+    DATA_RELIC_COFFER_DOOR     = 45,   // SetGuidData: a Relic Coffer Door was opened (each door counts once)
     MAX_ENCOUNTER              = 21,
     BRD_SAVED_ENCOUNTERS       = 20,   // VMaNGOS saves m_auiEncounter[0..19]
 

@@ -39,8 +39,10 @@
 #include "Metric.h"
 #include "MySQLConnection.h"
 #include "MySQLThreading.h"
+#include "ObjectAccessor.h"
 #include "OpenSSLCrypto.h"
 #include "OutdoorPvP/OutdoorPvPMgr.h"
+#include "Player.h"
 #include "ProcessPriority.h"
 #include "RASession.h"
 #include "RealmList.h"
@@ -53,6 +55,7 @@
 #include "TerrainMgr.h"
 #include "ThreadPool.h"
 #include "World.h"
+#include "WorldSession.h"
 #include "WorldSocketMgr.h"
 #include "Util.h"
 #include <openssl/opensslv.h>
@@ -67,6 +70,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <thread>
 
 #include "Hacks/boost_program_options_with_filesystem_path.h"
 
@@ -128,6 +132,9 @@ private:
 };
 
 void SignalHandler(boost::system::error_code const& error, int signalNumber);
+#if TRINITY_PLATFORM == TRINITY_PLATFORM_WINDOWS
+void SaveOnWindowsClose();
+#endif
 std::unique_ptr<Trinity::Net::AsyncAcceptor> StartRaSocketAcceptor(Trinity::Asio::IoContext& ioContext);
 bool StartDB();
 int CreateAccountFromCommandLine(variables_map const& vm);
@@ -288,6 +295,10 @@ int main(int argc, char** argv)
     signals.add(SIGBREAK);
 #endif
     signals.async_wait(SignalHandler);
+
+#if TRINITY_PLATFORM == TRINITY_PLATFORM_WINDOWS
+    SaveOnWindowsClose();
+#endif
 
     // Start the Boost based thread pool
     int numThreads = sConfigMgr->GetIntDefault("ThreadPool", 1);
@@ -483,6 +494,11 @@ int main(int argc, char** argv)
     // Save and log out every player now, while scripts and modules are all still loaded: OnShutdown tears some of them down
     // (the bot module stops its bots there), and a logout that ran after that, in the network handle below, could lose the save.
     // (Shutdown order as in Everlake's core.)
+    // People first, bots after: when Windows closes, it may end the process before hundreds of bots are saved.
+    for (auto const& [guid, player] : ObjectAccessor::GetPlayers())
+        if (!player->GetSession()->IsBot() && player->IsInWorld())
+            player->SaveToDB();
+
     sWorld->KickAll();
     sWorld->UpdateSessions(1);
 
@@ -636,6 +652,66 @@ void SignalHandler(boost::system::error_code const& error, int /*signalNumber*/)
     if (!error)
         World::StopNow(SHUTDOWN_EXIT_CODE);
 }
+
+#if TRINITY_PLATFORM == TRINITY_PLATFORM_WINDOWS
+namespace
+{
+// Windows ends the process as soon as its close notification returns, so the notification waits: the world loop ends, every player is
+// saved and the process exits by itself, which also ends this wait. Windows allows about 5 seconds before it ends the process anyway.
+void StopAndWaitForExit()
+{
+    World::StopNow(SHUTDOWN_EXIT_CODE);
+    Sleep(INFINITE);
+}
+
+// The console window is closed (the X, or a program that closes the window). Ctrl+C and Ctrl+Break stay with the signal set.
+BOOL WINAPI ConsoleCloseHandler(DWORD controlType)
+{
+    if (controlType != CTRL_CLOSE_EVENT && controlType != CTRL_LOGOFF_EVENT && controlType != CTRL_SHUTDOWN_EVENT)
+        return FALSE;
+
+    // A service is told whenever any user of the computer logs off (remote desktop too), which must not end it
+    if (controlType == CTRL_LOGOFF_EVENT && m_ServiceStatus != -1)
+        return TRUE;
+
+    StopAndWaitForExit();
+    return TRUE;
+}
+
+LRESULT CALLBACK SessionEndWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_ENDSESSION && wParam && (m_ServiceStatus == -1 || !(lParam & ENDSESSION_LOGOFF)))
+        StopAndWaitForExit();
+
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+}
+
+void SaveOnWindowsClose()
+{
+    // Added after the signal set's own handler, so it is asked first
+    SetConsoleCtrlHandler(&ConsoleCloseHandler, TRUE);
+
+    // Windows is shut down, restarted or logged off: be told first, while the database server still runs
+    SetProcessShutdownParameters(0x3FF, 0);
+
+    // A console program that uses user32 gets no console event for that, only a window gets the message (it is never shown)
+    std::thread([]
+    {
+        WNDCLASSW windowClass = { };
+        windowClass.lpfnWndProc = &SessionEndWindowProc;
+        windowClass.hInstance = GetModuleHandleW(nullptr);
+        windowClass.lpszClassName = L"WorldserverSessionEnd";
+        if (!RegisterClassW(&windowClass) || !CreateWindowExW(0, windowClass.lpszClassName, L"worldserver", WS_OVERLAPPED, 0, 0, 0, 0,
+            nullptr, nullptr, windowClass.hInstance, nullptr))
+            return;
+
+        MSG message;
+        while (GetMessageW(&message, nullptr, 0, 0) > 0)
+            DispatchMessageW(&message);
+    }).detach();
+}
+#endif
 
 void FreezeDetector::Handler(std::weak_ptr<FreezeDetector> freezeDetectorRef, boost::system::error_code const& error)
 {

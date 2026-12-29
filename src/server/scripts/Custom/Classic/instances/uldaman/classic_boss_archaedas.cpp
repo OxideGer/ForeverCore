@@ -125,6 +125,8 @@ struct classic_boss_archaedas : public ScriptedAI
             _wakingUp = false;
             if (Unit* target = me->SelectNearestTarget(80.0f))
                 AttackStart(target);
+            else
+                EnterEvadeMode(EvadeReason::NoHostiles);    // nobody left alive: back to stone, the doors open again
             return; // dont want to continue until we finish the AttackStart method
         }
 

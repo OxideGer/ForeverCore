@@ -31,6 +31,8 @@
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "GameObject.h"
+#include "GameTime.h"
+#include "GameEventMgr.h"
 #include "MovementDefines.h"
 #include "QuaternionData.h"
 #include "QuestDef.h"
@@ -1306,6 +1308,137 @@ class classic_spell_fist_of_shahram : public SpellScript
     }
 };
 
+// Darkcaller Yanka 15197 (Hallow's End, Wickerman Festival west of the Undercity). Ported from VMaNGOS (GPL-2.0-or-later) world
+// migration 20201024171604: she calls the burning at 19:30, 19:45 and 19:55 server time; at 20:00 the Banshee Queen appears for her
+// speech, then the Wickerman 180433 and six embers burn for 10 hours while Yanka dances.
+namespace ClassicWickerman
+{
+    static constexpr uint32 GAME_EVENT_HALLOWS_END = 12;
+    static constexpr uint32 NPC_BANSHEE_QUEEN      = 15193;
+    static constexpr uint32 GO_WICKERMAN           = 180433;
+    static constexpr uint32 GO_WICKERMAN_EMBER     = 180437;
+    static constexpr uint32 SPELL_SPIRIT_PARTICLES = 17327;
+    static constexpr uint32 SPELL_SIMPLE_TELEPORT  = 12980;
+
+    enum YankaTexts : uint8 { SAY_THIRTY_MINUTES = 0, SAY_FIFTEEN_MINUTES = 1, SAY_FIVE_MINUTES = 2, SAY_FESTIVAL_BEGINS = 3 };
+
+    enum Events : uint32
+    {
+        EVENT_CLOCK = 1, EVENT_QUEEN_SPEECH, EVENT_QUEEN_CAST, EVENT_LIGHT, EVENT_PUT_OUT
+    };
+
+    static constexpr Seconds BURN_TIME = 36000s;
+    Position const QueenPos = { 1731.45f, 512.753f, 40.2189f, 1.55334f };
+    std::array<Position, 6> const EmberPos =
+    { {
+        { 1738.43f, 512.016f, 39.8172f, 4.60767f },
+        { 1741.12f, 505.333f, 41.3979f, 4.64258f },
+        { 1731.58f, 500.123f, 42.5049f, 4.50295f },
+        { 1721.45f, 505.141f, 40.8856f, 4.95674f },
+        { 1722.22f, 512.332f, 39.1567f, 0.209439f },
+        { 1731.56f, 514.596f, 39.3475f, 5.70723f },
+    } };
+    // Seconds after the Banshee Queen appears, and her line (creature_text group) at that time.
+    std::array<std::pair<uint32, uint8>, 6> const QueenSpeech = { { { 2, 0 }, { 8, 1 }, { 17, 2 }, { 25, 3 }, { 37, 4 }, { 45, 5 } } };
+}
+
+struct classic_npc_darkcaller_yanka : public ScriptedAI
+{
+    classic_npc_darkcaller_yanka(Creature* creature) : ScriptedAI(creature), _lastMinute(-1), _speechStep(0) { }
+
+    void InitializeAI() override
+    {
+        me->setActive(true);   // the festival runs whether or not a player is near (VMaNGOS active spawn)
+        _events.ScheduleEvent(ClassicWickerman::EVENT_CLOCK, 1s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case ClassicWickerman::EVENT_CLOCK:
+                    CheckClock();
+                    _events.Repeat(1s);
+                    break;
+                case ClassicWickerman::EVENT_QUEEN_SPEECH:
+                    if (Creature* queen = ObjectAccessor::GetCreature(*me, _queen))
+                        queen->AI()->Talk(ClassicWickerman::QueenSpeech[_speechStep].second);
+                    if (++_speechStep < ClassicWickerman::QueenSpeech.size())
+                        _events.ScheduleEvent(ClassicWickerman::EVENT_QUEEN_SPEECH,
+                            Seconds(ClassicWickerman::QueenSpeech[_speechStep].first - ClassicWickerman::QueenSpeech[_speechStep - 1].first));
+                    break;
+                case ClassicWickerman::EVENT_QUEEN_CAST:
+                    if (Creature* queen = ObjectAccessor::GetCreature(*me, _queen))
+                        queen->HandleEmoteCommand(EMOTE_ONESHOT_SPELL_CAST_OMNI);
+                    break;
+                case ClassicWickerman::EVENT_LIGHT:
+                    me->SetEmoteState(EMOTE_STATE_DANCE);
+                    for (Position const& pos : ClassicWickerman::EmberPos)
+                        me->SummonGameObject(ClassicWickerman::GO_WICKERMAN_EMBER, pos, QuaternionData::fromEulerAnglesZYX(pos.GetOrientation(), 0.0f, 0.0f),
+                            ClassicWickerman::BURN_TIME);
+                    if (GameObject* wickerman = me->FindNearestGameObject(ClassicWickerman::GO_WICKERMAN, 30.0f))
+                        wickerman->SetGoState(GO_STATE_ACTIVE);
+                    _events.ScheduleEvent(ClassicWickerman::EVENT_PUT_OUT, ClassicWickerman::BURN_TIME);
+                    break;
+                case ClassicWickerman::EVENT_PUT_OUT:
+                    me->SetEmoteState(EMOTE_ONESHOT_NONE);
+                    if (GameObject* wickerman = me->FindNearestGameObject(ClassicWickerman::GO_WICKERMAN, 30.0f))
+                        wickerman->SetGoState(GO_STATE_READY);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        UpdateVictim();
+    }
+
+private:
+    void CheckClock()
+    {
+        tm const* now = GameTime::GetDateAndTime();
+        int32 minute = now->tm_hour * 60 + now->tm_min;
+        if (minute == _lastMinute)
+            return;
+        _lastMinute = minute;
+
+        if (!sGameEventMgr->IsActiveEvent(ClassicWickerman::GAME_EVENT_HALLOWS_END) || me->IsInCombat())
+            return;
+
+        switch (minute)
+        {
+            case 19 * 60 + 30: Talk(ClassicWickerman::SAY_THIRTY_MINUTES); break;
+            case 19 * 60 + 45: Talk(ClassicWickerman::SAY_FIFTEEN_MINUTES); break;
+            case 19 * 60 + 55: Talk(ClassicWickerman::SAY_FIVE_MINUTES); break;
+            case 20 * 60:      StartFestival(); break;
+            default: break;
+        }
+    }
+
+    void StartFestival()
+    {
+        Talk(ClassicWickerman::SAY_FESTIVAL_BEGINS);
+        _speechStep = 0;
+        _events.ScheduleEvent(ClassicWickerman::EVENT_LIGHT, 56s);
+        _events.ScheduleEvent(ClassicWickerman::EVENT_QUEEN_CAST, 55s);   // her cast emote at 54 s after she appears (1 s in)
+        if (TempSummon* queen = me->SummonCreature(ClassicWickerman::NPC_BANSHEE_QUEEN, ClassicWickerman::QueenPos, TEMPSUMMON_TIMED_DESPAWN, 58s))
+        {
+            _queen = queen->GetGUID();
+            queen->CastSpell(queen, ClassicWickerman::SPELL_SPIRIT_PARTICLES, true);
+            queen->CastSpell(queen, ClassicWickerman::SPELL_SIMPLE_TELEPORT, true);
+            _events.ScheduleEvent(ClassicWickerman::EVENT_QUEEN_SPEECH, Seconds(ClassicWickerman::QueenSpeech[0].first));
+        }
+    }
+
+    EventMap _events;
+    ObjectGuid _queen;
+    int32 _lastMinute;
+    uint32 _speechStep;
+};
+
 void AddSC_classic_npcs_special()
 {
     RegisterCreatureAI(classic_npc_shahram);
@@ -1318,4 +1451,5 @@ void AddSC_classic_npcs_special()
     RegisterCreatureAI(classic_npc_sickly_critter);
     RegisterCreatureAI(classic_npc_malfunctioning_cyclone_construct);
     RegisterCreatureAI(classic_npc_aamelia_windfield);
+    RegisterCreatureAI(classic_npc_darkcaller_yanka);
 }

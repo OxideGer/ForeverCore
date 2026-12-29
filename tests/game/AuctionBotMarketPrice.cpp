@@ -40,6 +40,8 @@ namespace
             sparse.VendorStackCount = vendorStack;
             proto.BasicData = &basic;
             proto.ExtendedData = &sparse;
+            proto.ClassicBuyPrice = buyPrice;
+            proto.ClassicSellPrice = sellPrice;
         }
     };
 

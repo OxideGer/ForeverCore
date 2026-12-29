@@ -565,7 +565,7 @@ struct classic_npc_disciple_of_naralex : public EscortAI
                             case 4:
                             {
                                 Player* eventStarter = ObjectAccessor::GetPlayer(*me, m_playerGuid);
-                                if (!me->IsInCombat() && eventStarter && !eventStarter->IsInCombat())
+                                if (!me->IsInCombat() && !(eventStarter && eventStarter->IsInCombat()))    // also when the starter has logged off
                                 {
                                     ClassicScriptText(SAY_DISCIPLE_AFTER_CIRCLE, me);
                                     me->HandleEmoteCommand(EMOTE_ONESHOT_TALK);

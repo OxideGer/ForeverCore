@@ -427,6 +427,10 @@ void WorldSession::HandleQuestLogRemoveQuest(WorldPackets::Quest::QuestLogRemove
             Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             QuestStatus oldStatus = _player->GetQuestStatus(questId);
 
+            // Before RemoveActiveQuest: its quest giver refresh must already see no timed quest running
+            if (quest && quest->GetLimitTime())
+                _player->RemoveTimedQuest(questId);
+
             _player->RemoveActiveQuest(questId);
 
             if (quest)
@@ -435,9 +439,6 @@ void WorldSession::HandleQuestLogRemoveQuest(WorldPackets::Quest::QuestLogRemove
                     for (QuestObjective const& objective : quest->Objectives)
                         if (_player->IsQuestObjectiveComplete(packet.Entry, quest, objective))
                             return;
-
-                if (quest->GetLimitTime())
-                    _player->RemoveTimedQuest(questId);
 
                 if (quest->HasFlag(QUEST_FLAGS_FLAGS_PVP))
                 {

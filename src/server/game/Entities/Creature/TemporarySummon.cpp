@@ -99,7 +99,8 @@ void TempSummon::Update(uint32 diff)
         }
         case TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT:
         {
-            if (!IsInCombat())
+            // a warlock's Infernal or Doomguard stays as long as the warlock controls it, the time runs once control is lost
+            if (!IsInCombat() && !IsCharmed())
             {
                 if (m_timer <= msDiff)
                 {
@@ -277,6 +278,15 @@ void TempSummon::InitStats(WorldObject* summoner, Milliseconds duration)
             // grows a yard for every level its target is below it (Creature::GetAttackDistance, up to 45 yd): mobs ran at a shaman's
             // Stoneskin Totem from across the camp (Discord 2026-11-16, "totems with a huge aggro range").
             if (!classicCasterLevel && IsTotem() && unitSummoner->IsPlayer())
+            {
+                level = std::max<uint8>(unitSummoner->GetLevel(), 1);
+                classicCasterLevel = true;
+            }
+
+            // Inferno and the Doomguards of Ritual of Doom and Bane of Doom: the demon has the warlock's level (VMaNGOS Spell::EffectSummonDemon;
+            // Inferno's own points are 50 at level 50 and 1 more per level), not the 50 or 60 of its creature
+            if (!classicCasterLevel && unitSummoner->IsPlayer()
+                && (m_Properties->ID == SUMMON_PROPERTIES_INFERNAL || m_Properties->ID == SUMMON_PROPERTIES_DOOMGUARD))
             {
                 level = std::max<uint8>(unitSummoner->GetLevel(), 1);
                 classicCasterLevel = true;
@@ -632,6 +642,10 @@ void Puppet::Update(uint32 time)
     {
         if (!IsAlive())
         {
+            // Classic 1.60 (vanilla): the summon spell's own aura on the owner (Eye of Kilrogg 126) goes with a dead puppet
+            // (VMaNGOS npc_summon_possessed::JustDied). A possessed creature runs PossessedAI, so its own script never sees the death.
+            if (int32 spellId = m_unitData->CreatedBySpell)
+                GetOwner()->RemoveAurasDueToSpell(spellId, GetOwner()->GetGUID());
             UnSummon();
             /// @todo why long distance .die does not remove it
         }

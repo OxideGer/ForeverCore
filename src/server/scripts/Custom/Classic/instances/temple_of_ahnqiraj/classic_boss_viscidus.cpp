@@ -45,9 +45,8 @@ enum ClassicAq40Viscidus : uint32
     EMOTE_VISCIDUS_FREEZE           = 11345,
     EMOTE_VISCIDUS_FROZEN           = 11695,
 
-    // These are handled by the core in VMaNGOS (UnitAuraProcHandler.cpp) - not present in the VMaNGOS checkout.
-    // EMOTE_CRACK   = 11346,
-    // EMOTE_SHATTER = 11347,
+    EMOTE_VISCIDUS_CRACK            = 11346,
+    EMOTE_VISCIDUS_SHATTER          = 11347,
 
     // Timer spells
     SPELL_VISCIDUS_POISON_SHOCK     = 25993,
@@ -85,6 +84,9 @@ enum ClassicAq40Viscidus : uint32
     HITCOUNT_VISCIDUS_SLOW          = 100,
     HITCOUNT_VISCIDUS_SLOW_MORE     = 150,
     HITCOUNT_VISCIDUS_FREEZE        = 200,
+    HITCOUNT_VISCIDUS_CRACK         = 50,
+    HITCOUNT_VISCIDUS_SHATTER       = 100,
+    HITCOUNT_VISCIDUS_EXPLODE       = 150,
 
     // phases
     PHASE_VISCIDUS_NORMAL           = 1,
@@ -211,6 +213,7 @@ struct classic_boss_viscidus : public ScriptedAI
 
     uint16 m_uiGrowTimer = 0;
     uint8  m_uiPhase = PHASE_VISCIDUS_NORMAL;
+    bool   m_bExplode = false;
 
     float m_initialScale;
     uint8 m_uiGrowCount = 0;
@@ -232,6 +235,7 @@ struct classic_boss_viscidus : public ScriptedAI
         m_uiRestoreTargetTimer    = 0;
 
         m_uiHitCount              = 0;
+        m_bExplode                = false;
         m_uiExplodeDelayTimer     = 0;
         m_uiToxinTimer            = urand(30000, 40000);
         m_uiPoisonShockTimer      = urand(7000, 12000);
@@ -367,6 +371,13 @@ struct classic_boss_viscidus : public ScriptedAI
             for (uint8 i = 0; i < uiGlobeCount && i < MAX_VISCIDUS_GLOBS; ++i)
                 DoCastSelf(auiGlobSummonSpells[i], true);
 
+            // without a single glob nothing would ever put him together again
+            if (m_lGlobesGuidList.empty())
+            {
+                ResetViscidusState();
+                return;
+            }
+
             m_uiExplodeDelayTimer = 2500; // 2500(instead of 1000) makes glob summon effect more visible
             return;
         }
@@ -430,6 +441,23 @@ struct classic_boss_viscidus : public ScriptedAI
         }
     }
 
+    // VMaNGOS UnitAuraProcHandler.cpp, 25937: every physical hit on the frozen boss (no wand shots) counts; the 150th shatters him
+    void DamageTaken(Unit* attacker, uint32& /*damage*/, DamageEffectType damageType, SpellInfo const* spellInfo) override
+    {
+        if (m_uiPhase != PHASE_VISCIDUS_FROZEN || m_bExplode || !attacker || attacker == me || damageType == DOT)
+            return;
+        if (spellInfo && (spellInfo->Id == SPELL_VISCIDUS_WAND_SHOOT || spellInfo->GetSchoolMask() != SPELL_SCHOOL_MASK_NORMAL))
+            return;
+
+        ++m_uiHitCount;
+        if (m_uiHitCount == HITCOUNT_VISCIDUS_CRACK)
+            ClassicScriptText(EMOTE_VISCIDUS_CRACK, me);
+        else if (m_uiHitCount == HITCOUNT_VISCIDUS_SHATTER)
+            ClassicScriptText(EMOTE_VISCIDUS_SHATTER, me);
+        else if (m_uiHitCount >= HITCOUNT_VISCIDUS_EXPLODE)
+            m_bExplode = true;   // on the next update: below 5% he dies of it, not in the middle of this hit
+    }
+
     // VMaNGOS EffectAuraDummy_spell_aura_dummy_viscidus_freeze: on removal of 25937 (effect 1) inform the boss
     void OnAuraRemoved(AuraApplication const* aurApp) override
     {
@@ -488,6 +516,15 @@ struct classic_boss_viscidus : public ScriptedAI
         me->SetCanMelee(m_uiPhase == PHASE_VISCIDUS_NORMAL);
 
         HackyScaleUpdate();
+
+        if (m_bExplode)
+        {
+            m_bExplode = false;
+            me->RemoveAurasDueToSpell(SPELL_VISCIDUS_FREEZE);
+            DoCastSelf(SPELL_VISCIDUS_EXPLODE, true);
+            if (!me->IsAlive())
+                return;
+        }
 
         // should be spell scripted properly
         if (m_uiGrowTimer <= uiDiff)

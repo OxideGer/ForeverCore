@@ -32,9 +32,8 @@
 
 enum ClassicRogueAbilities
 {
-    // The client has no Blade Flurry strike spell (retail 22482). Sweeping Strikes 12723 is the physical school damage spell with
-    // base points 1 and no bonus coefficient that the warrior copy-hit also uses; the damage comes from base point 0.
-    SPELL_ROGUE_BLADE_FLURRY_STRIKE = 12723,
+    // The Forever strike of Blade Flurry, a physical school damage spell with no damage of its own (retail 22482 is not in the client)
+    SPELL_ROGUE_BLADE_FLURRY_STRIKE = 1230700,
 
     SPELL_ROGUE_RUTHLESSNESS_COMBO_POINT = 14157,
     SPELL_ROGUE_REVEALED_FLAW_CRIT       = 28815
@@ -46,6 +45,15 @@ enum ClassicRogueAbilities
 // second enemy near the target (spell_proc: melee swing and melee ability, hit phase).
 class classic_spell_rog_blade_flurry : public AuraScript
 {
+    // the share of a physical hit that the target's armor lets through
+    static float GetArmorShare(Unit const* rogue, Unit* target, SpellInfo const* spellInfo, WeaponAttackType attackType)
+    {
+        static constexpr uint32 PROBE_DAMAGE = 100000;
+        if (!Unit::IsDamageReducedByArmor(SPELL_SCHOOL_MASK_NORMAL, spellInfo))
+            return 1.0f;
+        return float(std::max(Unit::CalcArmorReducedDamage(rogue, target, PROBE_DAMAGE, spellInfo, attackType), 1u)) / PROBE_DAMAGE;
+    }
+
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_ROGUE_BLADE_FLURRY_STRIKE });
@@ -74,15 +82,17 @@ class classic_spell_rog_blade_flurry : public AuraScript
         if (!damageInfo || !_procTarget)
             return;
 
-        // WoW Forever: the copy is the damage the first target took, after its armor; it takes no armor or modifiers again and procs
-        // nothing (wowsims/forever, MIT, sim/rogue/talents_combat.go: the strike ignores resists and modifiers and has no proc mask).
-        // Casting 12723 (a physical school damage spell) ran it through the second target's armor and the damage bonuses once more.
+        // WoW Forever: the copy is the damage the first target took, with that target's armor taken out and the second target's put in,
+        // and lands about 10% below it for no reason the logs show; it takes no other modifiers again and procs nothing (wowsims/forever,
+        // MIT, docs/evidence EV-0233: 0.897 over 969 target pairs, both directions).
         Unit* rogue = GetTarget();
         SpellInfo const* strike = sSpellMgr->GetSpellInfo(SPELL_ROGUE_BLADE_FLURRY_STRIKE, DIFFICULTY_NONE);
         if (strike && _procTarget->IsAlive())
         {
             SpellNonMeleeDamage copy(rogue, _procTarget, strike, GetAura()->GetSpellVisual(), SPELL_SCHOOL_MASK_NORMAL, GetAura()->GetCastId());
-            copy.damage = damageInfo->GetDamage();
+            float const firstArmor = GetArmorShare(rogue, damageInfo->GetVictim(), damageInfo->GetSpellInfo(), damageInfo->GetAttackType());
+            float const secondArmor = GetArmorShare(rogue, _procTarget, damageInfo->GetSpellInfo(), damageInfo->GetAttackType());
+            copy.damage = std::max(uint32(damageInfo->GetDamage() / firstArmor * secondArmor * 0.897f), 1u);
             rogue->DealSpellDamage(&copy, false);
             rogue->SendSpellNonMeleeDamageLog(&copy);
         }
@@ -219,6 +229,8 @@ class classic_spell_rog_ruthlessness : public AuraScript
 // Ruthlessness row (melee abilities, finish phase) never heard it and it never rolled for the combo point. After the cast (its combo points
 // are spent in the finish phase before this), the talent's chance adds the point to the rogue's target (wowsims/forever, MIT,
 // sim/rogue/slice_and_dice.go calls the finisher rolls for it; no log reading).
+// A Slice and Dice with fewer combo points does not cut a longer one short: live refuses it with "a more powerful spell is already active"
+// 7 to 11 s into the first one (captures).
 class classic_spell_rog_slice_and_dice_ruthlessness : public SpellScript
 {
     static constexpr uint32 SPELL_ROGUE_RUTHLESSNESS = 14156;
@@ -226,6 +238,16 @@ class classic_spell_rog_slice_and_dice_ruthlessness : public SpellScript
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_ROGUE_RUTHLESSNESS_COMBO_POINT });
+    }
+
+    SpellCastResult CheckRemainingTime()
+    {
+        Unit* rogue = GetCaster();
+        if (Aura const* active = rogue->GetAura(GetSpellInfo()->Id, rogue->GetGUID()))
+            if (active->GetDuration() > Aura::CalcMaxDuration(GetSpellInfo(), rogue, &GetSpell()->GetPowerCost()))
+                return SPELL_FAILED_AURA_BOUNCED;
+
+        return SPELL_CAST_OK;
     }
 
     void HandleAfterCast()
@@ -246,6 +268,7 @@ class classic_spell_rog_slice_and_dice_ruthlessness : public SpellScript
 
     void Register() override
     {
+        OnCheckCast += SpellCheckCastFn(classic_spell_rog_slice_and_dice_ruthlessness::CheckRemainingTime);
         AfterCast += SpellCastFn(classic_spell_rog_slice_and_dice_ruthlessness::HandleAfterCast);
     }
 };
@@ -523,7 +546,12 @@ class classic_spell_rog_death_mark : public AuraScript
     {
         Unit* rogue = GetCaster();
         DamageInfo* damageInfo = eventInfo.GetDamageInfo();
-        if (!rogue || !damageInfo || !damageInfo->GetDamage() || eventInfo.GetActor() != rogue || _comboPoints <= 0)
+        if (!rogue || !damageInfo || eventInfo.GetActor() != rogue || _comboPoints <= 0)
+            return false;
+
+        // Physical damage alone is stored, the part a shield absorbed included: poisons, Fiery Weapon and Touch of the Grave add nothing. 43
+        // live marks pay 1.000 times that, 0.818 times with the magic counted (wowsims/forever, MIT, docs/evidence EV-0192).
+        if (!(damageInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL) || damageInfo->GetDamage() + damageInfo->GetAbsorb() == 0)
             return false;
 
         SpellInfo const* spellInfo = damageInfo->GetSpellInfo();
@@ -533,7 +561,7 @@ class classic_spell_rog_death_mark : public AuraScript
         float rate = STORED_PER_COMBO_POINT * _comboPoints * CoupDeGrace(rogue);
         if (spellInfo && spellInfo->SpellFamilyName == SPELLFAMILY_ROGUE && (spellInfo->SpellFamilyFlags[0] & ROGUE_GARROTE_OR_RUPTURE))
             rate *= 2.0f;
-        _stored += damageInfo->GetDamage() * rate;
+        _stored += (damageInfo->GetDamage() + damageInfo->GetAbsorb()) * rate;
         return false;   // stored only; the mark deals it when it ends
     }
 
@@ -652,6 +680,26 @@ class classic_spell_rog_sap_quick_getaway : public SpellScript
     }
 };
 
+// 14183 - Premeditation: "Adds $s1 Combo Points to your target. You must add to or use those combo points within $d or the combo points are
+// lost." The client's aura type 560 of effect 1 carries the number of points. Any change of the points ends the aura (Unit::SetPower), so
+// only points that were neither added to nor used are taken back when it runs out.
+class classic_spell_rog_premeditation : public AuraScript
+{
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        Unit* rogue = GetTarget();
+        rogue->SetPower(POWER_COMBO_POINTS, std::max(rogue->GetPower(POWER_COMBO_POINTS) - aurEff->GetAmountAsInt(), 0));
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(classic_spell_rog_premeditation::HandleRemove, EFFECT_1, SPELL_AURA_560, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 void AddSC_classic_rogue_abilities()
 {
     RegisterSpellScript(classic_spell_rog_blade_flurry);
@@ -671,4 +719,5 @@ void AddSC_classic_rogue_abilities()
     RegisterSpellScriptWithArgs(classic_spell_rog_ability_chance, "classic_spell_rog_initiative", 0x00000700u);
     RegisterSpellScriptWithArgs(classic_spell_rog_ability_chance, "classic_spell_rog_improved_kick", 0x00000010u);
     RegisterSpellScript(classic_spell_rog_sap_quick_getaway);
+    RegisterSpellScript(classic_spell_rog_premeditation);
 }

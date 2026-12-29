@@ -1036,6 +1036,10 @@ struct classic_npc_blackmaw_clawbert : public ScriptedAI
     {
         if (damage < me->GetHealth())
             return;
+        // the Behemoth eats him; with the Behemoth dead nobody does, and he would fight on at 1 health for good
+        Creature* behemoth = me->FindNearestCreature(NPC_BMH_BEHEMOTH, 60.0f);
+        if (!behemoth || !behemoth->IsAIEnabled())
+            return;
         damage = me->GetHealth() > 1 ? me->GetHealth() - 1 : 0;
         if (_spent)
             return;
@@ -1043,13 +1047,10 @@ struct classic_npc_blackmaw_clawbert : public ScriptedAI
         _events.Reset();
         TC_LOG_INFO("scripts", "Blackmaw Hold {}: Clawbert is spent (1 health), calling the Behemoth", me->GetMap()->GetInstanceId());
         me->InterruptNonMeleeSpells(false);
-        if (Creature* behemoth = me->FindNearestCreature(NPC_BMH_BEHEMOTH, 60.0f); behemoth && behemoth->IsAlive() && behemoth->IsAIEnabled())
-            behemoth->AI()->DoAction(ACTION_BMH_CLAWBERT_SPENT);
-        else
-            TC_LOG_INFO("scripts", "Blackmaw Hold {}: Clawbert is spent but no living Behemoth within 60 y", me->GetMap()->GetInstanceId());
+        behemoth->AI()->DoAction(ACTION_BMH_CLAWBERT_SPENT);
     }
 
-    // he should never die (the Behemoth eats him); a death here came by a path that is not damage
+    // while the Behemoth lives he should never die (it eats him); such a death came by a path that is not damage
     void JustDied(Unit* killer) override
     {
         TC_LOG_INFO("scripts", "Blackmaw Hold {}: Clawbert died (killer {}), spent={}", me->GetMap()->GetInstanceId(),
@@ -1255,7 +1256,7 @@ struct classic_boss_blackmaw_varrox : public ScriptedAI
             switch (ev)
             {
                 case EV_CALL:
-                    me->Yell("The shadows call!", LANG_UNIVERSAL);
+                    me->Yell(181239);    // Blizzard text "The shadows call." (no voice line)
                     ScheduleCycle(24700ms);
                     break;
                 case EV_VOLLEY: DoCastSelf(SPELL_BMH_SHADOW_BOLT_VOLLEY); break;

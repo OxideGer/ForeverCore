@@ -143,7 +143,7 @@ namespace WorldPackets
 
             void Read() override;
 
-            String<255, Strings::NoHyperlinks> MotdText;
+            String<255 * 4, Strings::NoHyperlinks, Strings::MaxCharacters<255>> MotdText;
         };
 
         class GuildCommandResult final : public ServerPacket
@@ -198,6 +198,21 @@ namespace WorldPackets
 
             std::string Name;
             Optional<int32> ArenaTeam;
+        };
+
+        // Classic 1.60 live (71309, 2026-12-05, 16 bytes "18 08 | 0300045d | <name> <surname>"): bits name (6), surname (9),
+        // AutoDecline, then the decliner's realm address, name and surname
+        class GuildInviteDeclined final : public ServerPacket
+        {
+        public:
+            explicit GuildInviteDeclined() : ServerPacket(SMSG_GUILD_INVITE_DECLINED, 2 + 4 + 12 + 48) { }
+
+            WorldPacket const* Write() override;
+
+            std::string Name;
+            std::string Surname;
+            uint32 VirtualRealmAddress = 0;
+            bool AutoDecline = false;
         };
 
         class GuildInvite final : public ServerPacket
@@ -446,7 +461,7 @@ namespace WorldPackets
             uint32 OldFlags = 0;
             uint32 TabFlags[GUILD_BANK_MAX_TABS] = { };
             uint32 TabWithdrawItemLimit[GUILD_BANK_MAX_TABS] = { };
-            String<15, Strings::NoHyperlinks> RankName;
+            String<15 * 4, Strings::NoHyperlinks, Strings::MaxCharacters<15>> RankName;
         };
 
         class GuildAddRank final : public ClientPacket
@@ -456,7 +471,7 @@ namespace WorldPackets
 
             void Read() override;
 
-            String<15, Strings::NoHyperlinks> Name;
+            String<15 * 4, Strings::NoHyperlinks, Strings::MaxCharacters<15>> Name;
             int32 RankOrder = 0;
         };
 
@@ -543,7 +558,7 @@ namespace WorldPackets
 
             void Read() override;
 
-            String<500, Strings::NoHyperlinks> InfoText;
+            String<500 * 4, Strings::NoHyperlinks, Strings::MaxCharacters<500>> InfoText;
         };
 
         class GuildSetMemberNote final : public ClientPacket
@@ -555,7 +570,7 @@ namespace WorldPackets
 
             ObjectGuid NoteeGUID;
             bool IsPublic = false;          ///< 0 == Officer, 1 == Public
-            String<31, Strings::NoHyperlinks> Note;
+            String<31 * 4, Strings::NoHyperlinks, Strings::MaxCharacters<31>> Note;
         };
 
         class GuildMemberUpdateNote final : public ServerPacket
@@ -730,7 +745,7 @@ namespace WorldPackets
 
             ObjectGuid Banker;
             uint8 BankTab = 0;
-            String<15, Strings::NoHyperlinks> Name;
+            String<15 * 4, Strings::NoHyperlinks, Strings::MaxCharacters<15>> Name;
             String<127> Icon;
         };
 
@@ -1053,7 +1068,7 @@ namespace WorldPackets
             void Read() override;
 
             int32 Tab = 0;
-            String<500, Strings::NoHyperlinks> TabText;
+            String<500 * 4, Strings::NoHyperlinks, Strings::MaxCharacters<500>> TabText;
         };
 
         class GuildQueryNews final : public ClientPacket

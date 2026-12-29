@@ -48,6 +48,7 @@
 #include "TemporarySummon.h"
 #include "classic_dire_maul.h"
 #include "classic_dungeon_encounter_tracker.h"
+#include "classic_respawn.h"
 #include "classic_script_text.h"
 #include <array>
 #include <list>
@@ -259,7 +260,8 @@ public:
                 // DM East
                 case GO_CRUMBLE_WALL:
                     m_uiCrumbleWallGUID = go->GetGUID();
-                    if (m_auiEncounter[TYPE_ALZZIN] == DONE)
+                    // SPECIAL: he broke it, and it is saved with any encounter finished meanwhile
+                    if (m_auiEncounter[TYPE_ALZZIN] == DONE || m_auiEncounter[TYPE_ALZZIN] == SPECIAL)
                         go->SetGoState(GO_STATE_ACTIVE);
                     break;
                 case GO_CORRUPT_VINE:
@@ -272,6 +274,9 @@ public:
                     break;
                 case GO_CONSERVATORY_DOOR:
                     m_uiConservatoryDoorGUID = go->GetGUID();
+                    // Old Ironbark broke it open: a grid reload must not close the way to Alzzin again
+                    if (GetData(TYPE_SPEAK_ECORCEFER) == DONE)
+                        go->UseDoorOrButton();
                     break;
                 // DM West
                 case GO_CRISTAL_1_EVENT:
@@ -289,11 +294,16 @@ public:
                 case GO_CRISTAL_5_EVENT:
                     m_auiCristalsGUID[4] = go->GetGUID();
                     break;
+                // The five crystals took them down: after a grid reload Immol'thar came back attackable but behind the force field
                 case GO_FORCE_FIELD:
                     m_uiForceFieldGUID = go->GetGUID();
+                    if (GetData(TYPE_CRISTAL_EVENT) == DONE)
+                        go->UseDoorOrButton();
                     break;
                 case GO_MAGIC_VORTEX:
                     m_uiMagicVortexGUID = go->GetGUID();
+                    if (GetData(TYPE_CRISTAL_EVENT) == DONE)
+                        go->UseDoorOrButton();
                     break;
                 // DM North
                 case GO_GORDOK_TRIBUTE:
@@ -343,6 +353,13 @@ public:
                     break;
                 case NPC_KING_GORDOK:
                 {
+                    // The players in the instance at the kill: only they may take the Gordok Tribute's bind on pickup items
+                    // (classic_go_gordok_tribute)
+                    m_kingGordokKillPlayers.clear();
+                    for (MapReference const& ref : instance->GetPlayers())
+                        if (Player const* player = ref.GetSource())
+                            m_kingGordokKillPlayers.insert(player->GetGUID());
+
                     // VMaNGOS GetMap()->SummonCreature(..., TEMPSUMMON_DEAD_DESPAWN, 3000000)
                     if (TempSummon* mizzle = instance->SummonCreature(NPC_MIZZLE_THE_CRAFTY, Position(693.44f, 480.806f, 28.175f, 0.02757f)))
                         mizzle->SetTempSummonType(TEMPSUMMON_DEAD_DESPAWN);
@@ -389,6 +406,15 @@ public:
                     break;
                 case NPC_TENDRIS:
                     m_uiTendrisGUID = creature->GetGUID();
+                    break;
+                case 16097: // Isalien
+                    // Dungeon Set 2 boss, summoned once by a trigger that despawns: lost to a grid unload after a wipe, the quest
+                    // could not be done again in this instance
+                    ClassicKeepEventSummonLoaded(creature);
+                    break;
+                case NPC_MIZZLE_THE_CRAFTY:
+                    // Summoned once at King Gordok's death; the tribute and the crowning wait on him
+                    ClassicKeepEventSummonLoaded(creature);
                     break;
                 case NPC_TENDRIS_PROTECTOR:
                     m_lTendrisProtectorsMobGUIDList.push_back(creature->GetGUID());
@@ -664,7 +690,16 @@ public:
             SetData(TYPE_CRISTAL_EVENT, IN_PROGRESS);
         }
 
+        // WoW Forever hotfix of 7 December 2026: bind on pickup encounter rewards, the Dire Maul Tribute chest included, go only to
+        // the players present at the boss kill. Not saved: after a restart (an empty list) the chest is open to the party as before.
+        bool WasPresentAtKingGordokKill(ObjectGuid const& guid) const
+        {
+            return m_kingGordokKillPlayers.empty() || m_kingGordokKillPlayers.contains(guid);
+        }
+
     protected:
+        GuidSet m_kingGordokKillPlayers;
+
         std::array<uint32, INSTANCE_DIRE_MAUL_MAX_ENCOUNTER> m_auiEncounter;
         std::array<std::unique_ptr<PersistentInstanceScriptValue<uint32>>, INSTANCE_DIRE_MAUL_MAX_ENCOUNTER> m_savedEncounter;
 
@@ -861,6 +896,7 @@ struct classic_npc_residual_montruosity : public ScriptedAI
     InstanceScript* m_pInstance;
     uint32 m_uiArcaneBoltTimer;
     uint32 m_uiArcaneBlastTimer;
+    uint32 _formationTimer = 1000;
 
     void Reset() override
     {
@@ -914,7 +950,13 @@ struct classic_npc_residual_montruosity : public ScriptedAI
     {
         if (!UpdateVictim())
         {
-            UpdateFormationSpeed();
+            if (_formationTimer <= diff)
+            {
+                UpdateFormationSpeed();
+                _formationTimer = 1000;
+            }
+            else
+                _formationTimer -= diff;
             return;
         }
 
@@ -1242,10 +1284,10 @@ struct classic_npc_gordok_brute : public ScriptedAI
         switch (urand(0, 4))
         {
             case 0:
-                me->Say("Me smash! You die!", LANG_UNIVERSAL);
+                me->Say(1926);    // Blizzard text "Me smash! You die!"
                 break;
             case 1:
-                me->Say("The Great One will smash you!", LANG_UNIVERSAL);
+                me->Say(808);     // Blizzard text "The Great One will smash you!"
                 break;
             case 2:
                 me->Say(Trinity::StringFormat("Raaar!!! Me smash {}!", who->GetName()), LANG_UNIVERSAL);
@@ -1513,6 +1555,20 @@ struct classic_go_gordok_tribute : public GameObjectAI
 
     bool _trimmed = false;
 
+    using DireMaulInstance = classic_instance_dire_maul::classic_instance_dire_maul_InstanceScript;
+
+    // WoW Forever hotfix of 7 December 2026: the Tribute's bind on pickup items go only to the players present at King Gordok's
+    // kill. Someone invited after the kill cannot open the chest: a later opener would be added to every item in it.
+    bool OnGossipHello(Player* player) override
+    {
+        DireMaulInstance const* instance = dynamic_cast<DireMaulInstance const*>(me->GetInstanceScript());
+        if (!instance || instance->WasPresentAtKingGordokKill(player->GetGUID()))
+            return false;
+
+        player->SendLootError(me->GetGUID(), ObjectGuid::Empty, LOOT_ERROR_DIDNT_KILL);
+        return true;
+    }
+
     void OnLootStateChanged(uint32 state, Unit* unit) override
     {
         if (_trimmed || state != GO_ACTIVATED || !unit)
@@ -1528,6 +1584,23 @@ struct classic_go_gordok_tribute : public GameObjectAI
             return;
 
         _trimmed = true;
+
+        // The group's members near the opener get every item (Loot::FillLoot); a member who was not there at the kill keeps
+        // the food, water and potions but no bind on pickup item, so they never roll on one.
+        if (DireMaulInstance const* instance = dynamic_cast<DireMaulInstance const*>(pInstance))
+        {
+            for (LootItem& item : loot->items)
+            {
+                if (item.type != LootItemType::Item)
+                    continue;
+
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item.itemid);
+                if (!proto || proto->GetBonding() != BIND_ON_ACQUIRE)
+                    continue;
+
+                std::erase_if(item.allowedGUIDs, [instance](ObjectGuid const& guid) { return !instance->WasPresentAtKingGordokKill(guid); });
+            }
+        }
         uint32 penalties = pInstance->GetData(DATA_TRIBUTE_PENALTY);
         uint32 allowed = penalties >= 2 ? 1 : 3 - penalties;
         // The blues the loot rolled (the realm's table gives four at 100%); a random 'allowed' of them stay.
@@ -1863,6 +1936,13 @@ struct classic_boss_prince_tortheldrin : public ScriptedAI
     {
         ScriptedAI::JustAppeared();
         me->RestoreFaction();
+
+        // Immol'thar's death makes him hostile only if he is on the map at that moment: not after a reload of the instance
+        if (m_pInstance && m_pInstance->GetData(TYPE_IMMOL_THAR) == DONE)
+        {
+            me->SetImmuneToPC(false);
+            me->SetFaction(14);
+        }
     }
 
     void Reset() override

@@ -217,6 +217,11 @@ void MailDraft::SendMailTo(CharacterDatabaseTransaction trans, MailReceiver cons
 
     time_t expire_time = deliver_time + expire_delay;
 
+    // Classic 1.60 (live captures 2026-12-01/03): a letter from a player lasts 31 days counted from when it was sent, also when it
+    // is on its way for an hour (notify at send, list 3755 s later: 30.9565 days left). Auction mail stays at 30 days.
+    if (sender.GetMailMessageType() == MAIL_NORMAL && !m_COD && !(checked & MAIL_CHECK_MASK_RETURNED) && !(pSender && pSender->IsGameMaster()))
+        expire_time = GameTime::GetGameTime() + 31 * DAY;
+
     // Add to DB
     uint8 index = 0;
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_MAIL);

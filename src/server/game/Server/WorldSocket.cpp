@@ -69,7 +69,7 @@ std::array<uint8, 32> const WorldSocket::EncryptionKeySeed = { 0x71, 0xC9, 0xED,
 
 WorldSocket::WorldSocket(Trinity::Net::IoContextTcpSocket&& socket) : BaseSocket(std::move(socket)),
     _type(CONNECTION_TYPE_REALM), _key(0), _serverChallenge(), _sessionKey(), _encryptKey(), _overSpeedPings(0),
-    _worldSession(nullptr), _authed(false), _encryptAckState(0), _canRequestHotfixes(true), _clientBuild(0), _authDeadline(TimePoint::max()), _headerBuffer(sizeof(IncomingPacketHeader)), _sendBufferSize(4096), _compressionStream(nullptr)
+    _worldSession(nullptr), _authStarted(false), _authed(false), _encryptAckState(0), _packetsBeforeAck(0), _unknownOpcodes(0), _canRequestHotfixes(true), _clientBuild(0), _authDeadline(TimePoint::max()), _headerBuffer(sizeof(IncomingPacketHeader)), _sendBufferSize(4096), _compressionStream(nullptr)
 {
 }
 
@@ -225,8 +225,8 @@ bool WorldSocket::InitializeCompression()
 
 bool WorldSocket::Update()
 {
-    // a connection that never logs in only holds a slot
-    if (!_authed && _authDeadline != TimePoint::max() && TimePoint::clock::now() > _authDeadline)
+    // a connection that never logs in only holds a slot (logged in = the encrypted mode was acknowledged)
+    if (_encryptAckState != 2 && _authDeadline != TimePoint::max() && TimePoint::clock::now() > _authDeadline)
     {
         TC_LOG_DEBUG("network", "WorldSocket::Update: {} did not log in within Network.AuthTimeout, closing", GetRemoteIpAddress().to_string());
         CloseSocket();
@@ -242,7 +242,7 @@ bool WorldSocket::Update()
         {
             uint32 packetSize = queued->size() + 4 /*opcode*/;
             if (packetSize > MinSizeForCompression && queued->NeedsEncryption())
-                packetSize = deflateBound(_compressionStream, packetSize) + sizeof(CompressedWorldPacket);
+                packetSize = CompressedPacketBound(packetSize) + sizeof(CompressedWorldPacket);
 
             // Flush current buffer if too small for next packet
             if (buffer.GetRemainingSpace() < packetSize + sizeof(PacketHeader))
@@ -289,9 +289,19 @@ void WorldSocket::SendAuthSession()
 
 void WorldSocket::OnClose()
 {
+    WorldSession* unusedSession = nullptr;
     {
         std::scoped_lock sessionGuard(_worldSessionLock);
+        // The session goes to the world with the client's CMSG_ENTER_ENCRYPTED_MODE_ACK. Closed before that, nobody else has it.
+        if (_encryptAckState.exchange(2) != 2 && _type == CONNECTION_TYPE_REALM)
+            unusedSession = _worldSession;
         _worldSession = nullptr;
+    }
+
+    if (unusedSession)
+    {
+        [[maybe_unused]] auto self = weak_from_this().lock();   // the session holds a reference to this connection
+        delete unusedSession;
     }
 
     // The address's Network.ConnectionsPerIp slot is given back when the connection closes, not when this object is deleted:
@@ -393,7 +403,13 @@ bool WorldSocket::ReadHeaderHandler()
         // CMSG_HOTFIX_REQUEST can be much larger than normal packets, allow receiving it once per session
         // Classic: the header carries the client's own opcode number (0x440011); a new client build with an empty hotfix
         // cache asks for every hotfix at once (66 KB for 70235)
-        if (ClassicOpcodes::TranslateClientOpcode(header->EncryptedOpcode, _clientBuild) != CMSG_HOTFIX_REQUEST || !header->IsValidLargeSize() || !_canRequestHotfixes)
+        // CMSG_UPDATE_ACCOUNT_DATA too: the client uploads its saved settings and macros compressed when it logs out, and a big
+        // set goes past 64 KiB (GitHub BR #67: 107295 bytes on 71542, the client was thrown to the login screen). The handler
+        // itself caps the unpacked size at 1 MiB. Only after login: a client that has not authenticated never gets the large size.
+        uint32 const largeOpcode = ClassicOpcodes::TranslateClientOpcode(header->EncryptedOpcode, _clientBuild);
+        bool const largeAllowed = header->IsValidLargeSize()
+            && ((largeOpcode == CMSG_HOTFIX_REQUEST && _canRequestHotfixes) || (largeOpcode == CMSG_UPDATE_ACCOUNT_DATA && _authed));
+        if (!largeAllowed)
         {
             TC_LOG_ERROR("network", "WorldSocket::ReadHeaderHandler(): client {} sent malformed packet (size: {}, opcode {})",
                 GetRemoteIpAddress(), header->Size, uint32(header->EncryptedOpcode));
@@ -422,10 +438,16 @@ WorldSocket::ReadDataHandlerResult WorldSocket::ReadDataHandler()
     OpcodeClient opcode = OpcodeClient(ClassicOpcodes::TranslateClientOpcode(rawOpcode, _clientBuild));
     if (!opcodeTable.IsValid(opcode))
     {
+        // Classic 1.60.1.70009: many client opcodes are not mapped yet, skip them instead of dropping the connection.
+        // The first ones of a connection are logged; one that has not logged in is closed after them.
+        static constexpr uint32 MaxLoggedUnknownOpcodes = 20;
+        if (_unknownOpcodes >= MaxLoggedUnknownOpcodes)
+            return _authed ? ReadDataHandlerResult::Ok : ReadDataHandlerResult::Error;
+
+        ++_unknownOpcodes;
         TC_LOG_ERROR("network", "WorldSocket::ReadHeaderHandler(): client {} sent wrong opcode (opcode: 0x{:06X} = {}, size: {}) data: {}",
             GetRemoteIpAddress(), rawOpcode, rawOpcode, packet.size() - packet.rpos(),
             Trinity::Impl::ByteArrayToHexStr(packet.data() + packet.rpos(), std::min<std::size_t>(packet.size() - packet.rpos(), 256)));
-        // Classic 1.60.1.70009: many client opcodes are not mapped yet, skip them instead of dropping the connection
         return ReadDataHandlerResult::Ok;
     }
 
@@ -478,6 +500,13 @@ WorldSocket::ReadDataHandlerResult WorldSocket::ReadDataHandler()
             {
                 TC_LOG_ERROR("network.opcode", "WorldSocket::ReadDataHandler: No defined handler for opcode {} sent by {}", GetOpcodeNameForLogging(opcode), _worldSession->GetPlayerInfo());
                 break;
+            }
+
+            // nothing takes messages out of the queue before the session is in the world
+            if (_encryptAckState != 2 && ++_packetsBeforeAck > 100)
+            {
+                TC_LOG_ERROR("network", "WorldSocket::ReadDataHandler: client {} sent too many messages before the login was finished", GetRemoteIpAddress());
+                return ReadDataHandlerResult::Error;
             }
 
             // Our Idle timer will reset on any non PING opcodes on login screen, allowing us to catch people idling.
@@ -588,10 +617,18 @@ void WorldSocket::WritePacketToBuffer(EncryptablePacket const& packet, MessageBu
     memcpy(headerPos, &header, sizeof(PacketHeader));
 }
 
+// The most bytes that CompressPacket writes for this much data. deflateBound doesn't count the marker that Z_SYNC_FLUSH adds at the end
+// of each packet (5 bytes, and up to 7 bits before it). With data that hardly shrinks, such as an account data upload that is already
+// compressed, the end of the packet then stayed behind in the stream, and the client disconnected at the cut-off packet.
+uint32 WorldSocket::CompressedPacketBound(uint32 size)
+{
+    return deflateBound(_compressionStream, size) + 16;
+}
+
 uint32 WorldSocket::CompressPacket(uint8* buffer, WorldPacket const& packet)
 {
     uint32 opcode = ClassicOpcodes::TranslateServerOpcode(packet.GetOpcode(), _clientBuild);
-    uint32 bufferSize = deflateBound(_compressionStream, packet.size() + sizeof(opcode));
+    uint32 bufferSize = CompressedPacketBound(packet.size() + sizeof(opcode));
 
     _compressionStream->next_out = buffer;
     _compressionStream->avail_out = bufferSize;
@@ -687,10 +724,9 @@ WorldSocket::ReadDataHandlerResult WorldSocket::HandleAuthSession(WorldPacket&& 
 {
     LogOpcodeText(CMSG_AUTH_SESSION);
 
-    if (_authed)
+    if (std::exchange(_authStarted, true))
     {
-        std::scoped_lock guard(_worldSessionLock);
-        TC_LOG_ERROR("network", "WorldSocket::ProcessIncoming: received duplicate CMSG_AUTH_SESSION from {}", _worldSession->GetPlayerInfo());
+        TC_LOG_ERROR("network", "WorldSocket::ProcessIncoming: received duplicate CMSG_AUTH_SESSION from {}", GetRemoteIpAddress());
         return ReadDataHandlerResult::Error;
     }
 
@@ -951,6 +987,9 @@ void WorldSocket::HandleAuthSessionCallback(WorldPackets::Auth::AuthSession cons
 
 void WorldSocket::LoadSessionPermissionsCallback(PreparedQueryResult result)
 {
+    if (!_worldSession)     // closed in the meantime
+        return;
+
     // RBAC must be loaded before adding session to check for skip queue permission
     _worldSession->GetRBACData()->LoadFromDBCallback(std::move(result));
 
@@ -974,7 +1013,10 @@ void WorldSocket::LoadSessionPermissionsCallback(PreparedQueryResult result)
 
 void WorldSocket::SendEnterEncryptedMode()
 {
-    _encryptAckState = 1;
+    uint8 expected = 0;
+    if (!_encryptAckState.compare_exchange_strong(expected, 1))
+        return;             // closed in the meantime
+
     WorldPackets::Auth::EnterEncryptedMode enterEncryptedMode(_encryptKey, true);
     // Classic (1.60+) clients pick the Ed25519 public key used to verify this packet by RegionGroup
     enterEncryptedMode.RegionGroup = sConfigMgr->GetIntDefault("Network.EnterEncryptedModeRegionGroup", 8);
@@ -985,10 +1027,9 @@ WorldSocket::ReadDataHandlerResult WorldSocket::HandleAuthContinuedSession(World
 {
     LogOpcodeText(CMSG_AUTH_CONTINUED_SESSION);
 
-    if (_authed)
+    if (std::exchange(_authStarted, true))
     {
-        std::scoped_lock guard(_worldSessionLock);
-        TC_LOG_ERROR("network", "WorldSocket::ProcessIncoming: received duplicate CMSG_AUTH_CONTINUED_SESSION from {}", _worldSession->GetPlayerInfo());
+        TC_LOG_ERROR("network", "WorldSocket::ProcessIncoming: received duplicate CMSG_AUTH_CONTINUED_SESSION from {}", GetRemoteIpAddress());
         return ReadDataHandlerResult::Error;
     }
 
@@ -1205,16 +1246,19 @@ WorldSocket::ReadDataHandlerResult WorldSocket::HandlePing(WorldPacket&& packet)
 
             if (maxAllowed && _overSpeedPings > maxAllowed)
             {
+                std::string playerInfo;
                 bool ignoresOverspeedPingsLimit = [&]
                 {
                     std::scoped_lock sessionGuard(_worldSessionLock);
+                    if (_worldSession)
+                        playerInfo = _worldSession->GetPlayerInfo();
                     return _worldSession && _worldSession->HasPermission(rbac::RBAC_PERM_SKIP_CHECK_OVERSPEED_PING);
                 }();
 
                 if (!ignoresOverspeedPingsLimit)
                 {
                     TC_LOG_ERROR("network", "WorldSocket::HandlePing: {} kicked for over-speed pings (address: {})",
-                        _worldSession->GetPlayerInfo(), GetRemoteIpAddress());
+                        playerInfo, GetRemoteIpAddress());
 
                     return ReadDataHandlerResult::Error;
                 }

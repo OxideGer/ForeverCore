@@ -114,47 +114,95 @@ public:
     }
 };
 
-// Warm Kindling 616225: lighting it brings five waves of undead to the burned house, then Viktor the Vile on the sixth. The
-// wave make-up and the two arrival points are the ones from 2026_11_19_46 (our own pick from the mobs EG Link saw at the fire).
-// Pacing (INFERRED, no capture of the event yet; method.gg: "not much time at all between each wave"): the next wave comes as
-// soon as every mob of the current one is dead, and 40 s after the current one at the latest.
+// Warm Kindling 616225: lighting it brings five waves of undead to the burned house, then Viktor the Vile. Waves, creatures,
+// spots and timing are the live run of the 1 Dec capture (one full event): each wave comes the moment the last creature of
+// the one before is dead (0-1 s on live; live has no timer that brings a wave early), two waves get a lone Skeleton later on
+// (10.6 s into the first, 102 s and 133 s into the fifth), and Viktor comes when the fifth is cleared. The Flesh Golem and the
+// Fallen Necromancer of the fifth wave stand until the group pulls them (live: pulled 89 s and 155 s after they came); the rest
+// go for the group.
 namespace
 {
 enum RuinsOfLordaeronWarmKindling : uint32
 {
     NPC_ROL_SKELETON            = 250618,
+    NPC_ROL_RAGGED_GHOUL        = 250622,
     NPC_ROL_SKELETAL_MAGE       = 250624,
     NPC_ROL_SKELETAL_SOLDIER    = 250626,
     NPC_ROL_PLAGUE_GHOUL        = 250630,
+    NPC_ROL_MINDLESS_UNDEAD     = 250649,
+    NPC_ROL_FLESH_GOLEM         = 255109,
+    NPC_ROL_FALLEN_NECROMANCER  = 255964,
     NPC_ROL_VIKTOR_THE_VILE     = 256035,
 
-    // the wave mobs and Viktor run SmartAI; Set Data 2 1 makes them engage (their SAI, 2026_10_11_03 and 2026_11_19_46)
+    // the wave mobs with SmartAI engage on Set Data 2 1 (2026_10_11_03, 2026_11_19_46); the rest are put in combat here
     DATA_ROL_WAVE_ENGAGE        = 2
 };
-
-constexpr Position RolWaveWest  = { 1467.52f, 384.40f, 61.75f, 0.090f };
-constexpr Position RolWaveNorth = { 1505.89f, 349.03f, 61.72f, 1.571f };
-constexpr Position RolViktorSpot = { 1504.06f, 388.26f, 61.60f, 3.140f };
 
 struct RolWaveMob
 {
     uint32 Entry;
-    Position const* Spot;
+    Position Spot;
+    Milliseconds Delay;     // after the wave starts
+    bool Engage;            // false: stands until pulled
 };
 
-constexpr RolWaveMob RolWave1[] = { { NPC_ROL_SKELETON, &RolWaveWest }, { NPC_ROL_SKELETON, &RolWaveWest }, { NPC_ROL_SKELETON, &RolWaveWest } };
-constexpr RolWaveMob RolWave2[] = { { NPC_ROL_SKELETON, &RolWaveNorth }, { NPC_ROL_SKELETON, &RolWaveNorth }, { NPC_ROL_SKELETON, &RolWaveNorth } };
-constexpr RolWaveMob RolWave3[] = { { NPC_ROL_SKELETON, &RolWaveWest }, { NPC_ROL_SKELETON, &RolWaveWest }, { NPC_ROL_PLAGUE_GHOUL, &RolWaveNorth } };
-constexpr RolWaveMob RolWave4[] = { { NPC_ROL_SKELETAL_MAGE, &RolWaveWest }, { NPC_ROL_SKELETAL_SOLDIER, &RolWaveNorth }, { NPC_ROL_SKELETON, &RolWaveNorth } };
+constexpr RolWaveMob RolWave1[] =
+{
+    { NPC_ROL_SKELETON, { 1527.70f, 397.70f, 61.62f, 3.395f }, 0ms, true },
+    { NPC_ROL_SKELETON, { 1529.76f, 368.92f, 61.72f, 2.607f }, 0ms, true },
+    { NPC_ROL_SKELETON, { 1531.16f, 383.91f, 61.72f, 3.153f }, 0ms, true },
+    { NPC_ROL_SKELETON, { 1536.47f, 402.37f, 62.07f, 3.542f }, 0ms, true },
+    { NPC_ROL_SKELETON, { 1537.11f, 393.23f, 61.72f, 3.355f }, 0ms, true },
+    { NPC_ROL_SKELETON, { 1501.07f, 384.21f, 62.51f, 2.655f }, 10600ms, true }
+};
+constexpr RolWaveMob RolWave2[] =
+{
+    { NPC_ROL_SKELETON, { 1513.53f, 411.28f, 61.68f, 4.489f }, 0ms, true },
+    { NPC_ROL_SKELETON, { 1522.29f, 400.07f, 61.72f, 3.577f }, 0ms, true },
+    { NPC_ROL_SKELETON, { 1524.77f, 364.50f, 61.68f, 1.784f }, 0ms, true },
+    { NPC_ROL_SKELETAL_SOLDIER, { 1480.31f, 378.11f, 61.67f, 0.283f }, 0ms, true },
+    { NPC_ROL_SKELETAL_SOLDIER, { 1529.31f, 384.41f, 61.73f, 3.144f }, 0ms, true }
+};
+constexpr RolWaveMob RolWave3[] =
+{
+    { NPC_ROL_MINDLESS_UNDEAD, { 1482.45f, 392.50f, 61.69f, 5.918f }, 0ms, true },
+    { NPC_ROL_MINDLESS_UNDEAD, { 1506.17f, 412.73f, 61.69f, 3.782f }, 0ms, true },
+    { NPC_ROL_MINDLESS_UNDEAD, { 1516.68f, 404.63f, 61.69f, 3.855f }, 0ms, true },
+    { NPC_ROL_MINDLESS_UNDEAD, { 1523.50f, 374.01f, 61.93f, 2.733f }, 0ms, true },
+    { NPC_ROL_MINDLESS_UNDEAD, { 1524.38f, 389.95f, 61.62f, 3.181f }, 0ms, true }
+};
+constexpr RolWaveMob RolWave4[] =
+{
+    { NPC_ROL_SKELETON, { 1485.75f, 375.67f, 62.46f, 0.451f }, 0ms, true },
+    { NPC_ROL_RAGGED_GHOUL, { 1485.62f, 409.38f, 61.77f, 5.846f }, 0ms, true },
+    { NPC_ROL_PLAGUE_GHOUL, { 1538.02f, 406.21f, 62.46f, 3.852f }, 0ms, true }
+};
 constexpr RolWaveMob RolWave5[] =
-    { { NPC_ROL_PLAGUE_GHOUL, &RolWaveWest }, { NPC_ROL_SKELETAL_SOLDIER, &RolWaveNorth }, { NPC_ROL_SKELETAL_MAGE, &RolWaveNorth } };
-constexpr RolWaveMob RolWave6[] = { { NPC_ROL_VIKTOR_THE_VILE, &RolViktorSpot } };
+{
+    { NPC_ROL_SKELETAL_MAGE, { 1529.48f, 405.59f, 62.46f, 3.759f }, 0ms, true },
+    { NPC_ROL_FLESH_GOLEM, { 1528.24f, 372.33f, 62.46f, 2.899f }, 0ms, false },
+    { NPC_ROL_FALLEN_NECROMANCER, { 1538.54f, 397.55f, 62.46f, 3.444f }, 0ms, false },
+    { NPC_ROL_SKELETON, { 1536.88f, 400.60f, 61.79f, 5.563f }, 102100ms, true },
+    { NPC_ROL_SKELETON, { 1491.33f, 369.16f, 61.67f, 0.997f }, 133000ms, true }
+};
+constexpr RolWaveMob RolWave6[] = { { NPC_ROL_VIKTOR_THE_VILE, { 1482.12f, 392.30f, 61.62f, 0.000f }, 0ms, true } };
 
 constexpr std::span<RolWaveMob const> RolWaves[] = { RolWave1, RolWave2, RolWave3, RolWave4, RolWave5, RolWave6 };
 
-constexpr Milliseconds RolWaveLatestGap = 40s;
+// The safety net with no wave timer: a wave creature that is out of combat for 120 s (fell through the floor, evaded, stuck
+// where nobody can reach it) despawns, is no longer alive, and the next wave comes. A fight in progress never trips it.
 constexpr Milliseconds RolWaveDespawnOutOfCombat = 120s;
 constexpr Milliseconds RolWaveCheckInterval = 500ms;
+
+void RolEngage(TempSummon* summon)
+{
+    if (!summon->AI())
+        return;
+    if (summon->GetAIName() == "SmartAI")
+        summon->AI()->SetData(DATA_ROL_WAVE_ENGAGE, 1);
+    else
+        summon->AI()->DoZoneInCombat();
+}
 }
 
 struct classic_go_rol_warm_kindling : public GameObjectAI
@@ -169,7 +217,7 @@ struct classic_go_rol_warm_kindling : public GameObjectAI
 
         _running = true;
         _waveIndex = 0;
-        SummonWave();
+        StartWave();
         return false;
     }
 
@@ -179,27 +227,27 @@ struct classic_go_rol_warm_kindling : public GameObjectAI
             return;
 
         _sinceWave += Milliseconds(diff);
+        SummonDue();
+
         _sinceCheck += Milliseconds(diff);
-        if (_sinceCheck < RolWaveCheckInterval && _sinceWave < RolWaveLatestGap)
+        if (_sinceCheck < RolWaveCheckInterval)
             return;
         _sinceCheck = 0ms;
 
-        bool const waveAlive = IsWaveAlive();
+        if (IsWaveAlive())
+            return;
 
         // Viktor is out: the event ends when he is gone. Killed = done for this instance (boss 5 DONE stops a new light);
         // left alone, he despawns 120 s out of combat and the fire can be lit again, as before.
         if (_waveIndex + 1 >= std::size(RolWaves))
         {
-            if (!waveAlive)
-                _running = false;
+            _running = false;
             return;
         }
 
-        if (!waveAlive || _sinceWave >= RolWaveLatestGap)
-        {
-            ++_waveIndex;
-            SummonWave();
-        }
+        // the wave is cleared (a late lone Skeleton not out yet does not come any more): the next one comes now
+        ++_waveIndex;
+        StartWave();
     }
 
 private:
@@ -209,21 +257,29 @@ private:
         return instance && instance->GetBossState(CROL_ENC_VIKTOR) == DONE;
     }
 
-    void SummonWave()
+    void StartWave()
     {
         _waveGuids.clear();
+        _summoned = 0;
         _sinceWave = 0ms;
         _sinceCheck = 0ms;
+        SummonDue();
+    }
 
-        for (RolWaveMob const& mob : RolWaves[_waveIndex])
+    // the wave's creatures are listed by delay; summon the ones whose time has come
+    void SummonDue()
+    {
+        std::span<RolWaveMob const> wave = RolWaves[_waveIndex];
+        while (_summoned < wave.size() && wave[_summoned].Delay <= _sinceWave)
         {
-            TempSummon* summon = me->SummonCreature(mob.Entry, *mob.Spot, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, RolWaveDespawnOutOfCombat);
+            RolWaveMob const& mob = wave[_summoned++];
+            TempSummon* summon = me->SummonCreature(mob.Entry, mob.Spot, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, RolWaveDespawnOutOfCombat);
             if (!summon)
                 continue;
 
             _waveGuids.push_back(summon->GetGUID());
-            if (summon->AI())
-                summon->AI()->SetData(DATA_ROL_WAVE_ENGAGE, 1);
+            if (mob.Engage)
+                RolEngage(summon);
         }
     }
 
@@ -238,6 +294,7 @@ private:
 
     GuidVector _waveGuids;
     std::size_t _waveIndex = 0;
+    std::size_t _summoned = 0;
     Milliseconds _sinceWave = 0ms;
     Milliseconds _sinceCheck = 0ms;
     bool _running = false;
@@ -245,9 +302,9 @@ private:
 
 // The statue in the courtyard (Stalker spawn 21300268): a player within 25 y starts it. Blue Eyes, Ghost Light and Statue Shake
 // with 8 Skeletons, Green Eyes with 4 Ghouls, Red Eyes with three mixed undead, then Statue Shake and The Abandoned comes out
-// of the statue 5.7 s later. Spells, mobs and spots are from the sniff of 2026-10-11 (2026_10_11_03). Pacing (INFERRED: the
-// sniff kept no wave times, the old 90 s clock was our own): the next wave comes as soon as every mob of the current one is
-// dead, and 90 s after it at the latest.
+// of the statue. Spells, mobs and spots are from the sniff of 2026-10-11 (2026_10_11_03). Pacing from the 1 Dec capture (one
+// full event): each wave comes about 4 s after the last creature of the one before dies (4.1 s and 4.3 s), and The
+// Abandoned 4.4 s after the third wave is cleared; there is no clock that brings a wave early.
 namespace
 {
 enum RuinsOfLordaeronStatue : uint32
@@ -279,8 +336,8 @@ constexpr Position RolStatueMageSpot = { 1560.15f, 344.06f, 61.70f, 0.268f };
 constexpr Position RolStatueAbandonedSpot = { 1601.37f, 340.69f, 69.49f, 1.272f };
 
 constexpr float RolStatueStartRange = 25.0f;
-constexpr Milliseconds RolStatueLatestGap = 90s;
-constexpr Milliseconds RolStatueAbandonedDelay = 5700ms;
+constexpr Milliseconds RolStatueNextWaveDelay = 4200ms;
+constexpr Milliseconds RolStatueAbandonedDelay = 4400ms;
 
 enum class RolStatueStep : uint8
 {
@@ -288,6 +345,7 @@ enum class RolStatueStep : uint8
     Wave1,
     Wave2,
     Wave3,
+    Cleared,    // a wave is down: the next comes after RolStatueNextWaveDelay
     Shake,      // Statue Shake cast, The Abandoned is on his way out
     Abandoned,  // The Abandoned is out; the event ends when he is gone
     Done
@@ -348,7 +406,15 @@ struct classic_npc_rol_statue_stalker : public ScriptedAI
             return;
         }
 
-        if (_sinceCheck < RolWaveCheckInterval && _sinceStep < RolStatueLatestGap)
+        if (_step == RolStatueStep::Cleared)
+        {
+            if (_sinceStep < RolStatueNextWaveDelay)
+                return;
+            NextWave();
+            return;
+        }
+
+        if (_sinceCheck < RolWaveCheckInterval)
             return;
         _sinceCheck = 0ms;
 
@@ -362,10 +428,25 @@ struct classic_npc_rol_statue_stalker : public ScriptedAI
             return;
         }
 
-        if (waveAlive && _sinceStep < RolStatueLatestGap)
+        if (waveAlive)
             return;
 
-        switch (_step)
+        if (_step == RolStatueStep::Wave3)
+        {
+            // the last wave is down: the statue shakes and The Abandoned comes out
+            DoCastSelf(SPELL_ROL_STATUE_SHAKE, true);
+            BeginStep(RolStatueStep::Shake);
+            return;
+        }
+
+        _clearedStep = _step;
+        BeginStep(RolStatueStep::Cleared);
+    }
+
+private:
+    void NextWave()
+    {
+        switch (_clearedStep)
         {
             case RolStatueStep::Wave1:
                 DoCastSelf(SPELL_ROL_GREEN_EYES, true);
@@ -380,16 +461,11 @@ struct classic_npc_rol_statue_stalker : public ScriptedAI
                 SummonWaveMob(NPC_ROL_PLAGUE_GHOUL, RolStatuePlagueGhoulSpot);
                 SummonWaveMob(NPC_ROL_SKELETAL_MAGE, RolStatueMageSpot);
                 break;
-            case RolStatueStep::Wave3:
-                DoCastSelf(SPELL_ROL_STATUE_SHAKE, true);
-                BeginStep(RolStatueStep::Shake);
-                break;
             default:
                 break;
         }
     }
 
-private:
     bool IsAbandonedDone() const
     {
         InstanceScript const* instance = me->GetInstanceScript();
@@ -426,6 +502,7 @@ private:
 
     GuidVector _waveGuids;
     RolStatueStep _step = RolStatueStep::Ready;
+    RolStatueStep _clearedStep = RolStatueStep::Ready;
     Milliseconds _sinceStep = 0ms;
     Milliseconds _sinceCheck = 0ms;
 };

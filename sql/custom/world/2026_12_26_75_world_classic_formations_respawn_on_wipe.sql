@@ -1,0 +1,35 @@
+-- Formations that bring their dead back when they leave combat alive (a wipe or an evade), as VMaNGOS creature_groups
+-- does: OPTION_RESPAWN_ALL_ON_MASTER_EVADE 0x10 -> our groupAI 0x400 (the leader leaves combat), OPTION_RESPAWN_ALL_ON_ANY_EVADE
+-- 0x20 -> 0x800 (any member does). Read by CreatureGroup::MemberDisengaged (core). Before this, a Firesworn killed in a failed
+-- Garr try stayed dead for its 7 days, and so did Lucifron's, Sulfuron's, Golemagg's and Gehennas' guards, the BWL Death Talon
+-- packs, Sartura's guards and the Bug Trio's group. Our guid = VMaNGOS guid + 20000000.
+-- Not here: four VMaNGOS groups with no formation of ours (Skul 300740, Death Talon Captain 84520, Blackwing Technicians
+-- 300738/300985).
+-- leader evade (0x400):
+--   20040153 General Drakkisath 10363 (map 229, VMaNGOS 40153 flags 22)
+--   20043522 Shadow Hunter Vosh'gajin 9236 (map 229, VMaNGOS 43522 flags 22)
+--   20056605 Lucifron 12118 (map 409, VMaNGOS 56605 flags 23)
+--   20056609 Garr 12057 (map 409, VMaNGOS 56609 flags 19)
+--   20056677 Sulfuron Harbinger 12098 (map 409, VMaNGOS 56677 flags 22)
+--   20056684 Golemagg the Incinerator 11988 (map 409, VMaNGOS 56684 flags 22)
+--   20056737 Gehennas 12259 (map 409, VMaNGOS 56737 flags 22)
+--   20087648 Battleguard Sartura 15516 (map 531, VMaNGOS 87648 flags 23)
+-- any member evade (0x800):
+--   20056629 Core Hound 11671 (map 409, VMaNGOS 56629 flags 46)
+--   20056634 Core Hound 11671 (map 409, VMaNGOS 56634 flags 46)
+--   20056639 Core Hound 11671 (map 409, VMaNGOS 56639 flags 46)
+--   20056644 Core Hound 11671 (map 409, VMaNGOS 56644 flags 46)
+--   20056650 Core Hound 11671 (map 409, VMaNGOS 56650 flags 46)
+--   20084519 Death Talon Captain 12467 (map 469, VMaNGOS 84519 flags 46)
+--   20084557 Death Talon Overseer 12461 (map 469, VMaNGOS 84557 flags 46)
+--   20084558 Death Talon Overseer 12461 (map 469, VMaNGOS 84558 flags 46)
+--   20084592 Death Talon Wyrmguard 12460 (map 469, VMaNGOS 84592 flags 46)
+--   20084625 Death Talon Overseer 12461 (map 469, VMaNGOS 84625 flags 46)
+--   20084628 Death Talon Wyrmguard 12460 (map 469, VMaNGOS 84628 flags 46)
+--   20084639 Death Talon Wyrmguard 12460 (map 469, VMaNGOS 84639 flags 46)
+--   20084840 Death Talon Overseer 12461 (map 469, VMaNGOS 84840 flags 46)
+--   20300979 Death Talon Overseer 12461 (map 469, VMaNGOS 300979 flags 46)
+--   20300980 Death Talon Overseer 12461 (map 469, VMaNGOS 300980 flags 46)
+--   20087603 Vem 15544 (map 531, VMaNGOS 87603 flags 38)
+UPDATE `creature_formations` SET `groupAI` = `groupAI` | 0x400 WHERE `leaderGUID` IN (20040153, 20043522, 20056605, 20056609, 20056677, 20056684, 20056737, 20087648);
+UPDATE `creature_formations` SET `groupAI` = `groupAI` | 0x800 WHERE `leaderGUID` IN (20056629, 20056634, 20056639, 20056644, 20056650, 20084519, 20084557, 20084558, 20084592, 20084625, 20084628, 20084639, 20084840, 20300979, 20300980, 20087603);

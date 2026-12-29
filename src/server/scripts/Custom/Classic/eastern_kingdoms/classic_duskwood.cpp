@@ -364,7 +364,7 @@ enum Stitches
     NPC_WATCHER_SARYS       = 1203,
     NPC_TOWN_CRIER          = 468,
     NPC_WATCHER_HUTCHINS    = 1001,
-    NPC_WATCHER_BLOMBERG    = 1000,
+    NPC_WATCHER_BLOMBERG    = 28987,    // vanilla 1000; the current data moved him to 28987 and 1000 is "Unkillable Test Dummy" now
     NPC_WATCHER_CUTFORD     = 1436,
     NPC_WATCHER_MERANT      = 1098,
     NPC_WATCHER_GELWIN      = 1099,

@@ -177,9 +177,8 @@ void classic_instance_naxxramas_InstanceScript::AfterDataLoad()
         m_auiEncounter[i] = (state == TO_BE_DECIDED || state == IN_PROGRESS) ? uint32(NOT_STARTED) : uint32(state);
     }
 
-    // VMaNGOS saved TYPE_SAPPHIRON == SPECIAL (Sapphiron summoning started)
-    if (m_auiEncounter[TYPE_SAPPHIRON] != DONE && uint32(m_sapphironSpawnState) == SPECIAL)
-        m_auiEncounter[TYPE_SAPPHIRON] = SPECIAL;
+    // Sapphiron already called in an earlier visit: m_sapphironSpawnState brings him back when his room loads. The encounter itself must
+    // not start as SPECIAL, that counts as a fight in progress and nobody could enter the raid until the lockout ends.
 
     // TODO(classic): VMaNGOS loaded a saved Thaddius SPECIAL as FAIL and kept other saved SPECIAL states (e.g. 4hm);
     // TC's save data only keeps NOT_STARTED/DONE boss states.
@@ -764,7 +763,7 @@ void classic_instance_naxxramas_InstanceScript::OnObjectCreate(GameObject* pGo)
             // - spawn Sapphiron immediately
             // - remove spawn anim bones
             // (deferred to the next Update: objects are not summoned/deleted while being added to the map)
-            if (GetData(TYPE_SAPPHIRON) == SPECIAL)
+            if (uint32(m_sapphironSpawnState) == SPECIAL)
             {
                 if (m_auiEncounter[TYPE_SAPPHIRON] != DONE)
                     m_pendingSapphironSpawn = true;

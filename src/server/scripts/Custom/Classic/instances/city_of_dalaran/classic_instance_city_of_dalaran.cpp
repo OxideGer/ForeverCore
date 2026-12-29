@@ -45,7 +45,7 @@
 //
 // Fel Ancient stands behind Prismatic Doors (555247). Live takes them down when a player talks to Grindle Firespark (246704),
 // who stands at the east door (dungeon guides: "talk to Grindle Firespark to take down the barriers"). Live needs no other boss
-// first: Karrz's 29 Nov run killed Fel Ancient right after Atrexis and Mana Devourer, before the three square bosses. Grindle had
+// first: a live run on 29 Nov killed Fel Ancient right after Atrexis and Mana Devourer, before the three square bosses. Grindle had
 // a gossip flag but no script, so talking to him did nothing and the barrier stayed up (dumpins, 16 Dec). The old rule (the doors
 // also open once the three square bosses are dead, INFERRED) stays only because bot-only runs cannot talk to Grindle yet.
 //
@@ -163,6 +163,7 @@ constexpr uint32 DATA_COD_LOWER_BARRIER = 1;        // Grindle Firespark takes t
 
 // INFERRED landing spots (no sniff): on the navmesh, each one checked with dungeon_reach_check
 constexpr Position CodSewerLanding = { 309.8f, 384.0f, 67.5f, 3.90f };
+constexpr uint32 WORLD_SAFE_LOC_COD_SEWER_LANDING = 1104130;   // the same spot in world_safe_locs, where a login after a reset starts
 constexpr Position CodParlorLanding = { 440.0f, 360.0f, 294.0f, 6.05f };
 constexpr Position CodParlorExitLanding = { 424.0f, 372.0f, 129.1f, 3.80f };
 constexpr Position CodLynSummon = { 226.93f, 175.73f, 59.29f, 0.0f };   // her old standing spawn, 4 yd from the circle (INFERRED)
@@ -227,6 +228,8 @@ public:
         {
             SetHeaders("CCOD");
             SetBossNumber(CCOD_ENC_MAX);
+            // the Sewer Grate's gossip brings players in, so there is no area trigger to find the entrance from
+            SetLoginEntranceLocation(WORLD_SAFE_LOC_COD_SEWER_LANDING);
             static constexpr DungeonEncounterData encounters[] =
             {
                 { CCOD_ENC_ATREXIS, {{ 3311 }} },
@@ -592,6 +595,11 @@ struct classic_boss_cod_arcane_anomaly : public ScriptedAI
                     Unit* target = SelectTarget(SelectTargetMethod::Random, 0, BeamRange, true);
                     if (!target)
                         target = me->GetVictim();
+                    if (!target)   // the bolt of this same update killed the last one
+                    {
+                        _events.Repeat(1s);
+                        break;
+                    }
                     me->SetReactState(REACT_PASSIVE);
                     me->AttackStop();
                     me->StopMoving();

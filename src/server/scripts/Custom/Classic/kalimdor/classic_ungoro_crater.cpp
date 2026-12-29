@@ -17,7 +17,7 @@
 
 // Classic 1.60 port of VMaNGOS src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp (ScriptDev2 / Nostalrius lineage, GPL-2)
 // Quest support: 4245 (Chasing A-Me 01), 4491 (A Little Help From My Friends), 7636 (Stave of the Ancients: Simone)
-// Ported: npc_ame01, npc_ringo, npc_simone_the_inconspicuous
+// Ported: npc_ame01, npc_ringo, npc_simone_the_inconspicuous, npc_simone_seductress, npc_precious_the_devourer
 
 #include "ScriptMgr.h"
 #include "CreatureAIImpl.h"
@@ -32,7 +32,10 @@
 #include "ScriptedGossip.h"
 #include "SpellInfo.h"
 #include "TemporarySummon.h"
+#include "ThreatManager.h"
+#include "World.h"
 #include "classic_script_text.h"
+#include <vector>
 
 /*######
 ## npc_ame01
@@ -324,20 +327,36 @@ private:
 enum SimoneTheInconspicuous
 {
     SPELL_FOOLS_PLIGHT              = 23504,
+    SPELL_CHAIN_LIGHTNING           = 23206,
+    SPELL_TEMPTRESS_KISS            = 23205,
+    SPELL_SILENCE                   = 23207,
+    SPELL_VIPER_STING_RANK_3        = 14280,
+
+    EMOTE_SILENCE                   = 9762,
 
     NPC_SIMONE_THE_SEDUCTRESS       = 14533,
     NPC_PRECIOUS                    = 14528,
     NPC_PRECIOUS_THE_DEVOURER       = 14538,
+    NPC_THE_CLEANER                 = 14503,
 
     QUEST_STAVE_OF_THE_ANCIENTS     = 7636,
 
-    // SetGUID ids used to link the summoned demons (VMaNGOS sets npc_simone_seductressAI::m_simoneGuid / m_preciousGuid and
+    // SetGUID ids that link the demons (VMaNGOS sets npc_simone_seductressAI::m_simoneGuid / m_preciousGuid and
     // npc_precious_the_devourerAI::m_simoneGuid directly).
-    // TODO(classic): npc_simone_seductress (14533) and npc_precious_the_devourer (14538) are not part of this port; their
-    // ports must accept these SetGUID ids.
     DATA_SIMONE_GUID                = 1,
-    DATA_PRECIOUS_GUID              = 2
+    DATA_PRECIOUS_GUID              = 2,
+
+    // Simone the Seductress -> Simone the Inconspicuous. VMaNGOS keeps a despawned spawn in the map and the demon sets its respawn
+    // time through m_simoneGuid; TC removes a despawned spawn from the map, so Simone stays hidden until the demon is done with her.
+    ACTION_SIMONE_DEMON_KILLED      = 1, // the hunter killed the demon: respawn in 3 hours (DRSS)
+    ACTION_SIMONE_DEMON_DESPAWNED   = 2  // the fight was broken (help, The Cleaner) or nobody came: respawn in 15 minutes
 };
+
+namespace
+{
+// VMaNGOS World.h: dynamic respawn scaling ("DRSS") reference population, as in classic_silithus.cpp (Solenor)
+constexpr uint32 SIMONE_BLIZZLIKE_REALM_POPULATION = 2500;
+}
 
 #define GOSSIP_ITEM_SIMONE "Show me your real face, demon."
 
@@ -358,6 +377,9 @@ struct classic_npc_simone_the_inconspicuous : public ScriptedAI
 
         me->ReplaceAllNpcFlags(UNIT_NPC_FLAG_GOSSIP);
         me->SetVisible(true);
+        me->SetUninteractible(false);
+        _demonGuid.Clear();
+        _demonCheckTimer = 0;
 
         _foolsPlightTimer    = urand(5000, 10000);
         _transformTimer      = 10000;
@@ -376,22 +398,32 @@ struct classic_npc_simone_the_inconspicuous : public ScriptedAI
     void Transform()
     {
         if (!ObjectAccessor::GetPlayer(*me, _playerGuid))
+        {
+            // The hunter left before she turned: VMaNGOS leaves her without gossip until the next respawn; give it back instead.
+            me->ReplaceAllNpcFlags(UNIT_NPC_FLAG_GOSSIP);
+            me->GetMotionMaster()->Initialize();
             return;
+        }
 
-        Creature* demon = me->SummonCreature(NPC_SIMONE_THE_SEDUCTRESS, me->GetPosition(), TEMPSUMMON_DEAD_DESPAWN);
+        // gone after 20 minutes without a fight, as Solenor in Silithus: a hunter who gave up left both standing in the crater, the
+        // active Precious kept its grid loaded, and the next try added another pair
+        Creature* demon = me->SummonCreature(NPC_SIMONE_THE_SEDUCTRESS, me->GetPosition(), TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 20min);
         Creature* precious = me->FindNearestCreature(NPC_PRECIOUS, 100.0f);
 
         if (demon)
         {
             demon->AI()->SetGUID(me->GetGUID(), DATA_SIMONE_GUID);
 
+            // Hidden, not despawned: the demon decides her respawn time (DoAction ACTION_SIMONE_DEMON_*).
             me->SetVisible(false);
-            me->DespawnOrUnsummon();
+            me->SetUninteractible(true);
+            _demonGuid = demon->GetGUID();
+            _demonCheckTimer = 5000;
         }
 
         if (demon && precious)
         {
-            if (Creature* preciousDevourer = me->SummonCreature(NPC_PRECIOUS_THE_DEVOURER, precious->GetPosition(), TEMPSUMMON_DEAD_DESPAWN))
+            if (Creature* preciousDevourer = me->SummonCreature(NPC_PRECIOUS_THE_DEVOURER, precious->GetPosition(), TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 20min))
             {
                 preciousDevourer->setActive(true);
                 demon->AI()->SetGUID(preciousDevourer->GetGUID(), DATA_PRECIOUS_GUID);
@@ -400,6 +432,33 @@ struct classic_npc_simone_the_inconspicuous : public ScriptedAI
 
             precious->SetVisible(false);
             precious->DespawnOrUnsummon();
+        }
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (_demonGuid.IsEmpty())
+            return;
+
+        switch (action)
+        {
+            case ACTION_SIMONE_DEMON_KILLED:
+            {
+                // DRSS
+                uint32 respawnDelay = 3 * HOUR;
+                uint32 sessions = sWorld->GetActiveSessionCount();
+                if (sessions > SIMONE_BLIZZLIKE_REALM_POPULATION)
+                    respawnDelay = uint32(respawnDelay * (float(SIMONE_BLIZZLIKE_REALM_POPULATION) / float(sessions)));
+                _demonGuid.Clear();
+                me->DespawnOrUnsummon(0s, Seconds(respawnDelay));
+                break;
+            }
+            case ACTION_SIMONE_DEMON_DESPAWNED:
+                _demonGuid.Clear();
+                me->DespawnOrUnsummon(0s, Seconds(15 * MINUTE));
+                break;
+            default:
+                break;
         }
     }
 
@@ -454,6 +513,20 @@ struct classic_npc_simone_the_inconspicuous : public ScriptedAI
                 _transformTimer -= diff;
         }
 
+        // The demon is gone without telling her (e.g. its grid unloaded): treat it as a broken fight.
+        if (!_demonGuid.IsEmpty())
+        {
+            if (_demonCheckTimer <= diff)
+            {
+                if (!ObjectAccessor::GetCreature(*me, _demonGuid))
+                    DoAction(ACTION_SIMONE_DEMON_DESPAWNED);
+                _demonCheckTimer = 5000;
+            }
+            else
+                _demonCheckTimer -= diff;
+            return;
+        }
+
         if (!UpdateVictim())
             return;
 
@@ -472,6 +545,294 @@ private:
     uint32 _transformEmoteTimer;
     bool _transform;
     ObjectGuid _playerGuid;
+    ObjectGuid _demonGuid;
+    uint32 _demonCheckTimer = 0;
+};
+
+/*######
+## npc_precious_the_devourer 14538
+######*/
+
+struct classic_npc_precious_the_devourer : public ScriptedAI
+{
+    classic_npc_precious_the_devourer(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        me->SetVisible(true);
+        _splitCheckTimer = 7500;
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        if (id == DATA_SIMONE_GUID)
+            _simoneGuid = guid;
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        if (Creature* simone = ObjectAccessor::GetCreature(*me, _simoneGuid))
+            if (simone->IsAlive())
+                simone->AI()->AttackStart(who);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        Creature* simone = ObjectAccessor::GetCreature(*me, _simoneGuid);
+        if (!simone || !simone->IsAlive())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        ScriptedAI::EnterEvadeMode(why);
+    }
+
+    // VMaNGOS DamageTaken() extends Simone's leash (UpdateLeashExtensionTime); TC has no leash timer.
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+        {
+            if (_splitCheckTimer < diff)
+            {
+                _splitCheckTimer = 2500;
+                if (Creature* simone = ObjectAccessor::GetCreature(*me, _simoneGuid))
+                    if (simone->IsInCombat())
+                        simone->AI()->EnterEvadeMode();
+            }
+            else
+                _splitCheckTimer -= diff;
+        }
+    }
+
+private:
+    ObjectGuid _simoneGuid;
+    uint32 _splitCheckTimer = 7500;
+};
+
+/*######
+## npc_simone_seductress 14533
+######*/
+
+struct classic_npc_simone_seductress : public ScriptedAI
+{
+    classic_npc_simone_seductress(Creature* creature) : ScriptedAI(creature)
+    {
+        _despawnTimer = 20 * MINUTE * IN_MILLISECONDS;
+    }
+
+    void Reset() override
+    {
+        me->SetVisible(true);
+
+        _hunterGuid.Clear();
+
+        _temptressKissTimer = urand(3000, 6000);
+        _chainLightningTimer = urand(3000, 6000);
+        _threatCheckTimer = 5000;
+        _splitCheckTimer = 7500;
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        switch (id)
+        {
+            case DATA_SIMONE_GUID:
+                _simoneGuid = guid;   // Simone the Inconspicuous
+                break;
+            case DATA_PRECIOUS_GUID:
+                _preciousGuid = guid; // Precious the Devourer
+                break;
+            default:
+                break;
+        }
+    }
+
+    void SummonPrecious()
+    {
+        // as the first Precious (Transform): gone after 20 minutes without a fight, so it never keeps its grid loaded alone
+        if (Creature* precious = me->SummonCreature(NPC_PRECIOUS_THE_DEVOURER, me->GetPosition(), TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 20min))
+        {
+            precious->setActive(true);
+            _preciousGuid = precious->GetGUID();
+            precious->AI()->SetGUID(me->GetGUID(), DATA_SIMONE_GUID);
+        }
+    }
+
+    void JustReachedHome() override
+    {
+        // Precious died in a lost fight: a new one comes with her.
+        Creature* precious = ObjectAccessor::GetCreature(*me, _preciousGuid);
+        if (!precious)
+            SummonPrecious();
+        else if (!precious->IsAlive())
+        {
+            precious->DespawnOrUnsummon();
+            SummonPrecious();
+        }
+
+        Reset();
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        if (Creature* precious = ObjectAccessor::GetCreature(*me, _preciousGuid))
+            if (precious->IsAlive())
+                precious->AI()->AttackStart(who);
+
+        // Only one hunter may fight her (and Precious); anyone else brings The Cleaner.
+        if (who->GetClass() == CLASS_HUNTER && (_hunterGuid.IsEmpty() || _hunterGuid == who->GetGUID()))
+            _hunterGuid = who->GetGUID();
+        else
+            DemonDespawn();
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (Creature* simone = ObjectAccessor::GetCreature(*me, _simoneGuid))
+            simone->AI()->DoAction(ACTION_SIMONE_DEMON_KILLED);
+    }
+
+    void DemonDespawn(bool triggered = true)
+    {
+        if (_despawning)
+            return;
+        _despawning = true;
+
+        if (Creature* simone = ObjectAccessor::GetCreature(*me, _simoneGuid))
+            simone->AI()->DoAction(ACTION_SIMONE_DEMON_DESPAWNED);
+
+        Creature* precious = ObjectAccessor::GetCreature(*me, _preciousGuid);
+
+        if (triggered)
+        {
+            if (Creature* cleaner = me->SummonCreature(NPC_THE_CLEANER, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation(), TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, Milliseconds(20 * MINUTE * IN_MILLISECONDS)))
+            {
+                std::vector<Unit*> targets;
+                for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
+                    if (Unit* target = ref->GetVictim())
+                        targets.push_back(target);
+
+                if (precious)
+                    for (ThreatReference const* ref : precious->GetThreatManager().GetUnsortedThreatList())
+                        if (Unit* target = ref->GetVictim())
+                            targets.push_back(target);
+
+                for (Unit* target : targets)
+                {
+                    if (target->IsAlive())
+                    {
+                        cleaner->EngageWithTarget(target);
+                        cleaner->AI()->AttackStart(target);
+                    }
+                }
+            }
+        }
+
+        if (precious)
+        {
+            precious->SetVisible(false);
+            precious->DespawnOrUnsummon();
+        }
+
+        me->SetVisible(false);
+        me->DespawnOrUnsummon();
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id == SPELL_VIPER_STING_RANK_3)
+        {
+            if (DoCastSelf(SPELL_SILENCE, true) == SPELL_CAST_OK)
+                ClassicScriptText(EMOTE_SILENCE, me);
+        }
+    }
+
+    // VMaNGOS DamageTaken() extends Precious's leash (UpdateLeashExtensionTime); TC has no leash timer.
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_despawning)
+            return;
+
+        if (_despawnTimer)
+        {
+            if (_despawnTimer <= diff)
+            {
+                if (me->IsAlive() && !me->IsInCombat())
+                {
+                    DemonDespawn(false);
+                    return;
+                }
+            }
+            else
+                _despawnTimer -= diff;
+        }
+
+        if (!UpdateVictim())
+        {
+            if (_splitCheckTimer < diff)
+            {
+                _splitCheckTimer = 2500;
+                if (Creature* precious = ObjectAccessor::GetCreature(*me, _preciousGuid))
+                    if (precious->IsInCombat())
+                        precious->AI()->EnterEvadeMode();
+            }
+            else
+                _splitCheckTimer -= diff;
+
+            return;
+        }
+
+        if (me->GetThreatManager().GetThreatListSize() > 1)
+        {
+            DemonDespawn();
+            return;
+        }
+
+        if (_threatCheckTimer < diff)
+        {
+            _threatCheckTimer = 2000;
+            if (Creature* precious = ObjectAccessor::GetCreature(*me, _preciousGuid))
+            {
+                if (precious->GetThreatManager().GetThreatListSize() > 1)
+                {
+                    DemonDespawn();
+                    return;
+                }
+            }
+        }
+        else
+            _threatCheckTimer -= diff;
+
+        if (_temptressKissTimer < diff)
+        {
+            if (DoCastVictim(SPELL_TEMPTRESS_KISS) == SPELL_CAST_OK)
+                _temptressKissTimer = 45000;
+        }
+        else
+            _temptressKissTimer -= diff;
+
+        if (_chainLightningTimer < diff)
+        {
+            if (DoCastVictim(SPELL_CHAIN_LIGHTNING) == SPELL_CAST_OK)
+                _chainLightningTimer = urand(8000, 12000);
+        }
+        else
+            _chainLightningTimer -= diff;
+    }
+
+private:
+    ObjectGuid _hunterGuid;
+    ObjectGuid _simoneGuid;
+    ObjectGuid _preciousGuid;
+    uint32 _temptressKissTimer = 0;
+    uint32 _chainLightningTimer = 0;
+    uint32 _threatCheckTimer = 0;
+    uint32 _splitCheckTimer = 0;
+    uint32 _despawnTimer = 0;
+    bool _despawning = false;
 };
 
 void AddSC_classic_ungoro_crater()
@@ -479,4 +840,6 @@ void AddSC_classic_ungoro_crater()
     RegisterCreatureAI(classic_npc_ame01);
     RegisterCreatureAI(classic_npc_ringo);
     RegisterCreatureAI(classic_npc_simone_the_inconspicuous);
+    RegisterCreatureAI(classic_npc_simone_seductress);
+    RegisterCreatureAI(classic_npc_precious_the_devourer);
 }

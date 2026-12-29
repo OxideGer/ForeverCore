@@ -20,6 +20,7 @@
 #include "Locales.h"
 #include "Optional.h"
 #include "TileAssembler.h"
+#include "ToolStatus.h"
 #include "Util.h"
 #include <boost/program_options.hpp>
 #include <iostream>
@@ -40,7 +41,7 @@ namespace po = boost::program_options;
  */
 Optional<int> HandleArgs(int argc, char* argv[], std::string* src, std::string* dest, uint32* threads);
 
-int main(int argc, char* argv[])
+static int Assemble(int argc, char* argv[])
 {
     Trinity::VerifyOsVersion();
 
@@ -65,6 +66,11 @@ int main(int argc, char* argv[])
 
     std::cout << "Ok, all done" << std::endl;
     return 0;
+}
+
+int main(int argc, char* argv[])
+{
+    return Trinity::ToolStatus::Run("vmap4assembler", [&] { return Assemble(argc, argv); });
 }
 
 Optional<int> HandleArgs(int argc, char* argv[], std::string* src, std::string* dest, uint32* threads)

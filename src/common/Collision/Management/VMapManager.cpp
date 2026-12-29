@@ -55,6 +55,23 @@ namespace VMAP
         return memcmp(dest, compare, len) == 0;
     }
 
+    bool fitsInFile(FILE* rf, uint64 count, uint64 elementSize)
+    {
+        // too small to be a problem: spare the seeks, almost every read ends here
+        if (count <= 1024 * 1024 / elementSize)
+            return true;
+
+        long const position = ftell(rf);
+        if (position < 0 || fseek(rf, 0, SEEK_END) != 0)
+            return false;
+
+        long const end = ftell(rf);
+        if (fseek(rf, position, SEEK_SET) != 0 || end < position)
+            return false;
+
+        return count <= uint64(end - position) / elementSize;
+    }
+
     VMapManager::VMapManager() :
         iEnableLineOfSightCalc(true),
         iEnableHeightCalc(true),

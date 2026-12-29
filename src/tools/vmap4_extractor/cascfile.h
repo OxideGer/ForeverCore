@@ -27,6 +27,7 @@ class CASCFile
     bool eof;
     char *buffer;
     size_t pointer,size;
+    std::string name;
 
     // disable copying
     CASCFile(const CASCFile &f) = delete;
@@ -43,8 +44,11 @@ public:
     char* getBuffer() { return buffer; }
     char* getPointer() { return buffer + pointer; }
     bool isEof() { return eof; }
-    void seek(int offset);
-    void seekRelative(int offset);
+    void seek(size_t offset);
+    void seekRelative(size_t offset);
+    /// Reads the header of the next chunk, false at the end of the file. A size that runs past the end is cut to what is there
+    bool readChunkHeader(char (&fourcc)[4], uint32& chunkSize);
+    std::string const& getName() const { return name; }
     void close();
 };
 

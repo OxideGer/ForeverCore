@@ -651,13 +651,10 @@ bool SpellScript::IsHitCrit() const
         TC_LOG_ERROR("scripts", "Script: `{}` Spell: `{}`: function SpellScript::IsHitCrit was called, but function has no effect in current hook!", m_scriptName, m_scriptSpellId);
         return false;
     }
-    if (Unit* hitUnit = GetHitUnit())
-    {
-        auto itr = std::ranges::find(m_spell->m_UniqueTargetInfo, hitUnit->GetGUID(), &Spell::TargetInfo::TargetGUID);
-        ASSERT(itr != m_spell->m_UniqueTargetInfo.end());
-        return itr->IsCrit;
-    }
-    return false;
+
+    // Not looked up in m_UniqueTargetInfo: Spell::handle_delayed takes the targets of a spell with travel time out of that list before
+    // they are hit, and a reflected spell hits a unit that was never in it.
+    return GetHitUnit() && m_spell->m_hitCrit;
 }
 
 Aura* SpellScript::GetHitAura(bool dynObjAura /*= false*/, bool withRemoved /*= false*/) const

@@ -600,8 +600,9 @@ public:
                             // Summon Ancient Treasure
                             // VMaNGOS Map::SummonGameObject (no summoner); TC needs a summoner - use Archaedas (just died, still in world)
                             if (archaedas)
-                                archaedas->SummonGameObject(GO_ANCIENT_TREASURE, 153.39f, 289.091f, -52.2262f, 2.68781f,
-                                    QuaternionData(0.0f, 0.0f, 0.97437f, 0.224951f), 0s, GO_SUMMON_TIMED_DESPAWN);
+                                if (GameObject* treasure = archaedas->SummonGameObject(GO_ANCIENT_TREASURE, 153.39f, 289.091f, -52.2262f, 2.68781f,
+                                    QuaternionData(0.0f, 0.0f, 0.97437f, 0.224951f), 0s, GO_SUMMON_TIMED_DESPAWN))
+                                    treasure->setActive(true);  // a summoned chest is not saved: a grid unload before it is looted would lose it
                             break;
                         default:
                             _encounter[ULDAMAN_ENCOUNTER_ARCHAEDAS] = data;

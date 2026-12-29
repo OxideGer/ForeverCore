@@ -28,6 +28,7 @@
 #include "QuestDef.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "classic_script_text.h"
 
@@ -448,7 +449,11 @@ enum FoulwealdTotemMoundData
     GO_KARANG_S_BANNER              = 178205,
     GO_KARANG_LIGHT                 = 178207,
 
-    EVENT_KING_OF_THE_FOULWEALD     = 6721  // VMaNGOS scripted_event_id "event_king_of_the_foulweald"
+    GO_FOULWEALD_TOTEM_MOUND        = 178206,
+
+    EVENT_KING_OF_THE_FOULWEALD     = 6721, // VMaNGOS scripted_event_id "event_king_of_the_foulweald"
+
+    ACTION_BANNER_DESTROYED         = 1
 };
 
 static float const FoulwealdSpawnCoords[4][3] =
@@ -459,9 +464,11 @@ static float const FoulwealdSpawnCoords[4][3] =
     { 2260.9f,  -1547.91f, 89.1733f }
 };
 
-// TODO(classic): the enraged foulwealds' banner attack (npc_enraged_foulweald, SPELL_DESTROY_KARANG_S_BANNER_1/2) is a separate
-// VMaNGOS script that is not part of this port; the mound only ends early when that script calls EventEnded(). The event still
-// ends on its timer (phase 4). The foulweald death callback is handled here through GameObjectAI::SummonedCreatureDies.
+// The enraged foulwealds and Chief Murgut walk to Karang's Banner when nobody fights them and channel Destroy Karang's Banner
+// (20786, their SmartAI). Its periodic trigger, 20783, hits the caster after 10 seconds: classic_spell_destroy_karangs_banner then
+// ends the event here (VMaNGOS npc_enraged_foulwealdAI::SpellHit), so a banner that falls (the player died or walked off) takes
+// the event with it and the chief no longer comes. The foulweald death callback is handled through
+// GameObjectAI::SummonedCreatureDies.
 struct classic_go_foulweald_totem_mound : public GameObjectAI
 {
     classic_go_foulweald_totem_mound(GameObject* go) : GameObjectAI(go)
@@ -512,6 +519,12 @@ struct classic_go_foulweald_totem_mound : public GameObjectAI
         ResetEvent();
     }
 
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_BANNER_DESTROYED && _eventPhase != 0)
+            EventEnded();
+    }
+
     void EnragedFoulwealdJustDied(ObjectGuid const& creatureGUID)
     {
         if (_eventPhase != 1)
@@ -542,6 +555,12 @@ struct classic_go_foulweald_totem_mound : public GameObjectAI
                     _phaseTimer = 10000;
                     break;
                 case 3:
+                    // the banner is the chief's challenge: once it is gone (destroyed, or its own timer ran out) he does not come
+                    if (!me->FindNearestGameObject(GO_KARANG_S_BANNER, 10.0f))
+                    {
+                        EventEnded();
+                        return;
+                    }
                     if (TempSummon* murgut = me->SummonCreature(NPC_CHIEF_MURGUT, FoulwealdSpawnCoords[3][0], FoulwealdSpawnCoords[3][1], FoulwealdSpawnCoords[3][2], 0.0f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120s))
                     {
                         murgut->GetMotionMaster()->MovePoint(1, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
@@ -569,9 +588,30 @@ private:
     uint32 _phaseTimer;
 };
 
+// 20783 Destroy Karang's Banner (triggered by the 20786 channel of an enraged foulweald or Chief Murgut onto the caster)
+class classic_spell_destroy_karangs_banner : public SpellScript
+{
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (GameObject* mound = caster->FindNearestGameObject(GO_FOULWEALD_TOTEM_MOUND, 15.0f))
+            if (GameObjectAI* ai = mound->AI())
+                ai->DoAction(ACTION_BANNER_DESTROYED);
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(classic_spell_destroy_karangs_banner::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_classic_ashenvale()
 {
     RegisterCreatureAI(classic_npc_torek);
     RegisterCreatureAI(classic_npc_feero_ironhand);
     RegisterGameObjectAI(classic_go_foulweald_totem_mound);
+    RegisterSpellScript(classic_spell_destroy_karangs_banner);
 }

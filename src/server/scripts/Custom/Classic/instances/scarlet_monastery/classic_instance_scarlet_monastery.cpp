@@ -33,6 +33,7 @@
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
 #include "classic_dungeon_encounter_tracker.h"
+#include "classic_respawn.h"
 #include "classic_scarlet_monastery.h"
 #include "classic_script_text.h"
 #include <set>
@@ -56,6 +57,7 @@ enum ClassicSMAshbringerMisc
     NPC_SM_INQUISITOR_WHITEMANE     = 3977,
     NPC_SM_HIGHLORD_MOGRAINE        = 16062,
     NPC_SM_VORREL_SENGUTZ           = 3981,
+    NPC_SM_SCORN                    = 14693,
 
     GO_SM_CHAPEL_DOOR               = 104591,
     GO_SM_HIGH_INQUISITOR_DOOR      = 104600,
@@ -220,6 +222,10 @@ public:
                 case NPC_SM_VORREL_SENGUTZ:
                     _vorrelGUID = creature->GetGUID();
                     break;
+                case NPC_SM_SCORN:
+                    // Scourge Invasion: Bloodmage Thalnos' death summons him with no timer; keep him through a grid unload
+                    ClassicKeepEventSummonLoaded(creature);
+                    break;
                 default:
                     break;
             }
@@ -233,6 +239,9 @@ public:
             {
                 case GO_SM_HIGH_INQUISITOR_DOOR:
                     _doorHighInquisitorGUID = go->GetGUID();
+                    // the door comes back closed from its spawn row when its grid loads again; with the encounter over it stays open
+                    if (_encounter[0] == STAGE_MOGRAINE_DONE)
+                        go->SetGoState(GO_STATE_ACTIVE);
                     break;
                 case GO_SM_CHAPEL_DOOR:
                     _chapelDoorGUID = go->GetGUID();

@@ -208,9 +208,22 @@ struct boss_heigan : public BossAI
         bool _safetyDance; // is achievement still possible? (= no player deaths yet)
 };
 
+// Forever runs the Classic port of this instance (classic_instance_*), whose boss AI does this work itself and does not know the
+// instance data and AI calls below; the TrinityCore spell script only belongs to the TrinityCore instance script.
+static bool IsClassicPortInstance(WorldObject const* obj)
+{
+    InstanceMap const* map = obj && obj->FindMap() ? obj->FindMap()->ToInstanceMap() : nullptr;
+    return map && map->GetScriptName().starts_with("classic_");
+}
+
 // 29371 - Eruption
 class spell_heigan_eruption : public SpellScript
 {
+    bool Load() override
+    {
+        return !IsClassicPortInstance(GetCaster());
+    }
+
     void HandleScript(SpellEffIndex /*eff*/)
     {
         Unit* caster = GetCaster();

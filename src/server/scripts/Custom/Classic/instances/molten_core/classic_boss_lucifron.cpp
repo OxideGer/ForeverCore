@@ -94,10 +94,11 @@ struct classic_boss_lucifron : public ScriptedAI
                 }
                 case EVENT_LUCIFRON_SHADOW_SHOCK:
                 {
-                    // VMaNGOS: the event is not rescheduled if the cast fails
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
-                        if (DoCast(target, SPELL_LUCIFRON_SHADOW_SHOCK) == SPELL_CAST_OK)
-                            m_Events.Repeat(6s);
+                    Unit* target = SelectTarget(SelectTargetMethod::Random, 0);
+                    if (target && DoCast(target, SPELL_LUCIFRON_SHADOW_SHOCK) == SPELL_CAST_OK)
+                        m_Events.Repeat(6s);
+                    else
+                        m_Events.Repeat(100ms);   // a failed cast (another one still going) must not end Shadow Shock for the fight
                     break;
                 }
                 default:

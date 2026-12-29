@@ -16,6 +16,7 @@
  */
 
 #include "BoundingIntervalHierarchy.h"
+#include "VMapDefinitions.h"
 #include <stdexcept>
 
 void BIH::buildHierarchy(std::vector<uint32>& tempTree, buildData& dat, BuildStats& stats) const
@@ -262,16 +263,20 @@ bool BIH::writeToFile(FILE* wf) const
 
 bool BIH::readFromFile(FILE* rf)
 {
-    uint32 treeSize;
+    uint32 treeSize = 0;
     G3D::Vector3 lo, hi;
     uint32 check = 0, count = 0;
     check += fread(&lo, sizeof(float), 3, rf);
     check += fread(&hi, sizeof(float), 3, rf);
     bounds = G3D::AABox(lo, hi);
     check += fread(&treeSize, sizeof(uint32), 1, rf);
+    if (!VMAP::fitsInFile(rf, treeSize, sizeof(uint32)))
+        return false;
     tree.resize(treeSize);
     check += fread(tree.data(), sizeof(uint32), treeSize, rf);
     check += fread(&count, sizeof(uint32), 1, rf);
+    if (!VMAP::fitsInFile(rf, count, sizeof(uint32)))
+        return false;
     objects.resize(count); // = new uint32[nObjects];
     check += fread(objects.data(), sizeof(uint32), count, rf);
     return uint64(check) == uint64(3 + 3 + 1 + 1 + uint64(treeSize) + uint64(count));

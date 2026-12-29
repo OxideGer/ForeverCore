@@ -265,6 +265,8 @@ void Guild::RankInfo::LoadFromDB(Field* fields)
     m_bankMoneyPerDay   = fields[5].GetUInt32();
     if (m_rankId == GuildRankId::GuildMaster)           // Prevent loss of leader rights
         m_rights |= GR_RIGHT_ALL;
+    else                                                // every other rank can leave, as on live (older ranks were saved without it)
+        m_rights |= GR_RIGHT_LEAVE;
 
     // A rank saved with an empty name (an empty rename, or a guild made without rank names) shows as a blank line in the
     // guild window and the roster. Give it the default name for its place in the order; it is saved on the next change.
@@ -346,6 +348,8 @@ void Guild::RankInfo::SetRights(uint32 rights)
 {
     if (m_rankId == GuildRankId::GuildMaster)           // Prevent loss of leader rights
         rights = GR_RIGHT_ALL;
+    else
+        rights |= GR_RIGHT_LEAVE;
 
     if (m_rights == rights)
         return;
@@ -892,6 +896,7 @@ void Guild::PlayerMoveItemData::RemoveItem(CharacterDatabaseTransaction trans, M
     {
         m_pItem->SetCount(m_pItem->GetCount() - splitedAmount);
         m_pItem->SetState(ITEM_CHANGED, m_pPlayer);
+        m_pPlayer->ItemRemovedQuestCheck(m_pItem->GetEntry(), splitedAmount); // a whole stack is counted in MoveItemFromInventory
         m_pPlayer->SaveInventoryAndGoldToDB(trans);
     }
     else
@@ -1545,6 +1550,7 @@ void Guild::HandleSetEmblem(WorldSession* session, EmblemInfo const& emblemInfo)
     else
     {
         player->ModifyMoney(-int64(EMBLEM_PRICE));
+        player->SaveSoon();
 
         m_emblemInfo = emblemInfo;
         m_emblemInfo.SaveToDB(m_id);
@@ -1703,6 +1709,27 @@ void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
     SendPermissions(session); /// Hack to force client to update permissions
 }
 
+void Guild::HandleDeclineInvitation(Player* invitee, bool autoDecline)
+{
+    auto itr = m_pendingInviters.find(invitee->GetGUID());
+    if (itr == m_pendingInviters.end())
+        return;
+
+    ObjectGuid inviterGuid = itr->second;
+    m_pendingInviters.erase(itr);
+
+    Player* inviter = ObjectAccessor::FindConnectedPlayer(inviterGuid);
+    if (!inviter)
+        return;
+
+    WorldPackets::Guild::GuildInviteDeclined declined;
+    declined.Name = invitee->GetName();
+    declined.Surname = sCharacterCache->GetCharacterSurnameByGuid(invitee->GetGUID());
+    declined.VirtualRealmAddress = GetVirtualRealmAddress();
+    declined.AutoDecline = autoDecline;
+    inviter->SendDirectMessage(declined.Write());
+}
+
 void Guild::HandleInviteMember(WorldSession* session, std::string_view name)
 {
     Player* pInvitee = ObjectAccessor::FindPlayerByName(name);
@@ -1749,6 +1776,7 @@ void Guild::HandleInviteMember(WorldSession* session, std::string_view name)
     TC_LOG_DEBUG("guild", "Player {} invited {} to join his Guild", player->GetName(), pInvitee->GetName());
 
     pInvitee->SetGuildIdInvited(m_id);
+    m_pendingInviters[pInvitee->GetGUID()] = player->GetGUID();
     _LogEvent(GUILD_EVENT_LOG_INVITE_PLAYER, player->GetGUID().GetCounter(), pInvitee->GetGUID().GetCounter());
 
     WorldPackets::Guild::GuildInvite invite;
@@ -1969,7 +1997,7 @@ void Guild::HandleAddNewRank(WorldSession* session, std::string_view name)
         std::string rankName(name);
         if (rankName.empty())
             rankName = RankInfo::GetDefaultRankName(GuildRankOrder(size));
-        if (_CreateRank(trans, rankName, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK))
+        if (_CreateRank(trans, rankName, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_LEAVE))
         {
             WorldPackets::Guild::GuildEventRanksUpdated eventPacket;
             BroadcastPacket(eventPacket.Write());
@@ -2920,6 +2948,7 @@ bool Guild::AddMember(CharacterDatabaseTransaction trans, ObjectGuid guid, Optio
     {
         player->SetInGuild(m_id);
         player->SetGuildIdInvited(UI64LIT(0));
+        m_pendingInviters.erase(player->GetGUID());
         player->SetGuildRank(AsUnderlyingType(*rankId));
         player->SetGuildLevel(GetLevel());
         member.SetStats(player);
@@ -3261,10 +3290,10 @@ void Guild::_CreateDefaultGuildRanks(CharacterDatabaseTransaction trans, LocaleC
     trans->Append(stmt);
 
     _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_MASTER,   loc), GR_RIGHT_ALL);
-    _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_OFFICER,  loc), GR_RIGHT_ALL);
-    _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_VETERAN,  loc), GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK);
-    _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_MEMBER,   loc), GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK);
-    _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_INITIATE, loc), GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK);
+    _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_OFFICER,  loc), GR_RIGHT_OFFICER_DEFAULT);
+    _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_VETERAN,  loc), GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_LEAVE);
+    _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_MEMBER,   loc), GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_LEAVE);
+    _CreateRank(trans, sObjectMgr->GetTrinityString(LANG_GUILD_INITIATE, loc), GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_LEAVE);
 }
 
 bool Guild::_CreateRank(CharacterDatabaseTransaction trans, std::string_view name, uint32 rights)

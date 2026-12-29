@@ -1429,8 +1429,17 @@ void GameObject::Update(uint32 diff)
                         // Hardcoded tooltip value
                         m_cooldownTime = GameTime::GetGameTimeMS() + 10 * IN_MILLISECONDS;
                     else if (Unit* owner = GetOwner())
-                        if (owner->IsInCombat())
-                            m_cooldownTime = GameTime::GetGameTimeMS() + goInfo->trap.startDelay * IN_MILLISECONDS;
+                    {
+                        if (goInfo->trap.startDelay)
+                        {
+                            if (owner->IsInCombat())
+                                m_cooldownTime = GameTime::GetGameTimeMS() + goInfo->trap.startDelay * IN_MILLISECONDS;
+                        }
+                        else if (owner->IsPlayer())
+                            // WoW Forever: a hunter's trap arms 0.8 s after it is placed and then looks for a target every 0.4 s, so the
+                            // first look comes 0.8 to 1.2 s after placing (combat logs; wowsims/forever, MIT, docs/evidence EV-0218)
+                            m_cooldownTime = GameTime::GetGameTimeMS() + urand(800, 1200);
+                    }
 
                     SetLootState(GO_READY);
                     break;
@@ -2434,13 +2443,11 @@ void GameObject::Respawn()
 // like the Tauren Cultivation twin's key spell 1312650). Anyone who can gather it may click it; a quest item in its loot is an extra
 // drop, not a gate. Live (1.60 sniffs): Peacebloom 3724 and Silverleaf 3725, whose loot holds the quest item Root Sample 5056, show
 // dynamic flags 0x8000 like the plain herbs (no conditional interaction) to players without that quest.
-// A node with GO_FLAG_INTERACT_COND is the exception: Gloom Weed 175566, Doom Weed 176753, Incendia Agave 175928, Serpentbloom 13891
-// and others have a gathering lock as well, but are plain quest objects. The client keeps them locked until GO_DYNFLAG_LO_ACTIVATE
-// comes, so treated as herbs nobody could click them.
-static bool IsGatheringChest(GameObject const* go)
+// A lock that also opens by hand (259: kneeling or Herbalism) is on quest plants anyone can pick, such as Gloom Weed 175566, Doom Weed
+// 176753 and Serpentbloom 13891. Those are quest objects: the client needs the activate flag to let a player on the quest click them.
+static bool IsGatheringChest(GameObjectTemplate const* goInfo)
 {
-    GameObjectTemplate const* goInfo = go->GetGOInfo();
-    if (goInfo->type != GAMEOBJECT_TYPE_CHEST || go->HasFlag(GO_FLAG_INTERACT_COND))
+    if (goInfo->type != GAMEOBJECT_TYPE_CHEST)
         return false;
 
     LockEntry const* lock = sLockStore.LookupEntry(goInfo->GetLockId());
@@ -2448,6 +2455,10 @@ static bool IsGatheringChest(GameObject const* go)
         return false;
 
     auto isGatheringLockType = [](int32 lockType) { return lockType == LOCKTYPE_HERBALISM || lockType == LOCKTYPE_MINING; };
+    for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        if (lock->Type[i] == LOCK_KEY_SKILL && lock->Index[i] == LOCKTYPE_OPEN_KNEELING)
+            return false;
+
     for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
     {
         if (lock->Type[i] == LOCK_KEY_SKILL && isGatheringLockType(lock->Index[i]))
@@ -2470,7 +2481,7 @@ bool GameObject::HasConditionalInteraction() const
     if (GetGoType() != GAMEOBJECT_TYPE_AURA_GENERATOR && GetGOInfo()->GetConditionID1())
         return true;
 
-    if (sObjectMgr->IsGameObjectForQuests(GetEntry()) && !IsGatheringChest(this))
+    if (sObjectMgr->IsGameObjectForQuests(GetEntry()) && !IsGatheringChest(GetGOInfo()))
         return true;
 
     return false;
@@ -2516,7 +2527,7 @@ bool GameObject::ActivateToQuest(Player const* target) const
                 return false;
 
             // a herb or ore node is not a quest object because of a quest item in its loot (see IsGatheringChest)
-            if (IsGatheringChest(this))
+            if (IsGatheringChest(GetGOInfo()))
                 return true;
 
             // Excavation Tools also drops the item that offers quest 86613.
@@ -2981,6 +2992,11 @@ void GameObject::Use(Unit* user, bool ignoreCastInProgress /*= false*/)
             // Send loot
             if (Loot* loot = GetLootForPlayer(player))
                 player->SendLoot(*loot);
+            // A consumable chest that holds no loot at all (booby-trapped Shellfish Traps 176635, Warpwood Pods, Supply Crate 176304)
+            // opens no loot window, so no loot release ever despawns it: it stayed open and clickable with nothing inside.
+            // Being used is all it does, so it goes now, as a looted chest does on release.
+            else if (info->IsDespawnAtAction() && !info->GetLootId() && !info->chest.chestPersonalLoot)
+                SetLootState(GO_JUST_DEACTIVATED);
             break;
         }
         case GAMEOBJECT_TYPE_TRAP:                          //6

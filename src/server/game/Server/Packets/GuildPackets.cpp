@@ -185,6 +185,20 @@ void GuildInviteByName::Read()
         _worldPacket >> *ArenaTeam;
 }
 
+WorldPacket const* GuildInviteDeclined::Write()
+{
+    _worldPacket << SizedString::BitsSize<6>(Name);
+    _worldPacket << SizedString::BitsSize<9>(Surname);
+    _worldPacket << Bits<1>(AutoDecline);
+    _worldPacket.FlushBits();
+
+    _worldPacket << uint32(VirtualRealmAddress);
+    _worldPacket << SizedString::Data(Name);
+    _worldPacket << SizedString::Data(Surname);
+
+    return &_worldPacket;
+}
+
 WorldPacket const* GuildInvite::Write()
 {
     // Classic 1.60 (live 70938 sniff 4, 2026-11-15): the inviter's surname (9 bit length) follows the name, like the other guild

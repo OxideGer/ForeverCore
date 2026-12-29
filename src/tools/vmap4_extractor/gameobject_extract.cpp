@@ -17,12 +17,12 @@
 
 #include "adtfile.h"
 #include "DB2CascFileSource.h"
-#include "Errors.h"
 #include "ExtractorDB2LoadInfo.h"
 #include "Memory.h"
 #include "StringConvert.h"
 #include "model.h"
 #include "StringFormat.h"
+#include "ToolStatus.h"
 #include "vmapexport.h"
 #include "VMapDefinitions.h"
 #include <CascLib.h>
@@ -44,15 +44,20 @@ ExtractedModelData const* ExtractSingleModel(std::string& fname)
     fname = GetPlainName(fname);
     NormalizeFileName(fname);
 
-    auto [model, shouldExtract] = BeginModelExtraction(fname);
+    auto [model, shouldExtract] = BeginModelExtraction(fname, false);
     if (!shouldExtract)
     {
+        // a damaged WMO can name itself or another WMO as its doodad: waiting for that one could wait forever
+        if (model->IsWmo)
+            return nullptr;
+
         model->Wait();
         return model->State.load(std::memory_order::relaxed) == ExtractedModelData::Ok ? model : nullptr;
     }
 
     auto stateGuard = Trinity::make_unique_ptr_with_deleter<&ExtractedModelData::Fail>(model);
 
+    Trinity::ToolStatus::CurrentFile currentFile(originalName);
     Model mdl(originalName);
     if (!mdl.open())
         return nullptr;
@@ -97,20 +102,16 @@ void ExtractGameobjectModels()
     }
     catch (std::exception const& e)
     {
-        printf("Fatal error: Invalid GameObjectDisplayInfo.db2 file format!\n%s\n", e.what());
-        exit(1);
+        Trinity::ToolStatus::StopWithError(Trinity::ToolStatus::EXIT_UNEXPECTED,
+            Trinity::StringFormat("The game table GameObjectDisplayInfo.db2 could not be read: {}", e.what()).c_str());
     }
 
     std::string basepath = szWorkDirWmo;
     basepath += "/";
 
     std::string modelListPath = basepath + "temp_gameobject_models";
-    FILE* model_list = fopen(modelListPath.c_str(), "wb");
-    if (!model_list)
-    {
-        printf("Fatal error: Could not open file %s\n", modelListPath.c_str());
-        return;
-    }
+    Trinity::ToolStatus::OutputFile modelListFile(modelListPath);
+    FILE* model_list = modelListFile.get();
 
     fwrite(VMAP::RAW_VMAP_MAGIC, 1, 8, model_list);
 
@@ -141,9 +142,8 @@ void ExtractGameobjectModels()
         else if (header == "BLP2")
             continue;   // broken db2 data
         else
-            ABORT_MSG("%s header: 0x%X%X%X%X - " STRING_VIEW_FMT, fileName.c_str(),
-                uint32(headerRaw[3]), uint32(headerRaw[2]), uint32(headerRaw[1]), uint32(headerRaw[0]),
-                STRING_VIEW_FMT_ARG(header));
+            Trinity::ToolStatus::SkipFile(fileName, Trinity::StringFormat("neither a model nor a building, it starts with 0x{:02X}{:02X}{:02X}{:02X}",
+                uint8(headerRaw[0]), uint8(headerRaw[1]), uint8(headerRaw[2]), uint8(headerRaw[3])));
 
         if (result)
         {
@@ -154,8 +154,6 @@ void ExtractGameobjectModels()
             fwrite(fileName.c_str(), sizeof(char), path_length, model_list);
         }
     }
-
-    fclose(model_list);
 
     printf("Done!\n");
 }

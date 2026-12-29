@@ -1118,6 +1118,38 @@ namespace WorldPackets
             ObjectGuid TargetGUID;
         };
 
+        // Classic 1.60 live (2026-12-01..16, read to the last byte): a unit that comes into view while it is casting gets
+        // its cast bar back with these two, right after its auras
+        class ResumeCast final : public ServerPacket
+        {
+        public:
+            explicit ResumeCast() : ServerPacket(SMSG_RESUME_CAST, 16 + 8 + 16 + 16 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid CasterGUID;
+            SpellCastVisual Visual;
+            ObjectGuid CastID;
+            ObjectGuid Target;
+            int32 SpellID = 0;
+        };
+
+        class ResumeCastBar final : public ServerPacket
+        {
+        public:
+            explicit ResumeCastBar() : ServerPacket(SMSG_RESUME_CAST_BAR, 16 + 16 + 4 + 8 + 4 + 4 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Guid;
+            ObjectGuid Target;
+            int32 SpellID = 0;
+            SpellCastVisual Visual;
+            uint32 TimeRemaining = 0;
+            uint32 TotalTime = 0;
+            Optional<SpellChannelStartInterruptImmunities> InterruptImmunities;
+        };
+
         class SpellDelayed final : public ServerPacket
         {
         public:

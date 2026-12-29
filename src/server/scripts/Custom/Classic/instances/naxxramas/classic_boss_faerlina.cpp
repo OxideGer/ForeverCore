@@ -229,8 +229,28 @@ class classic_spell_faerlina_poison_bolt_volley : public SpellScript
     }
 };
 
+// 28732 - Widow's Embrace (Naxx, Naxxramas Worshipper)
+// The worshipper gives its life for Faerlina: effect 1 is a script effect on the caster, and VMaNGOS (SpellEffects.cpp,
+// case 28732) kills the caster there. TC has no handler, so a mind controlled worshipper lived on and could cast it again
+// and again, each cast taking Faerlina's enrage off.
+class classic_spell_naxx_widows_embrace : public SpellScript
+{
+    void HandleSacrifice(SpellEffIndex /*effIndex*/)
+    {
+        if (Unit* caster = GetCaster())
+            if (caster->IsAlive() && caster->GetTypeId() == TYPEID_UNIT)
+                caster->KillSelf();
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_naxx_widows_embrace::HandleSacrifice, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 void AddSC_classic_boss_faerlina()
 {
     RegisterCreatureAI(classic_boss_faerlina);
     RegisterSpellScript(classic_spell_faerlina_poison_bolt_volley);
+    RegisterSpellScript(classic_spell_naxx_widows_embrace);
 }

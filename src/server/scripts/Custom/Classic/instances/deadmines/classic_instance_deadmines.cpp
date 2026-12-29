@@ -218,12 +218,30 @@ public:
             if (go->GetEntry() == CDM_GO_DEFIAS_CANNON)
                 m_uiCannonGUID = go->GetGUID();
 
+            // A door comes back closed from its spawn row whenever its grid loads again (players far away for a few minutes, a wipe and
+            // the run back), while the boss behind it stays dead: open it again from the boss state, as cMaNGOS does
             if (go->GetEntry() == CDM_GO_DOOR1)
+            {
                 m_uiDoor1GUID = go->GetGUID();
+                if (GetBossState(CDM_ENC_RHAHKZOR) == DONE)
+                    go->SetGoState(GO_STATE_ACTIVE);
+            }
             if (go->GetEntry() == CDM_GO_DOOR2 && go->GetPositionX() > -291.0f && go->GetPositionX() < -290.0f)
+            {
                 m_uiDoor2GUID = go->GetGUID();
+                if (GetBossState(CDM_ENC_SNEED) == DONE)
+                    go->SetGoState(GO_STATE_ACTIVE);
+            }
             if (go->GetEntry() == CDM_GO_DOOR3 && go->GetPositionX() > -169.0f && go->GetPositionX() < -168.0f)
+            {
                 m_uiDoor3GUID = go->GetGUID();
+                if (GetBossState(CDM_ENC_GILNID) == DONE)
+                    go->SetGoState(GO_STATE_ACTIVE);
+            }
+            // the cannon can't be used twice, so a blown Iron Clad Door must stay blown (IN_PROGRESS too: the alarm step needs Mr. Smite's
+            // grid, and the event stays there when it isn't loaded)
+            if (go->GetEntry() == CDM_GO_IRON_CLAD && (m_auiEncounter[0] == DONE || m_auiEncounter[0] == IN_PROGRESS))
+                go->SetGoState(GO_STATE_DESTROYED);
 
             if (go->GetEntry() == CDM_GO_DMF_CHEST)
                 ClassicDeadminesSetGoVisible(go, false, false);

@@ -136,6 +136,8 @@ struct classic_boss_sapphiron : public ScriptedAI
         UnSummonWingBuffet();
         DeleteAndDispellIceBlocks();
         setHover(false, true);
+        me->SetReactState(REACT_AGGRESSIVE);   // he is passive in the air: a raid that died there met a boss that did not fight back
+        iceboltTargets.clear();
         SetCombatMovement(true);
 
         if (m_pInstance && m_pInstance->GetData(TYPE_SAPPHIRON) != DONE)

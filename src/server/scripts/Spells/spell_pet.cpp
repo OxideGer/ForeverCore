@@ -1648,7 +1648,8 @@ public:
  * 416189 "Warlock Pet Scaling" (20 effects) — flagged SPELL_ATTR4_OWNER_POWER_SCALING: every
  * amount is computed server-side from the owner's stats (BasePoints are all 0 except the
  * hunter's flat +50 max focus). Pets get the auras in Pet::LearnPetPassives; the amounts are
- * recomputed live whenever an owner stat moves (Player::Update* calls Pet::RecalculateOwnerScalingAuras).
+ * recomputed live whenever an owner stat moves (Player::Update* calls Pet::RecalculateOwnerScalingAuras), but for a hunter
+ * pet's health and attack power and a demon's armor, which stay as they were at the summon.
  * Coefficients verified on official are the conf defaults; unpublished ones stay conservative
  * behind Classic.PetGearScaling.* — see doc/forever-pet-scaling-plan.md for the effect table.
  */
@@ -1681,20 +1682,22 @@ class spell_forever_pet_scaling : public SpellScriptLoader
             }
 
             // +2 Health per owner Stamina — confirmed for hunter pets and warlock demons (Blizzard Nov 2 hotfix), raised by 25% on 8 Dec
-            // ("All Pet Health Scaling increased by 25%.", Pet::FOREVER_PET_HEALTH_MOD)
+            // ("All Pet Health Scaling increased by 25%.", Pet::FOREVER_PET_HEALTH_MOD). A hunter pet keeps the health and attack power it
+            // came out with until it is called again: 20 Aspect of the Hawk toggles, a gear swap and Stamina changes moved neither, its armor
+            // followed (wowsims/forever, MIT, docs/evidence EV-0072)
             void CalculateHealth(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
             {
-                canBeRecalculated = true;
+                canBeRecalculated = m_scriptSpellId == Pet::SPELL_FOREVER_WARLOCK_PET_SCALING;
                 if (Player* owner = GetOwnerPlayer())
                     amount += owner->GetStat(STAT_STAMINA) * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_STAM_HEALTH)
                         * Pet::FOREVER_PET_HEALTH_MOD;
             }
 
-            // hunter: 10% of the higher of melee / ranged attack power (verified)
-            // demon: % of the warlock's fire-or-shadow spell power (UNVERIFIED — WotLK-era default)
+            // hunter: 10% of the higher of melee / ranged attack power (verified), kept from the call on (see CalculateHealth)
+            // demon: 17% of the warlock's fire-or-shadow spell power (wowsims/forever, MIT, docs/evidence EV-0075, pet tooltip and logs)
             void CalculateAttackPower(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
             {
-                canBeRecalculated = true;
+                canBeRecalculated = m_scriptSpellId == Pet::SPELL_FOREVER_WARLOCK_PET_SCALING;
                 if (Player* owner = GetOwnerPlayer())
                 {
                     if (m_scriptSpellId == Pet::SPELL_FOREVER_WARLOCK_PET_SCALING)
@@ -1708,7 +1711,7 @@ class spell_forever_pet_scaling : public SpellScriptLoader
             // hunter: % of max(melee, ranged) attack power, the TBC/WotLK-style conversion that feeds
             // spell-damage pet abilities (Lightning Breath etc). Owner spellpower itself is confirmed not
             // to transfer. max() matches the AP slot above; ranged virtually always wins in practice.
-            // demon: % of fire-or-shadow spell power (legacy 0.15, matches the warlock minion table)
+            // demon: 10% of fire-or-shadow spell power (EV-0079: the warlock's own tooltip and the Sayaad's logged spell damage)
             void CalculateDamageDone(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
             {
                 canBeRecalculated = true;
@@ -1722,12 +1725,14 @@ class spell_forever_pet_scaling : public SpellScriptLoader
                 }
             }
 
-            // 30% of owner armor (verified); the armor slot is MOD_RESISTANCE with physical school mask
+            // 30% of the hunter's armor, 35% of the warlock's, Demon Armor included (EV-0075, EV-0078); the armor slot is MOD_RESISTANCE with
+            // physical school mask. A demon's is fixed at the summon (EV-0078: Demon Armor fell off, the Sayaad kept its 955), a hunter pet's follows
             void CalculateArmor(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
             {
-                canBeRecalculated = true;
+                canBeRecalculated = m_scriptSpellId == Pet::SPELL_FOREVER_HUNTER_PET_SCALING;
                 if (Player* owner = GetOwnerPlayer())
-                    amount += owner->GetArmor() * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_ARMOR);
+                    amount += owner->GetArmor() * sWorld->getFloatConfig(m_scriptSpellId == Pet::SPELL_FOREVER_WARLOCK_PET_SCALING
+                        ? CONFIG_CLASSIC_PET_SCALING_DEMON_ARMOR : CONFIG_CLASSIC_PET_SCALING_ARMOR);
             }
 
             // Fire/Frost/Nature/Shadow/Arcane slots, school picked from the effect's misc mask (UNVERIFIED — 0 until measured)
@@ -1743,12 +1748,19 @@ class spell_forever_pet_scaling : public SpellScriptLoader
                         }
             }
 
-            // the pet rolls the higher of the owner's melee / ranged +hit (verified, Forever merges them anyway)
+            // hunter: the higher of the owner's melee / ranged +hit (verified, Forever merges them anyway)
+            static float GetHunterHit(Player const* owner)
+            {
+                return std::max(owner->m_modMeleeHitChance, owner->m_modRangedHitChance) + owner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE);
+            }
+
+            // Blizzard's own rule for the other kind of hit, community bug tracker issue 394: 8% melee hit is worth 17% spell hit, so a demon
+            // swings with 8/17 of the warlock's spell hit and a tamed pet casts with 17/8 of the hunter's hit
             void CalculateMeleeHit(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
             {
                 canBeRecalculated = true;
                 if (Player* owner = GetOwnerPlayer())
-                    amount += (std::max(owner->m_modMeleeHitChance, owner->m_modRangedHitChance) + owner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE))
+                    amount += (m_scriptSpellId == Pet::SPELL_FOREVER_WARLOCK_PET_SCALING ? owner->m_modSpellHitChance * 8.0f / 17.0f : GetHunterHit(owner))
                         * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_HIT);
             }
 
@@ -1756,10 +1768,12 @@ class spell_forever_pet_scaling : public SpellScriptLoader
             {
                 canBeRecalculated = true;
                 if (Player* owner = GetOwnerPlayer())
-                    amount += owner->m_modSpellHitChance * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_HIT);
+                    amount += (m_scriptSpellId == Pet::SPELL_FOREVER_WARLOCK_PET_SCALING ? owner->m_modSpellHitChance : GetHunterHit(owner) * 17.0f / 8.0f)
+                        * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_HIT);
             }
 
-            // owner melee haste feeds the pet's swing timer (UNVERIFIED coefficient — pass-through default)
+            // owner melee haste feeds the pet's swing timer in full, ranged-only haste does not (EV-0302: Berserking 0.911, Rapid Fire 0.716,
+            // Quick Shots 1.000 of the pet's own swing); the warlock's cast speed feeds the Imp's
             void CalculateMeleeHaste(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
             {
                 canBeRecalculated = true;
@@ -1774,10 +1788,13 @@ class spell_forever_pet_scaling : public SpellScriptLoader
                     amount += (1.0f - *owner->m_unitData->ModCastingSpeed) * 100.0f * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_HASTE);
             }
 
-            // 100% of the higher melee/ranged crit (verified — the Oct 15 official change)
+            // 100% of the higher melee/ranged crit (verified — the Oct 15 official change). A demon's swings take none of the warlock's: the live
+            // field of an Imp stays 0 beside a spell crit of 6 to 16%, and a Succubus' swings made 0.7% crits (wowsims/forever, MIT, EV-0081)
             void CalculateMeleeCrit(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
             {
                 canBeRecalculated = true;
+                if (m_scriptSpellId == Pet::SPELL_FOREVER_WARLOCK_PET_SCALING)
+                    return;
                 if (Player* owner = GetOwnerPlayer())
                     amount += std::max(*owner->m_activePlayerData->CritPercentage, *owner->m_activePlayerData->RangedCritPercentage)
                         * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_CRIT);
@@ -1805,11 +1822,16 @@ class spell_forever_pet_scaling : public SpellScriptLoader
                     amount += owner->GetStat(STAT_INTELLECT) * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_DEMON_INT);
             }
 
+            // mana every 5 seconds: 30% of the warlock's intellect for the Imp, 10% for the other demons (EV-0080: "Increased by 30% / 10% of
+            // Master's Intellect" on the pet pane, Imp 33 and Voidwalker and Sayaad 11 at 110 intellect)
             void CalculateDemonManaRegen(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
             {
                 canBeRecalculated = true;
                 if (Player* owner = GetOwnerPlayer())
-                    amount += owner->GetPowerRegen(POWER_MANA) * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_DEMON_REGEN);
+                {
+                    Pet const* pet = GetUnitOwner()->ToPet();
+                    amount += owner->GetStat(STAT_INTELLECT) * (pet && pet->IsPetImp() ? 0.3f : 0.1f);
+                }
             }
 
             void CalculateDemonHealingDone(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
@@ -1844,7 +1866,8 @@ class spell_forever_pet_scaling : public SpellScriptLoader
                 switch (m_scriptSpellId)
                 {
                     case Pet::SPELL_FOREVER_HUNTER_PET_SCALING:
-                        // EFFECT_15 (+50 max Focus) rides the db2 BasePoints untouched
+                        // EFFECT_15 states +50 max Focus, but no live pet has more than the client's own 100 (EV-0072, 490 pets)
+                        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_forever_pet_scaling_AuraScript::CalculateZeroAmount, EFFECT_15, SPELL_AURA_MOD_MAX_POWER);
                         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_forever_pet_scaling_AuraScript::CalculateZeroAmount, EFFECT_16, SPELL_AURA_593);
                         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_forever_pet_scaling_AuraScript::CalculateZeroAmount, EFFECT_17, SPELL_AURA_593);
                         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_forever_pet_scaling_AuraScript::CalculateDodge,      EFFECT_18, SPELL_AURA_MOD_DODGE_PERCENT);

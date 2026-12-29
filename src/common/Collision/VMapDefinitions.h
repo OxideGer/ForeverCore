@@ -31,6 +31,9 @@ namespace VMAP
 
     // defined in VMapManager.cpp currently...
     bool readChunk(FILE* rf, char *dest, const char *compare, uint32 len);
+
+    // false when the rest of the file is shorter than count elements: a damaged file must not make us ask for gigabytes of memory
+    bool fitsInFile(FILE* rf, uint64 count, uint64 elementSize);
 }
 
 #endif

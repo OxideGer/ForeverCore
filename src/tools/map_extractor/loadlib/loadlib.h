@@ -57,14 +57,19 @@ struct file_MWMO
 class FileChunk
 {
 public:
-    FileChunk(uint8* data_, uint32 size_) : data(data_), size(size_) { }
+    FileChunk(uint8* data_, uint32 size_, uint8 const* fileEnd_) : data(data_), size(size_), fileEnd(fileEnd_) { }
     ~FileChunk();
 
     uint8* data;
     uint32 size;
+    uint8 const* fileEnd;
 
+    /// Is this part, counted from the start of the chunk header, still inside the file?
+    bool Contains(uint64 offset, uint64 length) const { return offset + length <= uint64(fileEnd - data); }
+
+    /// nullptr when the file ends before the structure does
     template<class T>
-    T* As() const { return (T*)data; }
+    T* As() const { return Contains(0, sizeof(T)) ? (T*)data : nullptr; }
     void parseSubChunks();
     std::multimap<std::string_view, FileChunk> subchunks;
     FileChunk const* GetSubChunk(std::string_view name) const;
@@ -75,6 +80,7 @@ class ChunkedFile
 public:
     uint8  *data;
     uint32  data_size;
+    std::string name;
 
     uint8 *GetData()     { return data; }
     uint32 GetDataSize() { return data_size; }
@@ -85,6 +91,7 @@ public:
     bool loadFile(std::shared_ptr<CASC::Storage const> mpq, std::string const& fileName, bool log = true);
     bool loadFile(std::shared_ptr<CASC::Storage const> mpq, uint32 fileDataId, std::string const& description, bool log = true);
     void free();
+    bool readData(CASC::File* file);
 
     void parseChunks();
     std::multimap<std::string_view, FileChunk> chunks;

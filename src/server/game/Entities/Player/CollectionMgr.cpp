@@ -137,6 +137,7 @@ bool CollectionMgr::AddToy(uint32 itemId, bool isFavourite, bool hasFanfare)
     if (UpdateAccountToys(itemId, isFavourite, hasFanfare))
     {
         _owner->GetPlayer()->AddToy(itemId, GetToyFlags(isFavourite, hasFanfare).AsUnderlyingType());
+        _owner->GetPlayer()->SaveSoon();        // the item is used up, the toy is saved with the account
         return true;
     }
 
@@ -437,6 +438,7 @@ bool CollectionMgr::AddMount(uint32 spellId, MountStatusFlags flags, bool factio
             SendSingleMountUpdate(std::make_pair(spellId, flags));
         if (!player->HasSpell(spellId))
             player->LearnSpell(spellId, true);
+        player->SaveSoon();                     // the item is used up, the mount is saved with the account
     }
 
     return true;

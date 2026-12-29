@@ -98,6 +98,13 @@ namespace MMAP
     };
 
     extern std::unordered_map<uint32, MapEntry> sMapStore;
+
+    /// -1 for a map without parent and for one that is not in Map.db2. Does not change the store, the threads that build tiles read it
+    inline int32 GetParentMapId(uint32 mapId)
+    {
+        auto itr = sMapStore.find(mapId);
+        return itr != sMapStore.end() ? itr->second.ParentMapID : -1;
+    }
 }
 
 #endif

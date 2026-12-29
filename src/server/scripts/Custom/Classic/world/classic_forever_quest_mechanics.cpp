@@ -33,11 +33,11 @@
 //         266887.
 //   95602 Sickening Lights (Clubtoe, Riverglades): the Twilight Ritual Circles (262006, kill credit 272603 in their
 //         template) stand among the Twilight Ritualists; they do not fight back.
-//   95925 Mapping the Way Forward (Curator Thorius, The Shaper's Terrace): the Explorers' League Drawing Kit
-//         (1289422) used within 30 yards of a landmark draws it. The Pillar of Assimilation is the Titan Panel (Nanaya's
-//         pillar), the Achromatic Crystal the Archival Panel beside the Drained Crystal Fragment; the Western Gates, the
-//         Regrowth Vestibule and the Unearthed Stone Watcher are the other three Archival Panels (westmost, the green
-//         one, the high one).
+//   95925 Mapping the Way Forward (Curator Thorius, The Shaper's Terrace): the Explorers' League Cartographer's Kit
+//         (1289422) used within 30 yards of a landmark draws it. Each landmark has live's own kill credit marker
+//         (263458 Pillar of Assimilation, 263277 Achromatic Crystal, 263461 Western Gates, 263460 Regrowth Vestibule,
+//         263462 Unearthed Stone Watcher, spawned where live has them); the client spell reaches units of those
+//         entries within 30 yards.
 //   96303 Memory Mist (Thisalee Crow): Memory of the Mist (1292804) puts its aura on a nearby Wisp (273458; a condition
 //         picks them); the wisp is released (credit 264715) and drifts away. Nine wisps stand by the Ashen Soil.
 //   97010 Blind Vengeance (Maerion Thaelemaches): an Explosive Runeshard (1298707) that hits a Doomguard Xarkul (267439)
@@ -316,20 +316,17 @@ class classic_spell_forever_crystal_catalyst : public SpellScript
 ## 95925 Mapping the Way Forward: Explorers' League Drawing Kit 1289422
 ######*/
 
-struct ForeverShapersLandmark
+// live's kill credit markers, one at each landmark
+constexpr uint32 ForeverShapersLandmarks[] =
 {
-    uint32 GameObjectEntry;
-    uint32 Credit;
+    263458,     // "Pillar of Assimilation"
+    263277,     // "The Achromatic Crystal"
+    263461,     // "The Western Gates"
+    263460,     // "The Regrowth Vestibule"
+    263462,     // "The Unearthed Stone Watcher"
 };
 
-constexpr ForeverShapersLandmark ForeverShapersLandmarks[] =
-{
-    { 673851, 263458 },     // Titan Panel, on Nanaya's pillar: "Pillar of Assimilation"
-    { 673520, 263277 },     // Archival Panel beside the Drained Crystal Fragment: "The Achromatic Crystal"
-    { 672255, 263461 },     // westmost Archival Panel: "The Western Gates"
-    { 672256, 263460 },     // the green Archival Panel: "The Regrowth Vestibule"
-    { 650303, 263462 },     // the high Archival Panel: "The Unearthed Stone Watcher"
-};
+constexpr float SHAPERS_LANDMARK_RANGE = 30.0f;    // the spell's radius (index 10)
 
 constexpr uint32 QUEST_MAPPING_THE_WAY_FORWARD = 95925;
 
@@ -341,9 +338,9 @@ class classic_spell_forever_drawing_kit : public SpellScript
         if (!OnQuest(player, QUEST_MAPPING_THE_WAY_FORWARD))
             return;
 
-        for (ForeverShapersLandmark const& landmark : ForeverShapersLandmarks)
-            if (GameObject* go = player->FindNearestGameObject(landmark.GameObjectEntry, 30.0f))
-                player->KilledMonsterCredit(landmark.Credit, go->GetGUID());
+        for (uint32 marker : ForeverShapersLandmarks)
+            if (Creature* landmark = player->FindNearestCreature(marker, SHAPERS_LANDMARK_RANGE))
+                player->KilledMonsterCredit(marker, landmark->GetGUID());
     }
 
     void Register() override
@@ -562,16 +559,51 @@ class classic_spell_forever_blackthorne_ward : public AuraScript
 // The talk option and its text are live (menu 90260995, sql/custom/world/2026_12_11_42). The quest carries live's
 // "no credit for proxy" flag, so the recruit credit must name the miner; a bare SmartAI kill credit never counts.
 // A recruited miner leaves and is back 30 s later (INFERRED: live does not show what a recruited miner does).
+// In a fight the miner throws dynamite as live does: 10 casts in 12 live fights (live 1-16 Dec 2026), the first at
+// 0-14 s (middle half 3-12 s), then about every 14 s.
 enum RiseUp
 {
     QUEST_RISE_UP                   = 95432,
     MENU_OGRE_MINER_RECRUIT         = 90260995,
-    NPC_OGRE_MINER_RECRUITED_CREDIT = 260417
+    NPC_OGRE_MINER_RECRUITED_CREDIT = 260417,
+
+    SPELL_OGRE_MINER_THROW_DYNAMITE = 7978,
+    EVENT_OGRE_MINER_THROW_DYNAMITE = 1
 };
 
 struct classic_npc_forever_rise_up_ogre_miner : public ScriptedAI
 {
     classic_npc_forever_rise_up_ogre_miner(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_OGRE_MINER_THROW_DYNAMITE, 3s, 12s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            if (eventId == EVENT_OGRE_MINER_THROW_DYNAMITE)
+            {
+                DoCastVictim(SPELL_OGRE_MINER_THROW_DYNAMITE);
+                _events.Repeat(12s, 16s);
+            }
+        }
+    }
 
     bool OnGossipSelect(Player* player, uint32 menuId, uint32 /*gossipListId*/) override
     {
@@ -586,6 +618,9 @@ struct classic_npc_forever_rise_up_ogre_miner : public ScriptedAI
         me->DespawnOrUnsummon(2s, 30s);
         return true;
     }
+
+private:
+    EventMap _events;
 };
 
 void AddSC_classic_forever_quest_mechanics()

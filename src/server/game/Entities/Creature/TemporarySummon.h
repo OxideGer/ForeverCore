@@ -56,6 +56,16 @@ enum HunterHawkTalents : uint32
 // hunter who has them.
 constexpr float HUNTER_HAWK_LOG_TALENT_MULTIPLIER = 1.15f * 1.02f;
 
+// The hawk's share of its hunter's attack power, the attack power a point of damage per second takes (112 in the logs since the hotfix of
+// 4 December 2026, EV-0073) and the seconds its swing counts for, whatever its haste
+constexpr float HUNTER_HAWK_ATTACK_POWER_SHARE = 0.8f;
+constexpr float HUNTER_HAWK_ATTACK_POWER_PER_DPS = 112.0f * HUNTER_HAWK_LOG_TALENT_MULTIPLIER;
+constexpr float HUNTER_HAWK_SWING_SECONDS = 2.5f;
+
+// The vanilla SPELL_EFFECT_SUMMON_DEMON as the 1.60 client carries it: an uncontrolled demon at the warlock's side
+constexpr uint32 SUMMON_PROPERTIES_INFERNAL = 6632;     // Inferno 1122
+constexpr uint32 SUMMON_PROPERTIES_DOOMGUARD = 6875;    // Ritual of Doom Effect 18541, Bane of Doom Effect 18662
+
 struct SummonPropertiesEntry;
 
 class TC_GAME_API TempSummon : public Creature
@@ -165,8 +175,11 @@ class TC_GAME_API Guardian : public Minion
         int32 GetBonusDamage() const { return m_bonusSpellDamage; }
         float GetBonusStatFromOwner(Stats stat) const { return m_statFromOwner[stat]; }
         void SetBonusDamage(int32 damage);
+        void UpdateHunterHawkAttackTime();
         std::string GetDebugInfo() const override;
     protected:
+        void InitForeverPetWeapon(uint8 petlevel);
+
         int32   m_bonusSpellDamage;
         float   m_statFromOwner[MAX_STATS];
 };

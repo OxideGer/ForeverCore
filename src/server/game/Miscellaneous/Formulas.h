@@ -25,6 +25,8 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include <algorithm>
+#include <cmath>
 
 namespace Trinity
 {
@@ -54,7 +56,9 @@ namespace Trinity
     {
         inline float hk_honor_at_level_f(uint8 level, float multiplier = 1.0f)
         {
-            float honor = multiplier * level * 1.55f;
+            // Classic 1.60: the honor of one kill of a player of the same level, as the official realm pays it (live: 15 at level 60,
+            // 6 at 36, 5 at 35 for a solo kill; battleground bonus honor there comes in steps of 15 at level 60).
+            float honor = multiplier * std::max(0.0f, -0.53177f + 0.59357f * std::exp((level + 23.54042f) / 26.07859f));
             sScriptMgr->OnHonorCalculation(honor, level, multiplier);
             return honor;
         }
@@ -142,8 +146,8 @@ namespace Trinity
 
             // Classic 1.60 (vanilla, VMaNGOS Formulas.h): mobs of the player's level or higher give the player's base (5 * level + 45)
             // * (1 + 0.05 * diff, at most 4); lower mobs give (ZD + mob - player) / ZD of the player's base.
-            // Classic.ForeverKillXp: lower mobs give it of the LOWER MOB's own base instead. The Azeroth project (Sakhwoow/WoWForever,
-            // GPL-2) reports that 97 of 146 official Forever sniffed kills match this and 57 the vanilla one; the kills are not published.
+            // Classic.ForeverKillXp (default on): lower mobs give it of the LOWER MOB's own base instead, as live Forever does (13,700
+            // live open-world kills in EG Link, builds 70205-71619, all match it; first reported by the Azeroth project).
             float const playerBase = pl_level * 5.0f + 45.0f;
             float const lowerMobBase = sWorld->getBoolConfig(CONFIG_CLASSIC_FOREVER_KILL_XP) ? mob_level * 5.0f + 45.0f : playerBase;
             if (mob_level >= pl_level)
@@ -249,15 +253,20 @@ namespace Trinity
             }
             else
             {
+                // Classic 1.60 (WoW Forever): live sends 1.1 for two members in reward range, 1.2 for three, 1.3 for four and 1.4 for
+                // five (SMSG_LOG_XP_GAIN GroupBonus against the SMSG_PARTY_UPDATE member count, 4,000+ kills in 26 captures,
+                // 71139-71427). The Wrath table gave a pair no bonus and three 1.166.
                 switch (count)
                 {
                     case 0:
                     case 1:
-                    case 2:
                         rate = 1.0f;
                         break;
+                    case 2:
+                        rate = 1.1f;
+                        break;
                     case 3:
-                        rate = 1.166f;
+                        rate = 1.2f;
                         break;
                     case 4:
                         rate = 1.3f;

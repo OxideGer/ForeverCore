@@ -33,6 +33,7 @@ namespace Battlenet
     {
         TC_GAME_API AccountOpResult CreateBattlenetAccount(std::string email, std::string password, bool withGameAccount, std::string* gameAccountName);
         TC_GAME_API AccountOpResult ChangePassword(uint32 accountId, std::string newPassword);
+        TC_GAME_API void ForgetSavedLogins(uint32 accountId);    // new password: launchers have to sign in with it again
         TC_GAME_API bool CheckPassword(uint32 accountId, std::string password);
         TC_GAME_API AccountOpResult LinkWithGameAccount(std::string_view email, std::string_view gameAccountName);
         TC_GAME_API AccountOpResult UnlinkGameAccount(std::string_view gameAccountName);

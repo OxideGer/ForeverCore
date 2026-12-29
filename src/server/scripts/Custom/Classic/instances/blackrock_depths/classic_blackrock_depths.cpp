@@ -48,6 +48,7 @@
 #include "TemporarySummon.h"
 #include "WaypointDefines.h"
 #include "classic_blackrock_depths.h"
+#include "classic_respawn.h"
 #include "classic_script_text.h"
 #include <list>
 #include <vector>
@@ -276,13 +277,7 @@ struct classic_npc_grimstone : public EscortAI
         // T0.5 Challenge has been put down, summon Theldren and his random adds
         if (m_pInstance->GetData(DATA_THELDREN) == IN_PROGRESS)
         {
-            Player* challenger = ObjectAccessor::GetPlayer(*me, m_pInstance->GetGuidData(DATA_ARENA_CHALLENGER));
-            if (!challenger)
-            {
-                TC_LOG_ERROR("scripts", "[Blackrock Depths] Ring of Law challenger player not found!");
-                return;
-            }
-
+            // the fight goes on when the challenger has logged off meanwhile: without it the arena doors stayed shut on the rest
             ArenaChallenge = true;
 
             // Can spawn up to 5 creatures. One is guaranteed to be Theldren, a DPS warrior
@@ -644,7 +639,9 @@ public:
             }
 
             instance->SetData(TYPE_RING_OF_LAW, IN_PROGRESS);
-            player->SummonCreature(NPC_GRIMSTONE, 625.559f, -205.618f, -52.735f, 2.609f, TEMPSUMMON_DEAD_DESPAWN, 0s);
+            // The Ring of Law stays IN_PROGRESS while he lives and a later entry only wakes him: lost to a grid unload after a wipe,
+            // the arena could never be started again
+            ClassicKeepEventSummonLoaded(player->SummonCreature(NPC_GRIMSTONE, 625.559f, -205.618f, -52.735f, 2.609f, TEMPSUMMON_DEAD_DESPAWN, 0s));
 
             return false;
         }
@@ -1353,15 +1350,17 @@ struct classic_go_thunderbrew_laguer_keg : public GameObjectAI
         if (instance->GetData(TYPE_THUNDERBREW) == DONE)
             return false;
 
-        if (instance->GetData(TYPE_THUNDERBREW) == NOT_STARTED)
-            instance->SetData(TYPE_THUNDERBREW, IN_PROGRESS);
+        instance->SetGuidData(DATA_THUNDERBREW_KEG, me->GetGUID());
 
         if (instance->GetData(TYPE_THUNDERBREW) == DONE)
         {
-            // Summon Hurley Blackbreath
-            Creature* hurley = player->SummonCreature(NPC_HURLEY, 856.087f, -149.747f, -49.672f, 0.059f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 300s);
+            // Summon Hurley Blackbreath. He stays until he is killed: the kegs are done once (TYPE_THUNDERBREW DONE), so the
+            // 5 min out-of-combat despawn (VMaNGOS) after a wipe, or a grid unload, lost him for the rest of the instance, and his
+            // drop for Lost Thunderbrew Recipe with him.
+            Creature* hurley = player->SummonCreature(NPC_HURLEY, 856.087f, -149.747f, -49.672f, 0.059f, TEMPSUMMON_DEAD_DESPAWN, 0s);
             if (!hurley)
                 return true;
+            ClassicKeepEventSummonLoaded(hurley);
 
             // His SmartAI hides him when he appears (invisible, immune) and waits for data 1 1, the kegs' signal in the TC script:
             // then he shows himself, yells, runs path 76297 and turns attackable at its end (actionlist 953700). Without the signal
@@ -1411,15 +1410,18 @@ struct classic_go_relic_coffer_door : public GameObjectAI
         if (!instance)
             return true;
 
-        if (instance->GetData(TYPE_RELIC_COFFER) != IN_PROGRESS || instance->GetData(TYPE_RELIC_COFFER) != DONE)
-            instance->SetData(TYPE_RELIC_COFFER, IN_PROGRESS);
+        // Doomgrip comes when the twelfth different door opens, once
+        bool const wasDone = instance->GetData(TYPE_RELIC_COFFER) == DONE;
+        instance->SetGuidData(DATA_RELIC_COFFER_DOOR, me->GetGUID());
 
-        instance->SetData(TYPE_RELIC_COFFER, SPECIAL);
-
-        if (instance->GetData(TYPE_RELIC_COFFER) == DONE)
+        if (!wasDone && instance->GetData(TYPE_RELIC_COFFER) == DONE)
         {
-            if (Creature* creature = player->SummonCreature(RUINEPOIGNE_ENTRY, 819.45f, -348.96f, -50.49f, 0.35f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 300s))
+            // He stays until he is killed: the coffers open once (TYPE_RELIC_COFFER DONE) and only his death opens the Secret Safe
+            // (The Heart of the Mountain), so the 5 min out-of-combat despawn (VMaNGOS) after a wipe, or a grid unload, shut it
+            // for the rest of the instance.
+            if (Creature* creature = player->SummonCreature(RUINEPOIGNE_ENTRY, 819.45f, -348.96f, -50.49f, 0.35f, TEMPSUMMON_DEAD_DESPAWN, 0s))
             {
+                ClassicKeepEventSummonLoaded(creature);
                 // pCreature->MonsterYell("Ne les laissez pas s'emparer du Coeur de la montagne!!", 0, pPlayer);
                 creature->Yell("Don't let them take the moutain hearth!", LANG_UNIVERSAL, player);
                 creature->AI()->AttackStart(player);

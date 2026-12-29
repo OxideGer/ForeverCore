@@ -295,7 +295,7 @@ struct UnitAssistActionData : public IsUpdateFieldStructureTag, public HasChange
     void ClearChangesMask();
 };
 
-struct UnitData : public IsUpdateFieldStructureTag, public HasChangesMask<233>
+struct UnitData : public IsUpdateFieldStructureTag, public HasChangesMask<237>
 {
     UpdateField<bool, 0, 1> Field_314;
     UpdateField<std::vector<uint32>, 0, 2> StateWorldEffectIDs;
@@ -464,6 +464,12 @@ struct UnitData : public IsUpdateFieldStructureTag, public HasChangesMask<233>
     // Classic only: hunter pet training points, the two int16 after EmoteState (client bits 86/87; official 70291: 54 used of 105 on a level 21 pet)
     UpdateField<uint16, 64, 231> ClassicTrainingPointsUsed;
     UpdateField<uint16, 64, 232> ClassicTrainingPointsTotal;
+    // Classic only, owner only, client 70425 and later: what the pet's character sheet shows, GetPetSpellBonusDamage(), GetPetHitChanceModifier()
+    // (the pet's own, the client adds the owner's hit) and GetPetCritChance() (melee, spell); client bits 100..103
+    UpdateField<int32, 96, 233> ClassicPetSpellBonusDamage;
+    UpdateField<float, 96, 234> ClassicPetHitChanceModifier;
+    UpdateField<float, 96, 235> ClassicPetCritPercentage;
+    UpdateField<float, 96, 236> ClassicPetSpellCritPercentage;
 
     using OwnerObject = Unit;
     void WriteCreate(EnumFlag<UpdateFieldFlag> fieldVisibilityFlags, ByteBuffer& data, Player const* receiver, Unit const* owner) const;

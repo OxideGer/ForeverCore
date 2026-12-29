@@ -2037,7 +2037,7 @@ uint32 DB2Manager::GetEmptyAnimStateID() const
     return std::max<uint32>(sAnimationDataStore.GetNumRows(), classicEmptyAnimStateId);
 }
 
-void DB2Manager::InsertNewHotfix(uint32 tableHash, uint32 recordId)
+void DB2Manager::InsertNewHotfix(uint32 tableHash, uint32 recordId, uint32 availableLocalesMask)
 {
     HotfixRecord hotfixRecord;
     hotfixRecord.TableHash = tableHash;
@@ -2047,7 +2047,7 @@ void DB2Manager::InsertNewHotfix(uint32 tableHash, uint32 recordId)
     // without this the record went out as Invalid and the client ignored the changed data (nothing used it with notifyClient
     // until Rate.Talent)
     hotfixRecord.HotfixStatus = HotfixRecord::Status::Valid;
-    hotfixRecord.AvailableLocalesMask = 0xDFF;
+    hotfixRecord.AvailableLocalesMask = availableLocalesMask;
 
     HotfixPush& push = _hotfixData[hotfixRecord.ID.PushID];
     push.Records.push_back(hotfixRecord);

@@ -51,6 +51,15 @@ void WorldPackets::Strings::ByteSize::Validate(std::string_view value, std::size
         OnInvalidArraySize(size, maxSize);
 }
 
+void WorldPackets::Strings::CharCount::Validate(std::string_view value, std::size_t maxChars)
+{
+    if (!utf8::is_valid(value.begin(), value.end()))
+        throw InvalidUtf8ValueException(value);
+
+    if (std::size_t chars = std::size_t(utf8::distance(value.begin(), value.end())); chars > maxChars)
+        OnInvalidArraySize(chars, maxChars);
+}
+
 void WorldPackets::Strings::Utf8::Validate(std::string_view value)
 {
     if (!utf8::is_valid(value.begin(), value.end()))

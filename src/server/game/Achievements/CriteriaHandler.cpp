@@ -713,6 +713,23 @@ void CriteriaHandler::UpdateCriteria(Criteria const* criteria, uint64 miscValue1
                 SetCriteriaProgress(criteria, reputation, referencePlayer);
             break;
         }
+        case CriteriaType::ReputationAmountGained:
+        {
+            // miscValue1 = faction, miscValue2 = reputation gained (after rates and caps). Accumulates every gain, not the
+            // highest standing (Classic 1.60 Legacy challenges "Master of Alterac Valley" etc. need 42000 gained with either side).
+            if (miscValue2)
+            {
+                SetCriteriaProgress(criteria, miscValue2, referencePlayer, PROGRESS_ACCUMULATE);
+                break;
+            }
+
+            // Retroactive check at login: reputation earned before this criterion was tracked counts as at least the current
+            // standing above neutral, so a character that is already exalted is not locked out of the challenge.
+            int32 reputation = referencePlayer->GetReputationMgr().GetReputation(sFactionStore.LookupEntry(criteria->Entry->Asset.FactionID));
+            if (reputation > 0)
+                SetCriteriaProgress(criteria, reputation, referencePlayer, PROGRESS_HIGHEST);
+            break;
+        }
         case CriteriaType::TotalExaltedFactions:
             SetCriteriaProgress(criteria, referencePlayer->GetReputationMgr().GetExaltedFactionCount(), referencePlayer);
             break;
@@ -1213,6 +1230,7 @@ bool CriteriaHandler::IsCompletedCriteria(Criteria const* criteria, uint64 requi
         case CriteriaType::LootItem:
         case CriteriaType::BankSlotsPurchased:
         case CriteriaType::ReputationGained:
+        case CriteriaType::ReputationAmountGained:
         case CriteriaType::TotalExaltedFactions:
         case CriteriaType::RollNeed:
         case CriteriaType::RollGreed:
@@ -1576,6 +1594,7 @@ bool CriteriaHandler::RequirementsSatisfied(Criteria const* criteria, uint64 mis
             break;
         }
         case CriteriaType::ReputationGained:
+        case CriteriaType::ReputationAmountGained:
             if (miscValue1 && miscValue1 != uint32(criteria->Entry->Asset.FactionID))
                 return false;
             break;
@@ -4579,6 +4598,7 @@ inline bool IsCriteriaTypeStoredByAsset(CriteriaType type)
         case CriteriaType::LootItem:
         case CriteriaType::RevealWorldMapOverlay:
         case CriteriaType::ReputationGained:
+        case CriteriaType::ReputationAmountGained:
         case CriteriaType::EquipItemInSlot:
         case CriteriaType::DeliverKillingBlowToClass:
         case CriteriaType::DeliverKillingBlowToRace:
@@ -4981,6 +5001,7 @@ std::span<CriteriaType const> CriteriaMgr::GetRetroactivelyUpdateableCriteriaTyp
         //CriteriaType::EarnTitle,  /*NYI*/
         CriteriaType::BankSlotsPurchased,
         CriteriaType::ReputationGained,
+        CriteriaType::ReputationAmountGained,
         CriteriaType::TotalExaltedFactions,
         //CriteriaType::CompleteQuestsInSort,  /*NYI*/
         CriteriaType::LearnSpellFromSkillLine,

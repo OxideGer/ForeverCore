@@ -64,9 +64,12 @@ void WorldSession::HandleLfgLeaveOpcode(WorldPackets::LFG::DFLeave& dfLeave)
     TC_LOG_DEBUG("lfg", "CMSG_DF_LEAVE {} in group: {} sent guid {}.",
         GetPlayerInfo(), group ? 1 : 0, dfLeave.Ticket.RequesterGuid.ToString());
 
+    // a player without a group leaves the queue for themselves only
+    if (!group)
+        sLFGMgr->LeaveLfg(GetPlayer()->GetGUID());
     // Check cheating - only leader can leave the queue
-    if (!group || group->GetLeaderGUID() == dfLeave.Ticket.RequesterGuid)
-        sLFGMgr->LeaveLfg(dfLeave.Ticket.RequesterGuid);
+    else if (group->GetLeaderGUID() == GetPlayer()->GetGUID())
+        sLFGMgr->LeaveLfg(group->GetLeaderGUID());
 }
 
 void WorldSession::HandleLfgProposalResultOpcode(WorldPackets::LFG::DFProposalResponse& dfProposalResponse)

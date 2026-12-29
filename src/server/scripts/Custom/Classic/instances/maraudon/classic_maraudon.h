@@ -33,6 +33,7 @@ enum ClassicMaraudonData : uint32
 
     NPC_MARA_SPEWED_LARVA               = 13533,
     NPC_MARA_CELEBRAS_REDEEMED          = 13716,
+    NPC_MARA_ZAETARS_SPIRIT             = 12238,   // summoned by Princess Theradras' death, starts quest 7066
 
     GO_MARA_HEALED_CELEBRIAN_VINE       = 178904,
     GO_MARA_VYLESTEM_VINE               = 178905,

@@ -26,7 +26,7 @@ class TC_GAME_API DB2HotfixGeneratorBase
 {
 public:
     static void LogMissingRecord(std::string const& storageName, uint32 recordId);
-    static void AddClientHotfix(uint32 tableHash, uint32 recordId);
+    static void AddClientHotfix(uint32 tableHash, uint32 recordId, uint32 availableLocalesMask = 0xDFF);
 };
 
 template<class T>

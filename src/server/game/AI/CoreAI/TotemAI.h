@@ -35,5 +35,6 @@ class TC_GAME_API TotemAI : public NullCreatureAI
 
     private:
         ObjectGuid _victimGUID;
+        Milliseconds _attackDelay;
 };
 #endif

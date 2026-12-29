@@ -55,11 +55,28 @@ void WorldSession::HandleTraitsCommitConfig(WorldPackets::Traits::TraitsCommitCo
         return entryItr != config.Entries.end() ? &*entryItr : nullptr;
     };
 
+    auto existingConfigHasEntry = [existingConfig](UF::TraitEntry const& entry)
+    {
+        return existingConfig->Entries.FindIndexIf([&entry](UF::TraitEntry const& existing)
+        {
+            return existing.TraitNodeID == entry.TraitNodeID && existing.TraitNodeEntryID == entry.TraitNodeEntryID;
+        }) >= 0;
+    };
+
+    bool hasAddedEntries = false;
     bool hasRemovedEntries = false;
     WorldPackets::Traits::TraitConfig newConfigState(*existingConfig);
     for (WorldPackets::Traits::TraitEntry const& newEntry : traitsCommitConfig.Config.Entries)
     {
         WorldPackets::Traits::TraitEntry* traitEntry = findEntry(newConfigState, newEntry.TraitNodeID, newEntry.TraitNodeEntryID);
+        if (newEntry.Rank < 0 || (!traitEntry && !TraitMgr::IsEntryOfConfigTrees(newConfigState, newEntry)))
+        {
+            TC_LOG_DEBUG("entities.player", "Player {} talent/trait config {} commit rejected: node {} entry {} rank {}",
+                _player->GetName(), configId, newEntry.TraitNodeID, newEntry.TraitNodeEntryID, newEntry.Rank);
+            SendPacket(WorldPackets::Traits::TraitConfigCommitFailed(configId, 0, TALENT_FAILED_UNKNOWN).Write());
+            return;
+        }
+
         if (traitEntry && traitEntry->Rank > newEntry.Rank)
         {
             TraitNodeEntry const* traitNode = sTraitNodeStore.LookupEntry(newEntry.TraitNodeID);
@@ -125,8 +142,20 @@ void WorldSession::HandleTraitsCommitConfig(WorldPackets::Traits::TraitsCommitCo
                 });
         }
         else
-            newConfigState.Entries.emplace_back() = newEntry;
+        {
+            WorldPackets::Traits::TraitEntry& addedEntry = newConfigState.Entries.emplace_back(newEntry);
+            addedEntry.GrantedRanks = 0;    // set below
+            addedEntry.BonusRanks = 0;
+            hasAddedEntries = true;
+        }
     }
+
+    // the free ranks of an entry are worked out here, not taken from the request
+    if (hasAddedEntries)
+        for (UF::TraitEntry const& grantedEntry : TraitMgr::GetGrantedTraitEntriesForConfig(newConfigState, _player))
+            if (WorldPackets::Traits::TraitEntry* traitEntry = findEntry(newConfigState, grantedEntry.TraitNodeID, grantedEntry.TraitNodeEntryID))
+                if (!existingConfigHasEntry(grantedEntry))
+                    traitEntry->GrantedRanks = grantedEntry.GrantedRanks;
 
     TraitMgr::LearnResult validationResult = TraitMgr::ValidateConfigForCommit(newConfigState, _player);
     if (validationResult != TraitMgr::LearnResult::Ok)
@@ -143,7 +172,19 @@ void WorldSession::HandleTraitsCommitConfig(WorldPackets::Traits::TraitsCommitCo
     else if (UF::TraitConfig const* savedConfig = _player->GetTraitConfig(traitsCommitConfig.SavedLocalIdentifier))
         newConfigState.LocalIdentifier = savedConfig->LocalIdentifier;
 
-    _player->UpdateTraitConfig(std::move(newConfigState), traitsCommitConfig.SavedConfigID, needsCastTime);
+    // the changes are also written to a saved loadout: only to a stored one of the same specialization, never to a config in use
+    int32 savedConfigId = 0;
+    if (UF::TraitConfig const* savedConfig = _player->GetTraitConfig(traitsCommitConfig.SavedConfigID))
+        if (newConfigState.Type == TraitConfigType::Combat
+            && static_cast<TraitConfigType>(*savedConfig->Type) == TraitConfigType::Combat
+            && savedConfig->ChrSpecializationID == newConfigState.ChrSpecializationID
+            && savedConfig->ID != configId
+            && savedConfig->ID != int32(*_player->m_activePlayerData->ActiveCombatTraitConfigID)
+            && !EnumFlag(static_cast<TraitCombatConfigFlags>(*savedConfig->CombatConfigFlags)).HasFlag(TraitCombatConfigFlags::ActiveForSpec)
+            && !EnumFlag(static_cast<TraitCombatConfigFlags>(*savedConfig->CombatConfigFlags)).HasFlag(TraitCombatConfigFlags::SecondarySpec))
+            savedConfigId = savedConfig->ID;
+
+    _player->UpdateTraitConfig(std::move(newConfigState), savedConfigId, needsCastTime);
 }
 
 void WorldSession::HandleClassTalentsRequestNewConfig(WorldPackets::Traits::ClassTalentsRequestNewConfig& classTalentsRequestNewConfig)
@@ -151,7 +192,8 @@ void WorldSession::HandleClassTalentsRequestNewConfig(WorldPackets::Traits::Clas
     if (classTalentsRequestNewConfig.Config.Type != TraitConfigType::Combat)
         return;
 
-    if ((classTalentsRequestNewConfig.Config.CombatConfigFlags & TraitCombatConfigFlags::ActiveForSpec) != TraitCombatConfigFlags::None)
+    // the two spec groups are made by the server
+    if ((classTalentsRequestNewConfig.Config.CombatConfigFlags & (TraitCombatConfigFlags::ActiveForSpec | TraitCombatConfigFlags::SecondarySpec)) != TraitCombatConfigFlags::None)
         return;
 
     int64 configCount = std::ranges::count_if(_player->m_activePlayerData->TraitConfigs, [](UF::TraitConfig const& traitConfig)
@@ -178,6 +220,16 @@ void WorldSession::HandleClassTalentsRequestNewConfig(WorldPackets::Traits::Clas
 
     classTalentsRequestNewConfig.Config.ChrSpecializationID = AsUnderlyingType(_player->GetPrimarySpecialization());
     classTalentsRequestNewConfig.Config.LocalIdentifier = findFreeLocalIdentifier();
+    classTalentsRequestNewConfig.Config.SubTrees.clear();   // worked out by TraitMgr::ValidateConfig
+
+    for (WorldPackets::Traits::TraitEntry& entry : classTalentsRequestNewConfig.Config.Entries)
+    {
+        if (entry.Rank < 0 || !TraitMgr::IsEntryOfConfigTrees(classTalentsRequestNewConfig.Config, entry))
+            return;
+
+        entry.GrantedRanks = 0;                             // set below
+        entry.BonusRanks = 0;
+    }
 
     for (UF::TraitEntry const& grantedEntry : TraitMgr::GetGrantedTraitEntriesForConfig(classTalentsRequestNewConfig.Config, _player))
     {

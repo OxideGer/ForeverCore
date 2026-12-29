@@ -26,6 +26,7 @@
 #include "CharmInfo.h"
 #include "ClassicAutoShot.h"
 #include "ClassicOpcodes.h"
+#include "ClassicRankAura.h"
 #include "CollectionMgr.h"
 #include "CombatLogPackets.h"
 #include "Common.h"
@@ -2791,6 +2792,7 @@ void Spell::TargetInfo::PreprocessTarget(Spell* spell)
     // Reset damage/healing counter
     spell->m_damage = Damage;
     spell->m_healing = Healing;
+    spell->m_hitCrit = IsCrit;
 
     _spellHitTarget = nullptr;
     if (MissCondition == SPELL_MISS_NONE || (MissCondition == SPELL_MISS_BLOCK && !spell->GetSpellInfo()->HasAttribute(SPELL_ATTR3_COMPLETELY_BLOCKED)))
@@ -2842,6 +2844,7 @@ void Spell::TargetInfo::DoTargetSpellHit(Spell* spell, SpellEffectInfo const& sp
     // Reset damage/healing counter
     spell->m_damage = Damage;
     spell->m_healing = Healing;
+    spell->m_hitCrit = IsCrit;
 
     if (unit->IsAlive() != IsAlive && !spell->m_spellInfo->HasAttribute(SPELL_ATTR9_FORCE_CORPSE_TARGET))
         return;
@@ -2901,6 +2904,7 @@ void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
     // Reset damage/healing counter
     spell->m_damage = Damage;
     spell->m_healing = Healing;
+    spell->m_hitCrit = IsCrit;
 
     // Get original caster (if exist) and calculate damage/healing from him data
     // Skip if m_originalCaster not available
@@ -2962,7 +2966,10 @@ void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
 
             healInfo = std::make_unique<HealInfo>(caster, spell->unitTarget, addhealth, spell->m_spellInfo, spell->m_spellInfo->GetSchoolMask());
             caster->HealBySpell(*healInfo, IsCrit);
-            spell->unitTarget->GetThreatManager().ForwardThreatForAssistingMe(caster, float(healInfo->GetEffectiveHeal()) * 0.5f, spell->m_spellInfo);
+            // WoW Forever: Holy Light, Flash of Light and Holy Shock threaten for a quarter of the healing, other heals for half (wowsims/forever,
+            // MIT, docs/evidence EV-0057, EV-0058)
+            bool const paladinHeal = caster->IsPlayer() && spell->m_spellInfo->SpellFamilyName == SPELLFAMILY_PALADIN;
+            spell->unitTarget->GetThreatManager().ForwardThreatForAssistingMe(caster, float(healInfo->GetEffectiveHeal()) * (paladinHeal ? 0.25f : 0.5f), spell->m_spellInfo);
             spell->m_healing = healInfo->GetEffectiveHeal();
 
             procSpellType |= PROC_SPELL_TYPE_HEAL;
@@ -3306,6 +3313,45 @@ SpellMissInfo Spell::PreprocessSpellHit(Unit* unit, TargetInfo& hitInfo)
         else
             hitInfo.AuraDuration = Aura::CalcMaxDuration(m_spellInfo, origCaster, &m_powerCost);
 
+        // Giosys: Cone of Cold's limited-target bonus parameters are stored
+        // in the highest rank and shared by all five ranks.
+        if ((m_spellInfo->Id == 120 ||
+             m_spellInfo->Id == 8492 ||
+             m_spellInfo->Id == 10159 ||
+             m_spellInfo->Id == 10160 ||
+             m_spellInfo->Id == 10161) &&
+            !m_spellValue->Duration &&
+            hitInfo.AuraDuration > 0 &&
+            (hitInfo.EffectMask & (1 << EFFECT_0)))
+        {
+            SpellInfo const* bonusInfo =
+                sSpellMgr->GetSpellInfo(10161, GetCastDifficulty());
+
+            if (bonusInfo && bonusInfo->GetEffects().size() > EFFECT_4 &&
+                m_spellInfo->GetEffect(EFFECT_0).ApplyAuraName == SPELL_AURA_MOD_DECREASE_SPEED)
+            {
+                SpellEffectInfo const& count = bonusInfo->GetEffect(EFFECT_2);
+                SpellEffectInfo const& bonus = bonusInfo->GetEffect(EFFECT_3);
+                SpellEffectInfo const& duration = bonusInfo->GetEffect(EFFECT_4);
+
+                if (count.IsEffect(SPELL_EFFECT_DUMMY) &&
+                    bonus.IsEffect(SPELL_EFFECT_DUMMY) &&
+                    duration.IsEffect(SPELL_EFFECT_DUMMY))
+                {
+                    int32 const targetLimit = static_cast<int32>(count.BasePoints);
+                    int32 const targetIndex =
+                        GetUnitTargetIndexForEffect(unit->GetGUID(), EFFECT_0);
+
+                    if (targetIndex >= 0 && targetIndex < targetLimit &&
+                        bonus.BasePoints < 0.0f && duration.BasePoints > 0.0f)
+                    {
+                        hitInfo.AuraBasePoints[EFFECT_0] += bonus.BasePoints;
+                        hitInfo.AuraDuration += static_cast<int32>(duration.BasePoints * 1000.0f);
+                    }
+                }
+            }
+        }
+
         // Classic: a passive aura put on by an item lasts while the item is worn, even if its spell has a duration. The Green Tower's
         // equip spell 18097 (1% on being struck -> 17154) has a 30 s duration in the client data, so it fell off 30 s after equipping
         // and the shield never procced again (row 681, greentower-1211 r2). vMaNGOS makes the same aura permanent (SpellAuraHolder,
@@ -3639,6 +3685,7 @@ SpellCastResult Spell::prepare(SpellCastTargets const& targets, AuraEffect const
 
     if (!(_triggeredCastFlags & TRIGGERED_IGNORE_CAST_TIME))
         m_casttime = m_spellInfo->CalcCastTime(this);
+    ApplyClassicItemCastTime();
     m_casttime = CallScriptCalcCastTimeHandlers(m_casttime);
 
     SpellCastResult movementResult = SPELL_CAST_OK;
@@ -5799,8 +5846,12 @@ void Spell::TakePower()
 
         // Classic 1.60 (vanilla): paying mana starts the five second rule (Player::GetPowerRegen, ClassicManaRegen.h)
         if (cost.Power == POWER_MANA && cost.Amount > 0)
+        {
             if (Player* manaPlayer = unitCaster->ToPlayer())
                 manaPlayer->InterruptPowerRegen(POWER_MANA);
+            else if (Creature* manaCreature = unitCaster->ToCreature())
+                manaCreature->SetLastManaUse();
+        }
     }
 }
 
@@ -5958,7 +6009,7 @@ void Spell::TakeReagents()
 
     for (uint32 x = 0; x < MAX_SPELL_REAGENTS; ++x)
     {
-        if (m_spellInfo->Reagent[x] <= 0)
+        if (m_spellInfo->Reagent[x] <= 0 || m_spellInfo->ReagentCount[x] <= 0)
             continue;
 
         uint32 itemid = m_spellInfo->Reagent[x];
@@ -6018,6 +6069,10 @@ void Spell::HandleThreatSpells()
     if (!m_spellInfo->HasInitialAggro())
         return;
 
+    // Classic 1.60 (WoW Forever): a spell without a threat of its own adds none on top of its damage. The spell's level was added here (60 for
+    // every top rank Rend, Corruption or Frostbolt); on live Rend, Concussion Blow, Piercing Howl, Disarm, Challenging Shout and Battle Shout
+    // read 0 beside their damage (wowsims/forever, MIT, docs/evidence EV-0048, EV-0204, EV-0220), as in vanilla. Such a spell still puts its
+    // targets in combat with the caster below.
     float threat = 0.0f;
     if (SpellThreatEntry const* threatEntry = sSpellMgr->GetSpellThreatEntry(m_spellInfo->Id))
     {
@@ -6025,12 +6080,12 @@ void Spell::HandleThreatSpells()
             threat += threatEntry->apPctMod * unitCaster->GetTotalAttackPowerValue(BASE_ATTACK);
 
         threat += threatEntry->flatMod;
-    }
-    else if (!m_spellInfo->HasAttribute(SPELL_ATTR0_CU_NO_INITIAL_THREAT))
-        threat += m_spellInfo->SpellLevel;
 
-    // past this point only multiplicative effects occur
-    if (threat == 0.0f)
+        // past this point only multiplicative effects occur
+        if (threat == 0.0f)
+            return;
+    }
+    else if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_NO_INITIAL_THREAT))
         return;
 
     // since 2.0.1 threat from positive effects also is distributed among all targets, so the overall caused threat is at most the defined bonus
@@ -6058,7 +6113,9 @@ void Spell::HandleThreatSpells()
             if (!target->CanHaveThreatList())
                 continue;
 
-            target->GetThreatManager().AddThreat(unitCaster, threatToAdd, m_spellInfo, true);
+            // the caster's stance, form and threat auras raise it like damage threat: Heroic Strike's 145 are 313 in Defensive Stance with
+            // Defiance 3 (EV-0050, EV-0174, EV-0248)
+            target->GetThreatManager().AddFlatSpellThreat(unitCaster, threatToAdd, m_spellInfo);
         }
     }
     TC_LOG_DEBUG("spells", "Spell {}, added an additional {} threat for {} {} target(s)", m_spellInfo->Id, threat, IsPositive() ? "assisting" : "harming", uint32(m_UniqueTargetInfo.size()));
@@ -6349,6 +6406,13 @@ SpellCastResult Spell::CheckCast(bool strict, int32* param1 /*= nullptr*/, int32
 
         if (target != m_caster)
         {
+            // Classic 1.60: a class buff reaches a target at most 10 levels below the level of the spell. The cast drops to the highest rank
+            // that fits (Player::ExecutePendingSpellCastRequest); without one it fails (captures: 5,216 buffs of players on
+            // players, none below that line; Blessing of Kings, level 20, down to level 10 and never under it).
+            if (m_fromClient && !IsTriggered() && !m_CastItem && m_spellInfo->SpellFamilyName != SPELLFAMILY_GENERIC && m_caster->IsFriendlyTo(target)
+                && !m_spellInfo->GetAuraRankForLevel(target->GetLevelForTarget(m_caster)))
+                return SPELL_FAILED_LOWLEVEL;
+
             // Must be behind the target
             if ((m_spellInfo->HasAttribute(SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET)) && target->HasInArc(static_cast<float>(M_PI), m_caster))
                 return SPELL_FAILED_NOT_BEHIND;
@@ -6455,6 +6519,11 @@ SpellCastResult Spell::CheckCast(bool strict, int32* param1 /*= nullptr*/, int32
                 return SPELL_FAILED_REQUIRES_SPELL_FOCUS;
         }
     }
+
+    if (m_spellInfo->MinFactionID && !IsTriggered())
+        if (Player const* playerCaster = m_caster->ToPlayer())
+            if (playerCaster->GetReputationRank(m_spellInfo->MinFactionID) < ReputationRank(m_spellInfo->MinReputation))
+                return SPELL_FAILED_REPUTATION;
 
     SpellCastResult castResult = SPELL_CAST_OK;
 
@@ -6824,6 +6893,10 @@ SpellCastResult Spell::CheckCast(bool strict, int32* param1 /*= nullptr*/, int32
                 {
                     lockId = go->GetGOInfo()->GetLockId();
                     if (!lockId)
+                        return SPELL_FAILED_BAD_TARGETS;
+
+                    // the client gives no way to click these
+                    if (go->HasFlag(GO_FLAG_NOT_SELECTABLE) && !IsTriggered())
                         return SPELL_FAILED_BAD_TARGETS;
 
                     if (go->GetGOInfo()->GetNotInCombat() && m_caster->ToUnit()->IsInCombat())
@@ -7350,11 +7423,19 @@ SpellCastResult Spell::CheckCast(bool strict, int32* param1 /*= nullptr*/, int32
             && (approximateAuraEffectMask & (1 << spellEffectInfo.EffectIndex))
             && !m_spellInfo->IsTargetingArea())
             if (Unit* target = m_targets.GetUnitTarget())
-                if (!target->IsHighestExclusiveAuraEffect(m_spellInfo, spellEffectInfo.ApplyAuraName,
+                if (!target->IsHighestExclusiveAuraEffect(m_spellInfo, spellEffectInfo.ApplyAuraName, spellEffectInfo.MiscValue,
                     spellEffectInfo.CalcValue(m_caster, &m_spellValue->EffectBasePoints[spellEffectInfo.EffectIndex], nullptr, nullptr, m_castItemEntry, m_castItemLevel),
                     approximateAuraEffectMask, false))
                     return SPELL_FAILED_AURA_BOUNCED;
     }
+
+    // Classic 1.60 (WoW Forever): a damage or healing over time spell is refused while a higher rank of it from the same caster is up
+    if (!IsTriggered() && ClassicRankAura::IsOnlyPeriodic(m_spellInfo))
+        if (Unit const* target = m_targets.GetUnitTarget())
+            for (auto const& [_, aura] : target->GetOwnedAuras())
+                if (aura->GetCasterGUID() == m_caster->GetGUID()
+                    && ClassicRankAura::IsLowerPeriodicRank(m_spellInfo, aura->GetSpellInfo(), sWorld->GetDefaultDbcLocale()))
+                    return SPELL_FAILED_AURA_BOUNCED;
 
     // check trade slot case (last, for allow catch any another cast problems)
     if (m_targets.GetTargetMask() & TARGET_FLAG_TRADE_ITEM)
@@ -7743,6 +7824,12 @@ bool Spell::CanAutoCast(Unit* target)
         if (GetSpellInfo()->GetExplicitTargetMask() & TARGET_FLAG_DEST_LOCATION)
             return true;
         SelectSpellTargets();
+        // WoW Forever: a tamed pet holds an ability that reaches several enemies (Swipe, Savage Rend, Mine!) while it would hit only one: at one
+        // enemy they went out at a tenth of their even share (wowsims/forever, MIT, docs/evidence EV-0187)
+        if (m_spellInfo->MaxAffectedTargets > 1 && m_UniqueTargetInfo.size() < 2 && !m_spellInfo->IsPositive())
+            if (Unit const* pet = m_caster->ToUnit(); pet && pet->IsHunterPet())
+                return false;
+
         //check if among target units, our WANTED target is as well (->only self cast spells return false)
         for (auto ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
             if (ihit->TargetGUID == targetguid)
@@ -8058,7 +8145,8 @@ SpellCastResult Spell::CheckItems(int32* param1 /*= nullptr*/, int32* param2 /*=
         {
             for (uint32 i = 0; i < MAX_SPELL_REAGENTS; i++)
             {
-                if (m_spellInfo->Reagent[i] <= 0)
+                // Forever: about 30 tailoring recipes keep a reagent live has taken away with a count of 0; it is not needed
+                if (m_spellInfo->Reagent[i] <= 0 || m_spellInfo->ReagentCount[i] <= 0)
                     continue;
 
                 uint32 itemid    = m_spellInfo->Reagent[i];
@@ -8548,10 +8636,10 @@ void Spell::Delayed() // only called in DealDamage()
     if (!unitCaster)
         return;
 
-    // Classic 1.60 (vanilla, wowsims/forever): every damaging hit pushes the cast back 500 ms, with no cap on the number of hits (the
-    // two-hit cap is a Wrath rule); the cast never goes back past its full cast time (below)
-    //check pushback reduce
-    int32 delaytime = 500;                                  // spellcasting delay is normally 500ms
+    // WoW Forever: the first hit that pushes a cast back delays it 1.0 s, each later one 0.2 s less, down to 0.2 s for every further hit, with
+    // no cap on the number of hits; the cast never goes back past its full cast time (below), and a hit that this shortens still counts
+    // (combat logs, wowsims/forever, MIT, docs/evidence EV-0240)
+    int32 delaytime = std::max(1000 - 200 * int32(m_pushbackCount), 200);
 
     float delayReduce = 100.0f;                             // must be initialized to 100 for percent modifiers
     if (Player* player = unitCaster->GetSpellModOwner())
@@ -8561,6 +8649,9 @@ void Spell::Delayed() // only called in DealDamage()
         return;
 
     AddPct(delaytime, -delayReduce);
+
+    if (m_pushbackCount < 4)
+        ++m_pushbackCount;
 
     if (m_timer + delaytime > m_casttime)
     {
@@ -8590,6 +8681,12 @@ void Spell::DelayedChannel()
     //check pushback reduce
     // should be affected by modifiers, not take the dbc duration.
     int32 duration = ((m_channelDuration > 0) ? m_channelDuration : m_spellInfo->GetDuration());
+
+    // Classic 1.60: Enigma Vestments 3 pieces 26127 "Your Blizzard spell has a 30% chance to be uninterruptible." (class script 4235; the
+    // chance is in the text alone): a hit has that chance not to shorten the channel
+    for (AuraEffect const* aurEff : unitCaster->GetAuraEffectsByType(SPELL_AURA_OVERRIDE_CLASS_SCRIPTS))
+        if (aurEff->GetMiscValue() == 4235 && aurEff->IsAffectingSpell(m_spellInfo) && roll_chance(30))
+            return;
 
     int32 delaytime = CalculatePct(duration, 25); // channeling delay is normally 25% of its time per hit
 
@@ -9209,6 +9306,7 @@ void Spell::DoEffectOnLaunchTarget(TargetInfo& targetInfo, float multiplier, Spe
 
     m_damage = 0;
     m_healing = 0;
+    m_hitCrit = targetInfo.IsCrit;
 
     HandleEffects(unit, nullptr, nullptr, nullptr, spellEffectInfo, SPELL_EFFECT_HANDLE_LAUNCH_TARGET);
 
@@ -9276,7 +9374,11 @@ void Spell::ResetCombatTimers()
 
     unitCaster->resetAttackTimer(BASE_ATTACK);
     if (unitCaster->haveOffhandWeapon())
+    {
+        // Classic 1.60 (WoW Forever): the off hand waits half a swing, so the two hands stay apart (wowsims/forever, MIT, docs/evidence EV-0334)
         unitCaster->resetAttackTimer(OFF_ATTACK);
+        unitCaster->setAttackTimer(OFF_ATTACK, unitCaster->getAttackTimer(OFF_ATTACK) / 2);
+    }
     unitCaster->resetAttackTimer(RANGED_ATTACK);
 }
 
@@ -9475,6 +9577,39 @@ SpellCastResult Spell::CallScriptCheckCastHandlers()
         script->_FinishScriptCall();
     }
     return retVal;
+}
+
+// Classic 1.60 (WoW Forever): items that shorten the casts of a kind of spell no spell family names; their equip aura is a dummy with the percent.
+void Spell::ApplyClassicItemCastTime()
+{
+    static constexpr uint32 SPELL_SMELTING_PANTS = 1291915;         // "Reduces the crafting time of Smelt Copper, Tin, Bronze, and Silver by 25%"
+    static constexpr uint32 SPELL_COOKIES_STIRRING_ROD = 1322312;   // "Increases your Cooking speed by 25%"
+    static constexpr uint32 SPELL_WHITEMANES_CHAPEAU = 1293540;     // "Reduces the cast time of spells and effects that revive targets by 20%"
+
+    Player const* player = m_caster->ToPlayer();
+    if (!player || m_casttime <= 0)
+        return;
+
+    switch (m_spellInfo->Id)
+    {
+        case 2657: // Smelt Copper
+        case 3304: // Smelt Tin
+        case 2659: // Smelt Bronze
+        case 2658: // Smelt Silver
+            if (AuraEffect const* pants = player->GetAuraEffect(SPELL_SMELTING_PANTS, EFFECT_0))
+                m_casttime -= CalculatePct(m_casttime, pants->GetAmountAsInt());
+            return;
+        default:
+            break;
+    }
+
+    if (AuraEffect const* rod = player->GetAuraEffect(SPELL_COOKIES_STIRRING_ROD, EFFECT_0))
+        if (m_spellInfo->HasEffect(SPELL_EFFECT_CREATE_ITEM) && m_spellInfo->IsAbilityOfSkillType(SKILL_COOKING))
+            m_casttime = int32(m_casttime * 100.0 / (100.0 + rod->GetAmountAsInt()));
+
+    if (AuraEffect const* chapeau = player->GetAuraEffect(SPELL_WHITEMANES_CHAPEAU, EFFECT_0))
+        if (m_spellInfo->HasEffect(SPELL_EFFECT_RESURRECT) || m_spellInfo->HasEffect(SPELL_EFFECT_RESURRECT_NEW))
+            m_casttime -= CalculatePct(m_casttime, chapeau->GetAmountAsInt());
 }
 
 int32 Spell::CallScriptCalcCastTimeHandlers(int32 castTime)

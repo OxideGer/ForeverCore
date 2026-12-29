@@ -733,10 +733,14 @@ class TC_GAME_API Quest
         std::vector<int32> const& GetRewardHouseRoomIds() const { return _rewardHouseRoomIDs; }
         std::vector<int32> const& GetRewardRewardHouseDecorIds() const { return _rewardHouseDecorIDs; }
         bool IsDaily() const { return (_flags & QUEST_FLAGS_DAILY) != 0; }
-        bool IsWeekly() const { return (_flags & QUEST_FLAGS_WEEKLY) != 0; }
+        // A quest the server resets on its own schedule and that leaves the log on the weekly reset (WoW Forever's In Demand quests at
+        // Pix Xizzix) carries no WEEKLY flag on the wire, but it repeats once a week.
+        bool IsResetWeeklyByScheduler() const { return _resetByScheduler && HasFlagEx(QUEST_FLAGS_EX_REMOVE_ON_WEEKLY_RESET); }
+        bool IsWeekly() const { return (_flags & QUEST_FLAGS_WEEKLY) != 0 || IsResetWeeklyByScheduler(); }
+        bool IsRemovedOnPeriodicReset() const { return HasFlagEx(QUEST_FLAGS_EX_REMOVE_ON_PERIODIC_RESET) || (IsWeekly() && HasFlagEx(QUEST_FLAGS_EX_REMOVE_ON_WEEKLY_RESET)); }
         bool IsMonthly() const { return (_specialFlags & QUEST_SPECIAL_FLAGS_MONTHLY) != 0; }
         bool IsSeasonal() const { return (_questSortID == -QUEST_SORT_SEASONAL || _questSortID == -QUEST_SORT_SPECIAL || _questSortID == -QUEST_SORT_LUNAR_FESTIVAL || _questSortID == -QUEST_SORT_MIDSUMMER || _questSortID == -QUEST_SORT_BREWFEST || _questSortID == -QUEST_SORT_LOVE_IS_IN_THE_AIR || _questSortID == -QUEST_SORT_NOBLEGARDEN) && !IsRepeatable(); }
-        bool IsDailyOrWeekly() const { return (_flags & (QUEST_FLAGS_DAILY | QUEST_FLAGS_WEEKLY)) != 0; }
+        bool IsDailyOrWeekly() const { return IsDaily() || IsWeekly(); }
         bool IsRaidQuest(Difficulty difficulty) const;
         bool IsAllowedInRaid(Difficulty difficulty) const;
         bool IsDFQuest() const { return (_specialFlags & QUEST_SPECIAL_FLAGS_DF_QUEST) != 0; }

@@ -33,6 +33,7 @@
 #include "ThreatManager.h"
 #include "World.h"
 #include "classic_script_text.h"
+#include <array>
 #include <list>
 
 namespace
@@ -797,10 +798,176 @@ private:
     uint32 _flashHealTimer;
 };
 
+/*#####
+ ## mob_HiveRegal_HunterKiller
+ ######*/
+
+// Field Duty (8731): Krug Skullsplit summons the Hunter-Killer by the hive, friendly. It walks up to the Orgrimmar Legion
+// camp, turns hostile there and attacks Krug, and the camp and the player kill it. Without this script it stood where it was
+// summoned until it despawned, so the event never completed and Krug never offered the quest turn-in again.
+enum HiveRegalHunterKiller
+{
+    SPELL_HK_THUNDERCLAP            = 15588,
+    SPELL_HK_CHARGE                 = 25821,
+    SPELL_HK_CLEAVE                 = 11427,
+    SPELL_HK_FRIGHTENING_SHRIEK     = 25815,
+
+    NPC_KRUG_SKULLSPLIT             = 15612,
+
+    FACTION_HUNTERKILLER_HOSTILE    = 14,
+
+    EVENT_HK_THUNDERCLAP            = 1,
+    EVENT_HK_CHARGE,
+    EVENT_HK_CLEAVE,
+    EVENT_HK_FRIGHTENING_SHRIEK
+};
+
+std::array<Position, 16> const HunterKillerWaypoints =
+{ {
+    { -7769.14f, 549.365f, -44.1111f, 0.868761f },
+    { -7762.88f, 564.709f, -45.9125f, 1.17899f },
+    { -7749.28f, 589.14f,  -47.1617f, 1.05334f },
+    { -7748.5f,  622.853f, -45.2946f, 0.982653f },
+    { -7730.37f, 643.343f, -46.7866f, 0.456442f },
+    { -7694.24f, 660.321f, -51.0377f, 0.441519f },
+    { -7674.25f, 671.264f, -50.4592f, 0.0841609f },
+    { -7655.01f, 671.601f, -47.9161f, 1.13424f },
+    { -7634.07f, 672.497f, -47.8617f, 0.0857299f },
+    { -7603.06f, 667.321f, -48.6429f, 6.0249f },
+    { -7571.59f, 665.263f, -48.3899f, 0.0480175f },
+    { -7562.58f, 687.328f, -49.9864f, 1.36749f },
+    { -7559.18f, 689.958f, -40.8654f, 1.44927f },
+    { -7555.3f,  692.953f, -30.7562f, 0.671711f },
+    { -7548.27f, 697.037f, -25.6632f, 1.09582f },
+    { -7547.07f, 706.949f, -17.7001f, 4.68419f }
+} };
+
+struct classic_mob_HiveRegal_HunterKiller : public ScriptedAI
+{
+    classic_mob_HiveRegal_HunterKiller(Creature* creature) : ScriptedAI(creature), _waypoint(0), _reachedCamp(false) { }
+
+    void JustAppeared() override
+    {
+        me->SetWalk(true);
+        me->GetMotionMaster()->MovePoint(_waypoint, HunterKillerWaypoints[_waypoint]);
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (_reachedCamp || type != POINT_MOTION_TYPE || pointId != _waypoint)
+            return;
+
+        if (++_waypoint < HunterKillerWaypoints.size())
+        {
+            me->GetMotionMaster()->MovePoint(_waypoint, HunterKillerWaypoints[_waypoint]);
+            return;
+        }
+
+        _reachedCamp = true;
+        me->SetFaction(FACTION_HUNTERKILLER_HOSTILE);
+        // If it evades from here on, it goes back to the camp, not to the hive.
+        me->SetHomePosition(me->GetPosition());
+        if (Creature* krug = me->FindNearestCreature(NPC_KRUG_SKULLSPLIT, 50.0f))
+            AttackStart(krug);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_HK_THUNDERCLAP, 17s);
+        _events.ScheduleEvent(EVENT_HK_CHARGE, 15s, 20s);
+        _events.ScheduleEvent(EVENT_HK_CLEAVE, 4s, 8s);
+        _events.ScheduleEvent(EVENT_HK_FRIGHTENING_SHRIEK, 5s, 10s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_HK_THUNDERCLAP:
+                    DoCastVictim(SPELL_HK_THUNDERCLAP);
+                    _events.Repeat(20s);
+                    break;
+                case EVENT_HK_CHARGE:
+                    // Charges only a player that it has on its threat list, 5 to 30 yards away; it tries again until one is.
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, [this](Unit* unit)
+                        {
+                            return unit->GetTypeId() == TYPEID_PLAYER && me->IsInRange(unit, 5.0f, 30.0f);
+                        }))
+                    {
+                        DoCast(target, SPELL_HK_CHARGE);
+                        _events.Repeat(30s, 35s);
+                    }
+                    else
+                        _events.Repeat(1s);
+                    break;
+                case EVENT_HK_CLEAVE:
+                    DoCastVictim(SPELL_HK_CLEAVE);
+                    _events.Repeat(5s, 12s);
+                    break;
+                case EVENT_HK_FRIGHTENING_SHRIEK:
+                    DoCastVictim(SPELL_HK_FRIGHTENING_SHRIEK);
+                    _events.Repeat(58s, 63s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+    }
+
+private:
+    EventMap _events;
+    uint32 _waypoint;
+    bool _reachedCamp;
+};
+
+/*#####
+ ## npc_creeping_doom
+ ######*/
+
+// Creeping Doom (summoned by Solenor the Slayer's spell 23589): whoever hits it is put on Solenor's threat list, so a second
+// player who attacks the swarm instead of Solenor still makes Solenor vanish (he leaves when more than one enemy is on it).
+struct classic_npc_creeping_doom : public ScriptedAI
+{
+    classic_npc_creeping_doom(Creature* creature) : ScriptedAI(creature) { }
+
+    void DamageTaken(Unit* attacker, uint32& /*damage*/, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
+    {
+        if (!attacker)
+            return;
+
+        // The swarm is a wild summon (VMaNGOS asks for its owner), so Solenor is found as its summoner.
+        Unit* solenor = me->GetCharmerOrOwner();
+        if (!solenor && me->IsSummon())
+            solenor = me->ToTempSummon()->GetSummonerUnit();
+        if (solenor && solenor->IsAlive() && solenor->IsAIEnabled())
+            solenor->GetThreatManager().AddThreat(attacker, 0.0f, nullptr, true, true);
+    }
+};
+
 void AddSC_classic_silithus()
 {
     RegisterCreatureAI(classic_npc_solenor);
     RegisterCreatureAI(classic_npc_Geologist_Larksbane);
     RegisterCreatureAI(classic_npc_Krug_SkullSplit);
     RegisterCreatureAI(classic_npc_Shai);
+    RegisterCreatureAI(classic_mob_HiveRegal_HunterKiller);
+    RegisterCreatureAI(classic_npc_creeping_doom);
 }

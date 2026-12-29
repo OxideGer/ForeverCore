@@ -50,6 +50,8 @@ namespace
     std::unordered_map<ObjectGuid::LowType, AreaTriggerSpawn> _areaTriggerSpawnsBySpawnId;
     std::unordered_map<AreaTriggerId, AreaTriggerTemplate> _areaTriggerTemplateStore;
     std::unordered_map<AreaTriggerCreatePropertiesId, AreaTriggerCreateProperties> _areaTriggerCreateProperties;
+    // instance map -> (lowest spawn id, its teleport target), see GetInstanceEntranceFromSpawns
+    std::unordered_map<uint32, std::pair<ObjectGuid::LowType, WorldSafeLocsEntry const*>> _instanceEntranceFromSpawns;
 }
 
 void AreaTriggerDataStore::LoadAreaTriggerTemplates()
@@ -496,7 +498,44 @@ void AreaTriggerDataStore::LoadAreaTriggerSpawns()
         } while (templates->NextRow());
     }
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} areatrigger spawns in {} ms.", _areaTriggerSpawnsBySpawnId.size(), GetMSTimeDiffToNow(oldMSTime));
+    // A spawned trigger whose teleport action leads from its own map into an instance map is that instance's entrance. The lowest spawn
+    // id wins when several lead in, so the choice does not depend on load order.
+    _instanceEntranceFromSpawns.clear();
+    for (auto const& [spawnId, spawn] : _areaTriggerSpawnsBySpawnId)
+    {
+        AreaTriggerCreateProperties const* createProperties = GetAreaTriggerCreateProperties(spawn.Id);
+        if (!createProperties || !createProperties->Template)
+            continue;
+
+        for (AreaTriggerAction const& action : createProperties->Template->Actions)
+        {
+            if (action.ActionType != AREATRIGGER_ACTION_TELEPORT)
+                continue;
+
+            WorldSafeLocsEntry const* target = sObjectMgr->GetWorldSafeLoc(action.Param);
+            if (!target || target->Loc.GetMapId() == spawn.mapId)
+                continue;
+
+            MapEntry const* targetMap = sMapStore.LookupEntry(target->Loc.GetMapId());
+            if (!targetMap || !targetMap->IsDungeon())
+                continue;
+
+            auto [itr, inserted] = _instanceEntranceFromSpawns.try_emplace(targetMap->ID, spawnId, target);
+            if (!inserted && spawnId < itr->second.first)
+                itr->second = { spawnId, target };
+        }
+    }
+
+    TC_LOG_INFO("server.loading", ">> Loaded {} areatrigger spawns ({} instance entrances) in {} ms.", _areaTriggerSpawnsBySpawnId.size(),
+        _instanceEntranceFromSpawns.size(), GetMSTimeDiffToNow(oldMSTime));
+}
+
+WorldSafeLocsEntry const* AreaTriggerDataStore::GetInstanceEntranceFromSpawns(uint32 mapId) const
+{
+    if (auto const* entrance = Trinity::Containers::MapGetValuePtr(_instanceEntranceFromSpawns, mapId))
+        return entrance->second;
+
+    return nullptr;
 }
 
 AreaTriggerTemplate const* AreaTriggerDataStore::GetAreaTriggerTemplate(AreaTriggerId const& areaTriggerId) const

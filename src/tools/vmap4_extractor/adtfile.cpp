@@ -19,6 +19,7 @@
 #include "Common.h"
 #include "Memory.h"
 #include "StringFormat.h"
+#include "ToolStatus.h"
 #include "Util.h"
 #include "model.h"
 #include "vmapexport.h"
@@ -83,23 +84,16 @@ bool ADTFile::init(uint32 map_num, uint32 originalMapId)
 
     uint32 size;
     std::string dirname = Trinity::StringFormat("{}/dir_bin/{:04}", szWorkDirWmo, map_num);
-    auto dirfile = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(dirname.c_str(), "ab"));
-    if(!dirfile)
-    {
-        printf("Can't open dirfile!'%s'\n", dirname.c_str());
-        return false;
-    }
+    Trinity::ToolStatus::OutputFile dirfile(dirname, "ab");
 
     if (cacheable)
         dirfileCache = new std::vector<ADTOutputCache>();
 
-    while (!_file.isEof())
-    {
-        char fourcc[4];
-        _file.read(&fourcc,4);
-        _file.read(&size, 4);
-        std::ranges::reverse(fourcc);
+    Trinity::ToolStatus::CurrentFile currentFile(_file.getName());
 
+    char fourcc[4];
+    while (_file.readChunkHeader(fourcc, size))
+    {
         size_t nextpos = _file.getPos() + size;
 
         if (!memcmp(fourcc, "MMDX", 4))
@@ -148,8 +142,13 @@ bool ADTFile::init(uint32 map_num, uint32 originalMapId)
                     std::string fileName;
                     if (doodadDef.Flags & 0x40)
                         fileName = Trinity::StringFormat("FILE{:08X}.xxx", doodadDef.Id);
-                    else
+                    else if (doodadDef.Id < ModelInstanceNames.size())
                         fileName = ModelInstanceNames[doodadDef.Id];
+                    else
+                    {
+                        Trinity::ToolStatus::SkipFile(_file.getName(), "it places a model that is not in its list");
+                        continue;
+                    }
 
                     if (ExtractSingleModel(fileName))
                         Doodad::Extract(doodadDef, fileName.c_str(), map_num, originalMapId, dirfile.get(), dirfileCache);
@@ -171,8 +170,13 @@ bool ADTFile::init(uint32 map_num, uint32 originalMapId)
                     std::string fileName;
                     if (mapObjDef.Flags & 0x8)
                         fileName = Trinity::StringFormat("FILE{:08X}.xxx", mapObjDef.Id);
-                    else
+                    else if (mapObjDef.Id < WmoInstanceNames.size())
                         fileName = WmoInstanceNames[mapObjDef.Id];
+                    else
+                    {
+                        Trinity::ToolStatus::SkipFile(_file.getName(), "it places a building that is not in its list");
+                        continue;
+                    }
 
                     if (ExtractedModelData const* extracted = ExtractSingleWmo(fileName))
                     {
@@ -202,12 +206,7 @@ bool ADTFile::initFromCache(uint32 map_num, uint32 originalMapId)
         return true;
 
     std::string dirname = Trinity::StringFormat("{}/dir_bin/{:04}", szWorkDirWmo, map_num);
-    auto dirfile = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(dirname.c_str(), "ab"));
-    if (!dirfile)
-    {
-        printf("Can't open dirfile!'%s'\n", dirname.c_str());
-        return false;
-    }
+    Trinity::ToolStatus::OutputFile dirfile(dirname, "ab");
 
     for (ADTOutputCache const& cached : *dirfileCache)
     {

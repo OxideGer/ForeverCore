@@ -481,6 +481,7 @@ Rules::BidResult Mgr::Bid(Player* player, int32 marketId, uint64 copper)
     ++auction->Bids;
     auction->End = Rules::EndAfterBid(now, auction->End, int64(_config.ExtensionMinutes) * MINUTE);
     player->ModifyMoney(-int64(copper));
+    player->SaveSoon();
     player->SaveInventoryAndGoldToDB(trans);
     trans->PAppend("UPDATE blackmarket_auctions SET currentBid = {}, time = {}, numBids = {}, bidder = {} WHERE marketId = {}",
         auction->CurrentBid, int64(auction->End), auction->Bids, auction->Bidder, marketId);

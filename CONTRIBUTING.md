@@ -14,4 +14,4 @@ Thanks for helping! A few things make a fix easy to take in:
   [code style](https://trinitycore.atlassian.net/wiki/spaces/tc/pages/2130103/C+Development+Standards).
 - Code or data from another project: name it, and it must be GPL-2.0 compatible. Your name stays on your commit.
 
-Bugs go in the [issues](https://github.com/Karrz1/TrinityCore/issues). Questions: [Discord](https://discord.gg/eJt62dDh54).
+Bugs go in the [issues](https://github.com/Karrz1/ForeverCore/issues). Questions: [Discord](https://discord.gg/7kJH4YyvZf).

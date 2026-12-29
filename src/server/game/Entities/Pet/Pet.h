@@ -179,6 +179,8 @@ class TC_GAME_API Pet final : public Guardian
             SPELL_FOREVER_PET_AVOIDANCE       = 415431    // -50% AoE damage taken
         };
         void RecalculateOwnerScalingAuras();
+        void UpdateOwnerSheetFields();
+        void RegenerateFocus();
 
         // WoW Forever hotfixes, 8 Dec 2026 (Hunter and Warlock): "All Pet Base Health increased by 25%." and "All Pet Health Scaling
         // increased by 25%." No client data carries either (the -20% auto attack damage of the same note is effect 19/20 of the
@@ -229,6 +231,7 @@ class TC_GAME_API Pet final : public Guardian
         bool    m_loading;
         int32   m_pendingRevivePct = -1;                    // >= 0: Revive Pet waits for this load
         uint32  m_focusRegenTimer;
+        float   m_focusRegenFraction = 0.0f;                // the part of a point the last tick left over
         uint32  m_happinessTimer = HAPPINESS_LOSS_INTERVAL;
         uint32  m_loyaltyTimer = LOYALTY_TICK_INTERVAL;
         uint8   m_loyaltyLevel = REBELLIOUS;

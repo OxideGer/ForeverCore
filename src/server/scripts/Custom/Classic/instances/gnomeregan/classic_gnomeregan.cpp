@@ -294,8 +294,18 @@ struct classic_npc_blastmaster_emi_shortfuse : public EscortAI
     void JustDied(Unit* killer) override
     {
         EscortAI::JustDied(killer);
+        FailEvent();
+    }
 
-        if (!_instance)
+    // Her players died or left: EscortAI sends her away without a death, and the event must not stay in progress without her
+    void OnDespawn() override
+    {
+        FailEvent();
+    }
+
+    void FailEvent()
+    {
+        if (!_instance || _instance->GetData(TYPE_GRUBBIS) != IN_PROGRESS)
             return;
 
         _instance->SetData(TYPE_GRUBBIS, FAIL);
@@ -305,7 +315,8 @@ struct classic_npc_blastmaster_emi_shortfuse : public EscortAI
         if (_northernCaveInOpened)                          // close northern cave-in door
             _instance->DoUseDoorOrButton(_instance->GetGuidData(GO_CAVE_IN_NORTH));
 
-        for (ObjectGuid const& guid : _summonedMobGUIDs)
+        std::list<ObjectGuid> const summons = std::exchange(_summonedMobGUIDs, {});
+        for (ObjectGuid const& guid : summons)
         {
             if (Creature* summoned = me->GetMap()->GetCreature(guid))
                 summoned->DespawnOrUnsummon();

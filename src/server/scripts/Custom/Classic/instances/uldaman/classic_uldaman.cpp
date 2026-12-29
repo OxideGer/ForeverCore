@@ -189,10 +189,17 @@ struct classic_mob_annora : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override { }
 
-    void UpdateAI(uint32 /*diff*/) override
+    void UpdateAI(uint32 diff) override
     {
         if (!_isSpawned)
         {
+            if (_checkTimer > diff)
+            {
+                _checkTimer -= diff;
+                return;
+            }
+            _checkTimer = 1000;
+
             std::list<Creature*> escortList;
             _nbScorpion = 0;
 
@@ -216,6 +223,7 @@ struct classic_mob_annora : public ScriptedAI
 
 private:
     uint32 _nbScorpion;
+    uint32 _checkTimer = 1000;
     bool _isSpawned;
     bool _hidden;
 };

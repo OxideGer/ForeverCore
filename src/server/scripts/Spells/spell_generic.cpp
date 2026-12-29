@@ -28,6 +28,7 @@
 #include "Battleground.h"
 #include "BattlePetMgr.h"
 #include "CellImpl.h"
+#include "ClassicEngineering.h"
 #include "CommonPredicates.h"
 #include "Containers.h"
 #include "CreatureAI.h"
@@ -1980,7 +1981,7 @@ class spell_gen_gnomish_transporter : public SpellScript
 
     void HandleDummy(SpellEffIndex /* effIndex */)
     {
-        GetCaster()->CastSpell(GetCaster(), roll_chance(50) ? SPELL_TRANSPORTER_SUCCESS : SPELL_TRANSPORTER_FAILURE, true);
+        GetCaster()->CastSpell(GetCaster(), ClassicEngineering::RollFailure(GetCaster(), 50.0f) ? SPELL_TRANSPORTER_FAILURE : SPELL_TRANSPORTER_SUCCESS, true);
     }
 
     void Register() override

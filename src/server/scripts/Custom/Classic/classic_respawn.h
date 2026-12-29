@@ -95,4 +95,15 @@ inline uint32 ClassicRespawnDeadSpawns(Map* map, uint32 entry, Position const* c
     return ClassicRespawnDeadSpawns(map, std::vector<uint32>{ entry }, center, radius);
 }
 
+// Keeps a summoned event boss on its map until it dies or the event despawns it. TC deletes every summon in a grid that unloads
+// (GridUnload, GridCleanUpDelay 5 min with no player near); VMaNGOS kept them. A wipe and a long corpse run, or a group that
+// cleared elsewhere first, came back to an empty room while the instance still held the event as started or done, so nothing
+// summoned the boss again. An active object keeps its grid loaded for as long as it exists. Spawns are left alone: their grid
+// reload brings them back from the world data.
+inline void ClassicKeepEventSummonLoaded(Creature* creature)
+{
+    if (creature && creature->IsSummon())
+        creature->setActive(true);
+}
+
 #endif

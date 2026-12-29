@@ -64,7 +64,10 @@ enum ClassicWarriorRogueHunterTalents
     SPELL_WARRIOR_DEEP_WOUND_DAMAGE             = 412613,   // school damage of one tick
     SPELL_WARRIOR_FLURRY_BUFF                   = 12966,    // 3 charges of haste, the talent rank is the haste
     SPELL_WARRIOR_SWEEPING_STRIKES_STRIKE       = 12723,    // damage of the copied attack (base points: the damage)
-    SPELL_WARRIOR_SWEEPING_STRIKES_NORMALIZED   = 26654,
+    SPELL_WARRIOR_SWEEPING_STRIKES_NORMALIZED   = 26654,    // a main hand strike of its own, brought by Whirlwind and Execute
+    SPELL_WARRIOR_SWEEPING_STRIKES_OFF_HAND     = 462890,   // an off-hand strike of its own, brought by Whirlwind's off-hand strike
+    SPELL_WARRIOR_WHIRLWIND                     = 1680,
+    SPELL_WARRIOR_WHIRLWIND_OFF_HAND            = 462891,
     SPELL_WARRIOR_LAST_STAND_HEALTH             = 12976,    // +health aura, amount = 30% of the warrior's maximum health (set by the script)
     SPELL_WARRIOR_RETALIATION_STRIKE            = 20240,    // weapon strike on the attacker
     SPELL_WARRIOR_BERSERKER_RAGE                = 18499,
@@ -328,11 +331,17 @@ class classic_spell_warr_deep_wounds : public AuraScript
         float const averageWeaponDamage = (warrior->GetWeaponDamageRange(attType, MINDAMAGE) + warrior->GetWeaponDamageRange(attType, MAXDAMAGE)) * 0.5f;
         float total = averageWeaponDamage * float(aurEff->GetAmountAsInt()) / 100.0f;
         int32 const ticks = bleed->GetMaxDuration() / period;
-        if (AuraEffect const* running = victim->GetAuraEffect(SPELL_WARRIOR_DEEP_WOUND, EFFECT_0, warrior->GetGUID()))
+        if (AuraEffect* running = victim->GetAuraEffect(SPELL_WARRIOR_DEEP_WOUND, EFFECT_0, warrior->GetGUID()))
+        {
+            // the ticks keep the running bleed's timer (sim/warrior/talents_arms.go): started over with every crit, a warrior who crits more
+            // often than every 3 sec made a bleed that never ticked
             total += float(running->GetAmount()) * float(running->GetRemainingTicks());
+            running->ChangeAmount(std::max(1, int32(total / float(ticks))));
+            running->GetBase()->RefreshDuration();
+            return;
+        }
         int32 const perTick = std::max(1, int32(total / float(ticks)));
 
-        victim->RemoveAurasDueToSpell(SPELL_WARRIOR_DEEP_WOUND, warrior->GetGUID());
         warrior->CastSpell(victim, SPELL_WARRIOR_DEEP_WOUND, CastSpellExtraArgs(aurEff).AddSpellBP0(perTick));
     }
 
@@ -406,8 +415,16 @@ class classic_spell_warr_flurry_buff : public AuraScript
 {
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo(); spellInfo && !spellInfo->IsNextMeleeSwingSpell())
-            return false;
+        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
+        {
+            if (!spellInfo->IsNextMeleeSwingSpell())
+                return false;
+
+            // one charge for the whole cast, however many enemies a Cleave lands on
+            if (Spell const* swing = eventInfo.GetProcSpell())
+                if (swing->m_castId == std::exchange(_lastSwing, swing->m_castId))
+                    return false;
+        }
 
         Unit* warrior = GetTarget();
         switch (warrior->GetLastExtraAttackSpell())
@@ -425,6 +442,94 @@ class classic_spell_warr_flurry_buff : public AuraScript
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(classic_spell_warr_flurry_buff::CheckProc);
+    }
+
+    ObjectGuid _lastSwing;
+};
+
+// 1329555 - Reckless Swings (the buff, 4 charges): "Your next melee swings grant 5 Rage." The client proc flags name every melee ability, so
+// each hit of a Whirlwind or Bloodthirst took a charge and its rage. WoW Forever: a landed white swing spends one, a Heroic Strike or
+// Cleave one a cast, landed or not; Whirlwind, Bloodthirst and Hamstring none (wowsims/forever, MIT, docs/evidence EV-0138: 106 of 106
+// landed white swings, 0 of 22 missed ones, 0 of 78 Whirlwind hits).
+class classic_spell_warr_reckless_swings : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
+        {
+            if (spellInfo->Id == 8516 || spellInfo->Id == 10608 || spellInfo->Id == 10610)  // Windfury Totem's strike
+                return true;
+            if (!spellInfo->IsNextMeleeSwingSpell())
+                return false;
+
+            Spell const* swing = eventInfo.GetProcSpell();
+            return !swing || swing->m_castId != std::exchange(_lastSwing, swing->m_castId);
+        }
+
+        return (eventInfo.GetHitMask() & (PROC_HIT_MISS | PROC_HIT_DODGE | PROC_HIT_PARRY | PROC_HIT_EVADE | PROC_HIT_IMMUNE)) == 0;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_warr_reckless_swings::CheckProc);
+    }
+
+    ObjectGuid _lastSwing;
+};
+
+// 1289682 - Bloodthrill (talent): "Grants your Main Hand melee attacks against enemies afflicted by your Rend a $s1% chance to allow an
+// activation of Overpower." The client spell states a 100% proc chance and every melee hit, so each hit of either hand opened Overpower,
+// Rend or not. WoW Forever: main hand white swings, Heroic Strike and Cleave roll it, the other abilities do not (wowsims/forever, MIT,
+// docs/evidence EV-0056: 24 gains, and 0 of 200 off-hand swings).
+class classic_spell_warr_bloodthrill : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || damageInfo->GetAttackType() != BASE_ATTACK)
+            return false;
+
+        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo(); spellInfo && !spellInfo->IsNextMeleeSwingSpell())
+            return false;
+
+        Unit* victim = eventInfo.GetActionTarget();
+        if (!victim)
+            return false;
+
+        ObjectGuid const warrior = GetTarget()->GetGUID();
+        static constexpr std::array<uint32, 7> REND_RANKS = { 772, 6546, 6547, 6548, 11572, 11573, 11574 };
+        if (std::ranges::none_of(REND_RANKS, [&](uint32 rend) { return victim->HasAura(rend, warrior); }))
+            return false;
+
+        AuraEffect const* talent = GetEffect(EFFECT_0);
+        return talent && roll_chance(talent->GetAmount());
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_warr_bloodthrill::CheckProc);
+    }
+};
+
+// 1310316 - Master of Defense (talent): "Grants you a $m1% chance to generate ${$23602m1/10} Rage when you Dodge or Parry while a shield is
+// equipped." The client spell states a 100% proc chance and every hit taken: any blow gave the rage, shield or not. Its spell_proc row names
+// the dodge and the parry, the shield and the rank's chance are checked here.
+class classic_spell_warr_master_of_defense : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        Player const* warrior = GetTarget()->ToPlayer();
+        Item const* shield = warrior ? warrior->GetUseableItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) : nullptr;
+        if (!shield || shield->IsBroken() || shield->GetTemplate()->GetClass() != ITEM_CLASS_ARMOR || shield->GetTemplate()->GetSubClass() != ITEM_SUBCLASS_ARMOR_SHIELD)
+            return false;
+
+        AuraEffect const* talent = GetEffect(EFFECT_0);
+        return talent && roll_chance(talent->GetAmount());
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_warr_master_of_defense::CheckProc);
     }
 };
 
@@ -463,8 +568,13 @@ class classic_spell_warr_unbridled_wrath : public AuraScript
 };
 
 // 12292 - Sweeping Strikes: "Your next 5 melee attacks strike an additional nearby opponent." The client ability is a dummy aura with 5
-// charges; nothing was bound to it (the retail script is bound to 12328, which is Death Wish here). Each melee hit that does damage
-// uses a charge; the copy is 12723 with the damage of the attack, on a nearby enemy of the target when there is one.
+// charges. Each melee hit that does damage uses a charge when another enemy is in reach (VMaNGOS: no second target, no charge used).
+// WoW Forever (wowsims/forever, MIT, docs/evidence):
+// - the copy 12723 is the hit it copies, crit included, before the first target's armor: it pays the second target's armor and takes the
+//   warrior's damage bonuses once more (EV-0182, 20,650 pairs)
+// - Whirlwind brings one normalized main hand strike 26654 for the whole cast, one charge, however many enemies it hits (EV-0054, 43
+//   casts; EV-0213), and each landed off-hand Whirlwind strike brings an off-hand strike 462890 (EV-0216)
+// - Execute brings 26654 too (sim/warrior/talents_arms.go), not a copy of its damage
 class classic_spell_warr_sweeping_strikes : public AuraScript
 {
     bool Validate(SpellInfo const* spellInfo) override
@@ -480,8 +590,25 @@ class classic_spell_warr_sweeping_strikes : public AuraScript
         if (!damageInfo || !damageInfo->GetDamage())
             return false;
 
-        SpellInfo const* spellInfo = damageInfo->GetSpellInfo();
-        return !spellInfo || (spellInfo->Id != SPELL_WARRIOR_SWEEPING_STRIKES_STRIKE && spellInfo->Id != SPELL_WARRIOR_SWEEPING_STRIKES_NORMALIZED);
+        if (SpellInfo const* spellInfo = damageInfo->GetSpellInfo())
+        {
+            switch (spellInfo->Id)
+            {
+                case SPELL_WARRIOR_SWEEPING_STRIKES_STRIKE:
+                case SPELL_WARRIOR_SWEEPING_STRIKES_NORMALIZED:
+                case SPELL_WARRIOR_SWEEPING_STRIKES_OFF_HAND:
+                    return false;
+                case SPELL_WARRIOR_WHIRLWIND:
+                    if (Spell const* whirlwind = eventInfo.GetProcSpell(); whirlwind && whirlwind->m_castId == _lastWhirlwind)
+                        return false;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        _secondTarget = SelectSecondTarget(GetTarget(), eventInfo.GetActionTarget());
+        return _secondTarget != nullptr;
     }
 
     // Unit::SelectNearbyTarget, plus: "Sweeping Strikes will now ignore dead targets, and will ignore PvP enabled targets if you are not
@@ -517,12 +644,37 @@ class classic_spell_warr_sweeping_strikes : public AuraScript
         PreventDefaultAction();
 
         Unit* warrior = GetTarget();
-        Unit* other = SelectSecondTarget(warrior, eventInfo.GetActionTarget());
+        Unit* other = std::exchange(_secondTarget, nullptr);
         if (!other)
             return;
 
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        SpellInfo const* spellInfo = damageInfo->GetSpellInfo();
         CastSpellExtraArgs args(aurEff);
-        args.AddSpellBP0(eventInfo.GetDamageInfo()->GetDamage());
+        switch (spellInfo ? spellInfo->Id : 0)
+        {
+            case SPELL_WARRIOR_WHIRLWIND:
+                if (Spell const* whirlwind = eventInfo.GetProcSpell())
+                    _lastWhirlwind = whirlwind->m_castId;
+                warrior->CastSpell(other, SPELL_WARRIOR_SWEEPING_STRIKES_NORMALIZED, args);
+                return;
+            case SPELL_WARRIOR_EXECUTE_DAMAGE:
+                warrior->CastSpell(other, SPELL_WARRIOR_SWEEPING_STRIKES_NORMALIZED, args);
+                return;
+            case SPELL_WARRIOR_WHIRLWIND_OFF_HAND:
+                warrior->CastSpell(other, SPELL_WARRIOR_SWEEPING_STRIKES_OFF_HAND, args);
+                return;
+            default:
+                break;
+        }
+
+        // the hit before the first target's armor
+        static constexpr uint32 PROBE_DAMAGE = 100000;
+        float damage = float(damageInfo->GetDamage());
+        if (Unit::IsDamageReducedByArmor(SPELL_SCHOOL_MASK_NORMAL, spellInfo))
+            damage *= float(PROBE_DAMAGE) / std::max(Unit::CalcArmorReducedDamage(warrior, damageInfo->GetVictim(), PROBE_DAMAGE, spellInfo, damageInfo->GetAttackType()), 1u);
+
+        args.AddSpellBP0(int32(damage));
         warrior->CastSpell(other, SPELL_WARRIOR_SWEEPING_STRIKES_STRIKE, args);
     }
 
@@ -531,6 +683,9 @@ class classic_spell_warr_sweeping_strikes : public AuraScript
         DoCheckProc += AuraCheckProcFn(classic_spell_warr_sweeping_strikes::CheckProc);
         OnEffectProc += AuraEffectProcFn(classic_spell_warr_sweeping_strikes::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
+
+    Unit* _secondTarget = nullptr;
+    ObjectGuid _lastWhirlwind;
 };
 
 // 12975 - Last Stand: "Temporarily grants you 30% of your maximum health for 20 sec." The client spell is a dummy effect and the health aura
@@ -767,21 +922,21 @@ class classic_spell_warr_spearing_strike : public SpellScript
 // itself; effect 1 is a dummy that nothing read, so the closest enemy took no extra damage. The talent aura's effect 1 amount is the rank
 // value (TraitDefinitionEffectPoints curve 128138). Whirlwind hits up to $i enemies, picked at random when more stand in reach; the
 // closest one is always among them here, and its hit gets the bonus.
+// WoW Forever: with a weapon in the off hand every enemy also takes an off-hand strike, its own spell 462891 in the same millisecond, at the
+// off hand's normalized damage and with a hit and crit roll of its own; the closest enemy's bonus counts for both hands (wowsims/forever,
+// MIT, docs/evidence EV-0054: 97 casts by eight dual-wield warriors). Nothing in the client data casts 462891.
 class classic_spell_warr_improved_whirlwind_closest : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellEffect({ { SPELL_WARRIOR_IMPROVED_WHIRLWIND_CLASSIC, EFFECT_1 } });
+        return ValidateSpellInfo({ SPELL_WARRIOR_WHIRLWIND_OFF_HAND }) && ValidateSpellEffect({ { SPELL_WARRIOR_IMPROVED_WHIRLWIND_CLASSIC, EFFECT_1 } });
     }
 
-    bool Load() override
-    {
-        return GetCaster()->HasAura(SPELL_WARRIOR_IMPROVED_WHIRLWIND_CLASSIC);
-    }
-
-    void SelectClosest(std::list<WorldObject*>& targets)
+    void SelectTargets(std::list<WorldObject*>& targets)
     {
         _closest.Clear();
+        _targets.clear();
+
         WorldObject const* caster = GetCaster();
         WorldObject* closest = nullptr;
         float closestDist = 0.0f;
@@ -800,7 +955,7 @@ class classic_spell_warr_improved_whirlwind_closest : public SpellScript
             return;
 
         // The core trims an area list to the spell's target cap at random after this hook; trim it here with the closest kept, so the core
-        // trim has nothing left to drop.
+        // trim has nothing left to drop and the off hand strikes the same enemies.
         if (uint32 const maxTargets = GetSpellInfo()->MaxAffectedTargets; maxTargets && targets.size() > maxTargets)
         {
             targets.remove(closest);
@@ -808,23 +963,66 @@ class classic_spell_warr_improved_whirlwind_closest : public SpellScript
             targets.push_back(closest);
         }
         _closest = closest->GetGUID();
+        for (WorldObject const* target : targets)
+            _targets.push_back(target->GetGUID());
+    }
+
+    SpellEffectValue GetClosestBonus() const
+    {
+        AuraEffect const* talent = GetCaster()->GetAuraEffect(SPELL_WARRIOR_IMPROVED_WHIRLWIND_CLASSIC, EFFECT_1);
+        return talent ? talent->GetAmount() : SpellEffectValue(0);
     }
 
     void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
     {
-        if (!victim || victim->GetGUID() != _closest)
+        if (victim && victim->GetGUID() == _closest)
+            AddPct(pctMod, GetClosestBonus());
+    }
+
+    void HandleOffHand()
+    {
+        Player* warrior = GetCaster()->ToPlayer();
+        if (!warrior || !warrior->haveOffhandWeapon())
             return;
-        if (AuraEffect const* talent = GetCaster()->GetAuraEffect(SPELL_WARRIOR_IMPROVED_WHIRLWIND_CLASSIC, EFFECT_1))
-            AddPct(pctMod, talent->GetAmount());
+
+        for (ObjectGuid const& guid : _targets)
+        {
+            Unit* target = ObjectAccessor::GetUnit(*warrior, guid);
+            if (!target || !target->IsAlive())
+                continue;
+
+            CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+            args.SetTriggeringSpell(GetSpell());
+            if (guid == _closest)
+                args.SetCustomArg(GetClosestBonus());
+            warrior->CastSpell(target, SPELL_WARRIOR_WHIRLWIND_OFF_HAND, args);
+        }
     }
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_warr_improved_whirlwind_closest::SelectClosest, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_warr_improved_whirlwind_closest::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
         CalcDamage += SpellCalcDamageFn(classic_spell_warr_improved_whirlwind_closest::CalculateDamage);
+        AfterCast += SpellCastFn(classic_spell_warr_improved_whirlwind_closest::HandleOffHand);
     }
 
     ObjectGuid _closest;
+    std::vector<ObjectGuid> _targets;
+};
+
+// 462891 - Whirlwind's off-hand strike: Improved Whirlwind's bonus on the closest enemy, handed over by the Whirlwind above
+class classic_spell_warr_whirlwind_off_hand : public SpellScript
+{
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        if (SpellEffectValue const* closestBonus = std::any_cast<SpellEffectValue>(&GetSpell()->m_customArg))
+            AddPct(pctMod, *closestBonus);
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(classic_spell_warr_whirlwind_off_hand::CalculateDamage);
+    }
 };
 
 // 1290261 - Weaponmaster (warrior) and 13960 - Hack and Slash (rogue), Forever talents: "Gives your melee weapon attacks a benefit
@@ -1297,7 +1495,7 @@ class classic_spell_rog_offhand_poison : public SpellScript
         if (!offHand)
             return;
 
-        SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(offHand->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT));
+        SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(offHand->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT));
         if (!enchant)
             return;
 
@@ -1902,6 +2100,30 @@ class classic_spell_hun_mongoose_bite : public SpellScript
     }
 };
 
+// 28757 - Stalker's Ally (Cryptstalker Armor 4 pieces, 28756): "Increases Attack Power by $28758s1 for both you and your pet." The set aura
+// casts this empty dummy on the pet every 3 s. 28758 is a 4 s pet area aura, so the pet carries it and shares it with the hunter: both
+// have the attack power while the pet is out (wowsims/forever, MIT, sim/hunter/item_sets.go).
+class classic_spell_hun_stalkers_ally : public SpellScript
+{
+    static constexpr uint32 SPELL_HUNTER_STALKERS_ALLY_ATTACK_POWER = 28758;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_STALKERS_ALLY_ATTACK_POWER });
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        Unit* pet = GetHitUnit();
+        pet->CastSpell(pet, SPELL_HUNTER_STALKERS_ALLY_ATTACK_POWER, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_hun_stalkers_ally::HandleHit, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+    }
+};
+
 // Mend Pet (136, 3111, 3661, 3662, 13542, 13543, 13544) with 19572 Improved Mend Pet: "Gives your Mend Pet spell a $s1% chance of cleansing
 // $24406s1 Curse, Disease, Magic, or Poison effect from your pet each time it heals". The talent amount is a dummy. Behaviour from vMaNGOS
 // (GPL-2.0, periodic heal of Mend Pet): each heal tick rolls the amount and casts 24406 on the pet.
@@ -2107,7 +2329,8 @@ struct classic_npc_hunter_hawk : public CreatureAI
 private:
     bool Fightable(Unit* unit) const
     {
-        return unit->IsAlive() && me->IsValidAttackTarget(unit) && me->IsWithinDistInMap(unit, 60.0f);
+        // IsValidAttackTarget reads the enemy's map: an enemy that has left the world has none (Object.h GetMap assert)
+        return unit->IsInWorld() && unit->IsAlive() && me->IsValidAttackTarget(unit) && me->IsWithinDistInMap(unit, 60.0f);
     }
 
     // The hunter's enemy: the melee victim, else the target of the shot it repeats (Auto Shot sets no victim on the hunter), else the
@@ -2117,8 +2340,11 @@ private:
     {
         if (Unit* ownerVictim = owner->GetVictim(); ownerVictim && Fightable(ownerVictim))
             return ownerVictim;
+        // Look the shot's target up again by GUID: the spell keeps a raw pointer that only the hunter's own update refreshes, so after
+        // the enemy despawned (a summoned Skeleton 269133 in an instance, Auto Shot still on it) the hawk read a deleted creature
+        // and the map thread stopped on the GetMap assert in CanSeeOrDetect.
         if (Spell const* shot = owner->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-            if (Unit* shotTarget = shot->m_targets.GetUnitTarget(); shotTarget && Fightable(shotTarget))
+            if (Unit* shotTarget = ObjectAccessor::GetUnit(*me, shot->m_targets.GetObjectTargetGUID()); shotTarget && Fightable(shotTarget))
                 return shotTarget;
 
         Unit* nearest = NearestCombatEnemy(owner, nullptr, 0.0f);
@@ -2425,12 +2651,6 @@ class classic_spell_rog_improved_expose_armor : public AuraScript
             if (cost.Power == POWER_COMBO_POINTS)
                 comboCost = cost.Amount;
 
-        static std::atomic<uint32> logged{ 0 };
-        if (logged.fetch_add(1) < 200)
-            TC_LOG_ERROR("scripts.classic", "Improved Expose Armor: proc check for spell {} phase {:#x} hit {:#x}, combo cost {}, needed {}, refund {}, points now {}",
-                spell->GetSpellInfo()->Id, uint32(eventInfo.GetSpellPhaseMask()), uint32(eventInfo.GetHitMask()), comboCost, required->GetAmountAsInt(),
-                GetEffect(EFFECT_1) ? GetEffect(EFFECT_1)->GetAmountAsInt() : -1, GetTarget()->GetPower(POWER_COMBO_POINTS));
-
         return comboCost >= required->GetAmountAsInt();
     }
 
@@ -2438,12 +2658,7 @@ class classic_spell_rog_improved_expose_armor : public AuraScript
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
     {
         PreventDefaultAction();
-        Unit* target = GetTarget();
-        int32 const before = target->GetPower(POWER_COMBO_POINTS);
-        target->ModifyPower(POWER_COMBO_POINTS, aurEff->GetAmountAsInt());
-        static std::atomic<uint32> logged{ 0 };
-        if (logged.fetch_add(1) < 200)
-            TC_LOG_ERROR("scripts.classic", "Improved Expose Armor: refund of {} points, points {} -> {}", aurEff->GetAmountAsInt(), before, target->GetPower(POWER_COMBO_POINTS));
+        GetTarget()->ModifyPower(POWER_COMBO_POINTS, aurEff->GetAmountAsInt());
     }
 
     // Effect 2 only carries the required point count; it must not reach the default trigger handler (it names no spell).
@@ -2456,7 +2671,7 @@ class classic_spell_rog_improved_expose_armor : public AuraScript
     {
         DoCheckProc += AuraCheckProcFn(classic_spell_rog_improved_expose_armor::CheckProc);
         OnEffectProc += AuraEffectProcFn(classic_spell_rog_improved_expose_armor::HandleProc, EFFECT_1, SPELL_AURA_PROC_TRIGGER_SPELL_WITH_VALUE);
-        OnEffectProc += AuraEffectProcFn(classic_spell_rog_improved_expose_armor::HandleRequirementProc, EFFECT_2, SPELL_AURA_PROC_TRIGGER_SPELL_WITH_VALUE);
+        OnEffectProc += AuraEffectProcFn(classic_spell_rog_improved_expose_armor::HandleRequirementProc, EFFECT_2, SPELL_AURA_DUMMY);
     }
 };
 
@@ -2518,6 +2733,9 @@ void AddSC_classic_talents_warrior_rogue_hunter()
     RegisterSpellScript(classic_spell_warr_deep_wound_bleed);
     RegisterSpellScript(classic_spell_warr_flurry);
     RegisterSpellScript(classic_spell_warr_flurry_buff);
+    RegisterSpellScript(classic_spell_warr_reckless_swings);
+    RegisterSpellScript(classic_spell_warr_bloodthrill);
+    RegisterSpellScript(classic_spell_warr_master_of_defense);
     RegisterSpellScript(classic_spell_warr_bloodthirst);
     RegisterSpellScript(classic_spell_warr_unbridled_wrath);
     RegisterSpellScript(classic_spell_warr_sweeping_strikes);
@@ -2535,6 +2753,7 @@ void AddSC_classic_talents_warrior_rogue_hunter()
     RegisterSpellScript(classic_spell_warr_execute_damage);
     RegisterSpellScript(classic_spell_warr_spearing_strike);
     RegisterSpellScript(classic_spell_warr_improved_whirlwind_closest);
+    RegisterSpellScript(classic_spell_warr_whirlwind_off_hand);
 
     // rogue
     RegisterSpellScriptWithArgs(classic_spell_weapon_type_talent, "classic_spell_rog_hack_and_slash", 13706u, 13709u, 1290312u);
@@ -2569,6 +2788,7 @@ void AddSC_classic_talents_warrior_rogue_hunter()
     RegisterSpellScript(classic_spell_hun_expose_prey);
     RegisterSpellScript(classic_spell_hun_mongoose_bite);
     RegisterSpellScript(classic_spell_hun_mend_pet);
+    RegisterSpellScript(classic_spell_hun_stalkers_ally);
     RegisterSpellScript(classic_spell_rog_main_gauche);
     RegisterSpellScript(classic_spell_rog_improved_expose_armor);
     RegisterSpellScript(classic_spell_hun_lone_wolf);

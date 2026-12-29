@@ -16,6 +16,8 @@
  */
 
 // Classic 1.60 port of VMaNGOS src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_dathrohan_balnazzar.cpp (ScriptDev2 lineage, GPL-2)
+// Live (EG Link combat logs, CC BY 4.0, 8 kills): Balnazzar's Sleep is 1326114, a stun on everyone within 10 yd of him, not the
+// single-target 12098 that VMaNGOS casts on a random player with a threat wipe.
 
 #include "ScriptMgr.h"
 #include "Creature.h"
@@ -42,7 +44,7 @@ enum ClassicDathrohanBalnazzar : uint32
     SPELL_SHADOWSHOCK               = 17399,
     SPELL_MINDBLAST                 = 17287,
     SPELL_PSYCHICSCREAM             = 13704,
-    SPELL_BALNAZZAR_SLEEP           = 12098,
+    SPELL_BALNAZZAR_SLEEP           = 1326114,
     SPELL_BALNAZZAR_MINDCONTROL     = 17405,
 
     NPC_DATHROHAN                   = NPC_STRAT_DATHROHAN,
@@ -117,8 +119,6 @@ struct classic_boss_dathrohan_balnazzar : public ScriptedAI
 
     ObjectGuid MCPlayerGuid;
     float MCPlayerAggro = 0.0f;
-    ObjectGuid SleepPlayerGuid;
-    float SleepPlayerAggro = 0.0f;
 
     void Reset() override
     {
@@ -135,8 +135,6 @@ struct classic_boss_dathrohan_balnazzar : public ScriptedAI
 
         MCPlayerGuid.Clear();
         MCPlayerAggro = 0;
-        SleepPlayerGuid.Clear();
-        SleepPlayerAggro = 0;
 
         if (me->GetEntry() == NPC_BALNAZZAR)
             me->UpdateEntry(NPC_DATHROHAN);
@@ -274,25 +272,6 @@ struct classic_boss_dathrohan_balnazzar : public ScriptedAI
                 MCPlayerAggro = 0;
             }
 
-            if (!SleepPlayerGuid.IsEmpty())
-            {
-                if (Player* pTarget = ObjectAccessor::GetPlayer(*me, SleepPlayerGuid))
-                {
-                    if (!pTarget->HasAura(SPELL_BALNAZZAR_SLEEP))
-                    {
-                        me->GetThreatManager().ModifyThreatByPercent(pTarget, -100);
-                        me->GetThreatManager().AddThreat(pTarget, SleepPlayerAggro, nullptr, true, true);
-                        SleepPlayerGuid.Clear();
-                        SleepPlayerAggro = 0;
-                    }
-                }
-            }
-            else
-            {
-                SleepPlayerGuid.Clear();
-                SleepPlayerAggro = 0;
-            }
-
             //MindBlast
             if (m_uiMindBlast_Timer < uiDiff)
             {
@@ -323,19 +302,8 @@ struct classic_boss_dathrohan_balnazzar : public ScriptedAI
             //DeepSleep
             if (m_uiDeepSleep_Timer < uiDiff)
             {
-                if (Unit* pTarget = SelectTarget(SelectTargetMethod::Random, 1))
-                {
-                    if (!pTarget->HasAura(SPELL_BALNAZZAR_SLEEP))
-                    {
-                        SleepPlayerGuid = pTarget->GetGUID();
-                        SleepPlayerAggro = me->GetThreatManager().GetThreat(pTarget);
-                        if (DoCast(pTarget, SPELL_BALNAZZAR_SLEEP) == SPELL_CAST_OK)
-                        {
-                            me->GetThreatManager().ModifyThreatByPercent(pTarget, -100);
-                            m_uiDeepSleep_Timer = 15000;
-                        }
-                    }
-                }
+                if (DoCastSelf(SPELL_BALNAZZAR_SLEEP) == SPELL_CAST_OK)
+                    m_uiDeepSleep_Timer = 15000;    // live 1.5 a kill; the gap INFERRED
             }
             else
                 m_uiDeepSleep_Timer -= uiDiff;

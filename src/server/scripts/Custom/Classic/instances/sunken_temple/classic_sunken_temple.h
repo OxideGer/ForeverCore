@@ -43,7 +43,8 @@ enum ClassicSTData : uint32
     CLASSIC_ST_TYPE_MALFURION       = 7,
     CLASSIC_ST_TYPE_AVATAR          = 8,
     CLASSIC_ST_TYPE_ERANIKUS        = 9,
-    CLASSIC_ST_TYPE_ETERNAL_FLAME   = 10
+    CLASSIC_ST_TYPE_ETERNAL_FLAME   = 10,
+    CLASSIC_ST_TYPE_AVATAR_DOORS    = 11   // ours: the Avatar died or reset, open the doors of the Hakkar room
 };
 
 enum ClassicSTEntries : uint32
@@ -90,6 +91,17 @@ enum ClassicSTEntries : uint32
     GO_ST_ATALAI_TRAP_3             = 148837,
 
     GO_ST_JAMMALAN_BARRIER          = 149431,
+
+    // Avatar of Hakkar event
+    GO_ST_EVIL_GOD_SPELL_FOCUS      = 148422, // the Egg of Hakkar (12346) is used by it, mid-room: event 8502
+    GO_ST_ETERNAL_FLAME_1           = 148418,
+    GO_ST_ETERNAL_FLAME_2           = 148419,
+    GO_ST_ETERNAL_FLAME_3           = 148420,
+    GO_ST_ETERNAL_FLAME_4           = 148421,
+    GO_ST_EVIL_GOD_SUMMONING_CIRCLE = 148998,
+    GO_ST_HAKKAR_DOOR_1             = 149432,
+    GO_ST_HAKKAR_DOOR_2             = 149433,
+    EVENT_ST_EGG_OF_HAKKAR          = 8502,
 
     SAY_ST_JAMMALAN_INTRO           = 4490,
     SAY_ST_DREAMSCYTHE_INTRO        = 4364,

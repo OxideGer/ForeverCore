@@ -23,6 +23,7 @@
 #include "CreatureAI.h"
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
+#include "classic_respawn.h"
 
 namespace
 {
@@ -85,6 +86,8 @@ struct classic_boss_halycon : public ScriptedAI
             me->TextEmote("Halycon lets loose a gutteral growl as her body collapses. A horrifying howl can be heard echoing through the halls of Blackrock Spire. Something is very, very angry.");
             if (Creature* gizrul = me->SummonCreature(NPC_GIZRUL_THE_SLAVENER, -167.58f, -382.41f, 64.401f, 1.563f, TEMPSUMMON_DEAD_DESPAWN, 0s))
             {
+                // Halycon calls him once: a wipe and a long run back must not lose him to a grid unload
+                ClassicKeepEventSummonLoaded(gizrul);
                 gizrul->SetHomePosition(-172.633f, -324.253f, 64.401f, 4.74f);
                 CreatureAI::DoZoneInCombat(gizrul);
             }

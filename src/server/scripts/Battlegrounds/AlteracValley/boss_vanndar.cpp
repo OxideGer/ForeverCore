@@ -28,11 +28,14 @@ enum Yells
     YELL_SPELL                                    = 3,
 };
 
+// Spells as the official realm's Vanndar casts them (live capture 2026-12-11, one fight of 160 s): Stormbolt 19136 (also
+// the original Alterac Valley script's), then the realm's own Avatar 1334297 a second later, again about every 65 s,
+// Thunderclap after it. Stormbolt came 25-69 s apart there.
 enum Spells
 {
-    SPELL_AVATAR                                  = 19135,
+    SPELL_AVATAR                                  = 1334297,
     SPELL_THUNDERCLAP                             = 15588,
-    SPELL_STORMBOLT                               = 20685 // not sure
+    SPELL_STORMBOLT                               = 19136
 };
 
 struct boss_vanndar : public ScriptedAI
@@ -47,20 +50,20 @@ struct boss_vanndar : public ScriptedAI
     void JustEngagedWith(Unit* /*who*/) override
     {
         _scheduler
-            .Schedule(3s, [this](TaskContext& task)
-            {
-                DoCastVictim(SPELL_AVATAR);
-                task.Repeat(15s, 20s);
-            })
-            .Schedule(4s, [this](TaskContext& task)
-            {
-                DoCastVictim(SPELL_THUNDERCLAP);
-                task.Repeat(5s, 15s);
-            })
-            .Schedule(6s, [this](TaskContext& task)
+            .Schedule(1s, [this](TaskContext& task)
             {
                 DoCastVictim(SPELL_STORMBOLT);
-                task.Repeat(10s, 25s);
+                task.Repeat(25s, 45s);
+            })
+            .Schedule(2s, [this](TaskContext& task)
+            {
+                DoCastSelf(SPELL_AVATAR);
+                task.Repeat(64s, 70s);
+            })
+            .Schedule(6s, 7s, [this](TaskContext& task)
+            {
+                DoCastSelf(SPELL_THUNDERCLAP);
+                task.Repeat(30s, 60s);
             })
             .Schedule(20s, 30s, [this](TaskContext& task)
             {

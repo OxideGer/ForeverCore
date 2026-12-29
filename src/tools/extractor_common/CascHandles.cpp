@@ -25,7 +25,10 @@
 #include <boost/asio/read_until.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/asio/ssl/stream.hpp>
+#include <boost/dll/runtime_symbol_info.hpp>
 #include <boost/filesystem/operations.hpp>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 char const* CASC::HumanReadableCASCError(uint32 error)
@@ -150,6 +153,21 @@ namespace
         return rawBody.str();
     }
 
+    Optional<std::string> ReadTactKeyFile(boost::filesystem::path const& path)
+    {
+        std::ifstream file(path.string(), std::ios::in | std::ios::binary);
+        if (!file)
+            return {};
+
+        std::stringstream content;
+        content << file.rdbuf();
+        printf("Read encryption key list %s\n", path.string().c_str());
+        return content.str();
+    }
+
+    // which key lists the last opened storage got: "online", "file", "online+file" or "none" (not opened yet: "none")
+    char const* TactKeySources = "none";
+
     template<typename T>
     bool GetStorageInfo(HANDLE storage, CASC_STORAGE_INFO_CLASS storageInfoClass, T* value)
     {
@@ -169,10 +187,32 @@ Storage::Storage(HANDLE handle) : _handle(handle)
 
 bool Storage::LoadOnlineTactKeys()
 {
-    // attempt to download only once, not every storage opening
-    static Optional<std::string> const tactKeys = DownloadFile("raw.githubusercontent.com", 443, "/wowdev/TACTKeys/master/WoW.txt");
+    // A copy of the key list may sit next to the extractor (TactKeys.txt, same format as WoW.txt). Without it, a failed download
+    // (no internet, a blocked or filtered raw.githubusercontent.com) left every section locked by a published key out of the
+    // extracted tables, and nothing said so after the run. Both lists are read only once, not at every storage opening.
+    static Optional<std::string> const fileKeys = ReadTactKeyFile(boost::dll::program_location().parent_path() / "TactKeys.txt");
+    static Optional<std::string> const onlineKeys = []() -> Optional<std::string>
+    {
+        try
+        {
+            return DownloadFile("raw.githubusercontent.com", 443, "/wowdev/TACTKeys/master/WoW.txt");
+        }
+        catch (std::exception const& e)
+        {
+            printf("Downloading tact key list failed: %s\n", e.what());
+            return {};
+        }
+    }();
 
-    return tactKeys && CascImportKeysFromString(_handle, tactKeys->c_str());
+    bool const fromFile = fileKeys && CascImportKeysFromString(_handle, fileKeys->c_str());
+    bool const online = onlineKeys && CascImportKeysFromString(_handle, onlineKeys->c_str());
+    TactKeySources = online ? (fromFile ? "online+file" : "online") : (fromFile ? "file" : "none");
+    return fromFile || online;
+}
+
+char const* Storage::GetTactKeySources()
+{
+    return TactKeySources;
 }
 
 Storage::~Storage()
@@ -203,7 +243,7 @@ Storage* Storage::Open(boost::filesystem::path const& path, uint32 localeMask, c
     Storage* storage = new Storage(handle);
 
     if (!storage->LoadOnlineTactKeys())
-        printf("Failed to load additional online encryption keys, some files might not be extracted.\n");
+        printf("Failed to load additional encryption keys (no TactKeys.txt next to the extractor and the download failed), some files might not be extracted.\n");
 
     return storage;
 }
@@ -243,7 +283,7 @@ Storage* Storage::OpenRemote(boost::filesystem::path const& path, uint32 localeM
     Storage* storage = new Storage(handle);
 
     if (!storage->LoadOnlineTactKeys())
-        printf("Failed to load additional online encryption keys, some files might not be extracted.\n");
+        printf("Failed to load additional encryption keys (no TactKeys.txt next to the extractor and the download failed), some files might not be extracted.\n");
 
     return storage;
 }

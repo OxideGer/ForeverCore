@@ -291,6 +291,9 @@ namespace WorldPackets
             bool IsRestrictedTrial                = false;
             bool IsAccountLapsedPlayer            = false;
             bool ForceCharacterListSort           = false;
+            bool SDModelsEnabled                  = false;
+            bool IsPreferredLocality              = false; ///< if false, a client that uses super districts asks for the last played character (realm) before it creates a character
+            bool ShowSubscriptionInterstitial     = false;
 
             int32 MaxCharacterLevel     = 1;
             Optional<uint32> ClassDisableMask;

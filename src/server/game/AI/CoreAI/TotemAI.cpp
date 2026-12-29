@@ -33,18 +33,28 @@ int32 TotemAI::Permissible(Creature const* creature)
     return PERMIT_BASE_NO;
 }
 
-TotemAI::TotemAI(Creature* creature, uint32 scriptId) noexcept : NullCreatureAI(creature, scriptId), _victimGUID()
+TotemAI::TotemAI(Creature* creature, uint32 scriptId) noexcept : NullCreatureAI(creature, scriptId), _victimGUID(), _attackDelay(0ms)
 {
     ASSERT(creature->IsTotem(), "TotemAI: AI assigned to a non-totem creature (%s)!", creature->GetGUID().ToString().c_str());
 }
 
-void TotemAI::UpdateAI(uint32 /*diff*/)
+void TotemAI::UpdateAI(uint32 diff)
 {
     if (me->ToTotem()->GetTotemType() != TOTEM_ACTIVE)
         return;
 
-    if (!me->IsAlive() || me->IsNonMeleeSpellCast(false))
+    if (!me->IsAlive())
         return;
+
+    if (me->IsNonMeleeSpellCast(false))
+    {
+        // Classic 1.60 (WoW Forever), live combat logs (wowsims/forever, MIT, docs/evidence EV-0011): a totem that keeps its target waits
+        // 0.225 sec after a cast ends before it starts the next (Searing Totem: one attack every 2.425 sec).
+        _attackDelay = 225ms;
+        return;
+    }
+
+    _attackDelay = std::max(_attackDelay - Milliseconds(diff), 0ms);
 
     // Search spell
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(me->ToTotem()->GetSpell(), me->GetMap()->GetDifficultyID());
@@ -68,6 +78,7 @@ void TotemAI::UpdateAI(uint32 /*diff*/)
     if (!victim || !victim->isTargetableForAttack() || !me->IsWithinDistInMap(victim, max_range) || me->IsFriendlyTo(victim) || !me->CanSeeOrDetect(victim, canSeeOrDetectExtraArgs))
     {
         victim = nullptr;
+        _attackDelay = 0ms;
         float extraSearchRadius = max_range > 0.0f ? EXTRA_CELL_SEARCH_RADIUS : 0.0f;
         Trinity::NearestAttackableUnitInObjectRangeCheck u_check(me, me->GetCharmerOrOwnerOrSelf(), max_range);
         Trinity::UnitLastSearcher<Trinity::NearestAttackableUnitInObjectRangeCheck> checker(me, victim, u_check);
@@ -79,6 +90,9 @@ void TotemAI::UpdateAI(uint32 /*diff*/)
     {
         // remember
         _victimGUID = victim->GetGUID();
+
+        if (_attackDelay > 0ms)
+            return;
 
         // attack
         me->CastSpell(victim, me->ToTotem()->GetSpell());

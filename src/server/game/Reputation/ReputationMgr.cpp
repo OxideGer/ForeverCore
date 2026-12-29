@@ -592,7 +592,8 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, in
             if (CurrencyTypesEntry const* currency = sCurrencyTypesStore.LookupEntry(factionEntry->RenownCurrencyID))
             {
                 int32 oldRenownLevel = GetRenownLevel(factionEntry);
-                int32 maxRenownLevel = GetRenownMaxLevel(factionEntry);
+                // a level above the maximum (a PvP rank from before the weekly cap) stays
+                int32 maxRenownLevel = std::max(GetRenownMaxLevel(factionEntry), oldRenownLevel);
 
                 // walk the levels one by one: the cost of each level can differ (RenownThresholdCurveID)
                 int32 newRenownLevel = oldRenownLevel;
@@ -649,6 +650,8 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, in
 
         _player->UpdateCriteria(CriteriaType::TotalFactionsEncountered, factionEntry->ID);
         _player->UpdateCriteria(CriteriaType::ReputationGained,         factionEntry->ID);
+        if (reputationChange > 0)
+            _player->UpdateCriteria(CriteriaType::ReputationAmountGained, factionEntry->ID, uint64(reputationChange));
         _player->UpdateCriteria(CriteriaType::TotalExaltedFactions,     factionEntry->ID);
         _player->UpdateCriteria(CriteriaType::TotalReveredFactions,     factionEntry->ID);
         _player->UpdateCriteria(CriteriaType::TotalHonoredFactions,     factionEntry->ID);

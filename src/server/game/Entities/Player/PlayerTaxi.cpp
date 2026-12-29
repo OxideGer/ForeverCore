@@ -40,17 +40,39 @@ void PlayerTaxi::InitTaxiNodesForLevel(uint32 race, uint32 chrClass, uint8 level
             m_taximask[i] |= sOldContinentsNodesMask[i] & factionMask[i];
     }
 
-    // Classic 1.60 (WoW Forever): flight points are found by visiting their flight masters, none are known from the start.
+    // Classic 1.60 (WoW Forever): flight points are found by visiting their flight masters; a new character knows only its own
+    // capital's, as in vanilla (VMaNGOS and cMaNGOS: ChrRaces startingTaxiMask of 1.12, one capital per race).
     // Live realm packet log (build 70862, 2026-11-07, EU): a level 16 Horde character at the Crossroads flight master knew only
-    // Orgrimmar, the Crossroads and Ratchet, not Thunder Bluff, Undercity or Moonglade that retail's start list per race hands out.
+    // Orgrimmar, the Crossroads and Ratchet, not Thunder Bluff, Undercity or Moonglade that retail's start list per faction hands out.
     // (An earlier beta sniff, build 70170, had a level 15 Skyborne who knew them all; live does not do that.)
     // Realms that want every flight point known keep using AllFlightPaths = 1 in worldserver.conf.
-    // Night elves are the exception, as in vanilla: they start with Rut'theran Village (27) and Auberdine (26), so the flight
-    // from Teldrassil to Darkshore is open without the boat trip (live players, Discord 12-15; other races take the boat first).
-    if (race == RACE_NIGHTELF)
+    // Night elves start with Rut'theran Village (27) and Auberdine (26), so the flight from Teldrassil to Darkshore is open without
+    // the boat trip (live players, Discord 12-15). The Skyborne have no capital of their own and start with none.
+    switch (race)
     {
-        SetTaximaskNode(26);
-        SetTaximaskNode(27);
+        case RACE_HUMAN:
+            SetTaximaskNode(2);     // Stormwind, Elwynn
+            break;
+        case RACE_DWARF:
+        case RACE_GNOME:
+            SetTaximaskNode(6);     // Ironforge, Dun Morogh
+            break;
+        case RACE_NIGHTELF:
+            SetTaximaskNode(26);    // Auberdine, Darkshore
+            SetTaximaskNode(27);    // Rut'theran Village, Teldrassil
+            break;
+        case RACE_ORC:
+        case RACE_TROLL:
+            SetTaximaskNode(23);    // Orgrimmar, Durotar
+            break;
+        case RACE_UNDEAD_PLAYER:
+            SetTaximaskNode(11);    // Undercity, Tirisfal
+            break;
+        case RACE_TAUREN:
+            SetTaximaskNode(22);    // Thunder Bluff, Mulgore
+            break;
+        default:
+            break;
     }
     (void)level;
 }

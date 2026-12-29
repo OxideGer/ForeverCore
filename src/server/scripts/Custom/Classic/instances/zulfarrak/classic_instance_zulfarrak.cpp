@@ -26,6 +26,7 @@
 #include "MotionMaster.h"
 #include "TemporarySummon.h"
 #include "classic_dungeon_encounter_tracker.h"
+#include "classic_respawn.h"
 #include "classic_zulfarrak.h"
 #include <list>
 
@@ -218,7 +219,11 @@ public:
                     if (_gahzRillaEncounter >= IN_PROGRESS)
                         creature->DespawnOrUnsummon(); // VMaNGOS DisappearAndDie() (Gahz'rilla is a summon)
                     else
+                    {
                         _gahzRillaEncounter = IN_PROGRESS;
+                        // one summon per instance: a grid unload (nobody near for 5 minutes) must not delete him
+                        ClassicKeepEventSummonLoaded(creature);
+                    }
                     break;
                 default:
                     break;

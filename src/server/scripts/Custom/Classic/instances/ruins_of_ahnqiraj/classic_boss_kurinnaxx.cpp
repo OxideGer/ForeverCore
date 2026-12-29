@@ -85,6 +85,13 @@ struct classic_boss_kurinnaxx : public ScriptedAI
             m_pInstance->SetData(CLASSIC_AQ20_TYPE_KURINNAXX, IN_PROGRESS);
     }
 
+    // The raid can't come back in while the fight counts as in progress
+    void JustReachedHome() override
+    {
+        if (m_pInstance)
+            m_pInstance->SetData(CLASSIC_AQ20_TYPE_KURINNAXX, FAIL);
+    }
+
     void JustDied(Unit* /*killer*/) override
     {
         if (!m_pInstance)

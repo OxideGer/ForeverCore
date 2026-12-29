@@ -575,7 +575,7 @@ public:
 
 private:
     friend class DB2HotfixGeneratorBase;
-    void InsertNewHotfix(uint32 tableHash, uint32 recordId);
+    void InsertNewHotfix(uint32 tableHash, uint32 recordId, uint32 availableLocalesMask = 0xDFF);
     int32 _maxHotfixId = 0;
 };
 

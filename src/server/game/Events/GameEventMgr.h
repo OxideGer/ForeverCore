@@ -69,6 +69,7 @@ struct GameEventData
     uint32 length;          // length of the event (minutes) after finishing all conditions
     HolidayIds holiday_id;
     uint8 holidayStage;
+    uint32 leadIn = 0;      // minutes: the event runs this long right before its holiday stage starts (Darkmoon Faire building)
     Optional<int32> WorldStateId;
     GameEventState state;   // state of the game event, these are saved into the game_event table on change!
     GameEventConditionMap conditions;  // conditions to finish

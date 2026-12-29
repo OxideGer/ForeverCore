@@ -444,11 +444,13 @@ uint32 Quest::XPValue(Player const* player, uint32 contentTuningId, uint32 xpDif
         if (ContentTuningEntry const* contentTuning = sContentTuningStore.LookupEntry(contentTuningId))
             xp = xp * contentTuning->QuestXpMultiplier;
 
-        // Classic 1.60 (vanilla, VMaNGOS Quest::XPValue): full XP up to 5 levels above the quest, then 80 / 60 / 40 / 20%, then
-        // 10%, rounded up (retail started cutting 2 levels above the quest and rounded to steps of 5 / 10 / 50)
+        // Classic 1.60: full XP up to 5 levels above the quest, then 80 / 60%, then half, rounded up (retail started cutting 2 levels
+        // above the quest and rounded to steps of 5 / 10 / 50). Vanilla (VMaNGOS Quest::XPValue) went on to 40 / 20 / 10%; the main
+        // realm stops at half: live turn-ins (EG Link) 9, 10, 12 and 22 levels above the quest pay half (quest 2841 at level 45:
+        // 4,223 of 8,446), 6 and 7 levels above 80 and 60%.
         (void)expansion;
         int32 levelsAbove = int32(player->GetLevel()) - int32(questLevel);
-        float factor = levelsAbove <= 5 ? 1.0f : levelsAbove == 6 ? 0.8f : levelsAbove == 7 ? 0.6f : levelsAbove == 8 ? 0.4f : levelsAbove == 9 ? 0.2f : 0.1f;
+        float factor = levelsAbove <= 5 ? 1.0f : levelsAbove == 6 ? 0.8f : levelsAbove == 7 ? 0.6f : 0.5f;
         xp = uint32(std::ceil(xp * xpMultiplier * factor));
 
         if (sWorld->getIntConfig(CONFIG_MIN_QUEST_SCALED_XP_RATIO))
@@ -486,6 +488,14 @@ uint32 Quest::MaxMoneyValue() const
 {
     if (_hasClassicMoney)
         return uint32(std::max(_classicMoney, 0));
+
+    // Classic 1.60: a quest with a fixed level (most Forever quests have no ContentTuning) pays what Player::GetQuestLevel looks up
+    if (_classicQuestLevel > 0)
+    {
+        if (QuestMoneyRewardEntry const* money = sQuestMoneyRewardStore.LookupEntry(_classicQuestLevel))
+            return money->Difficulty[GetRewMoneyDifficulty()] * GetMoneyMultiplier();
+        return 0;
+    }
 
     uint32 value = 0;
     if (Optional<ContentTuningLevels> questLevels = sDB2Manager.GetContentTuningData(GetContentTuningId(), {}))

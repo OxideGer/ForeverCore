@@ -94,6 +94,7 @@ public:
     void OnCreatureRemove(Creature* creature) override;
     void OnGameObjectCreate(GameObject* go) override;
     void OnUnitDeath(Unit* unit) override;
+    void OnPlayerLeave(Player* player) override;
     void Update(uint32 diff) override;
 
     void SetData(uint32 type, uint32 data) override;

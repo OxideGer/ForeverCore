@@ -38,6 +38,7 @@ enum TombOfSeven
     SPELL_SHADOWBOLTVOLLEY              = 15245,
     SPELL_IMMOLATE                      = 12742,
     SPELL_CURSEOFWEAKNESS               = 12493,
+    SPELL_BANISH                        = 8994,     // live (EG Link, CC BY 4.0, 3 kills): about once a fight
     SPELL_DEMONARMOR                    = 13787,
     SPELL_SUMMON_VOIDWALKERS            = 15092,
 
@@ -62,6 +63,7 @@ struct classic_boss_doomrel : public ScriptedAI
     uint32 m_uiShadowVolley_Timer;
     uint32 m_uiImmolate_Timer;
     uint32 m_uiCurseOfWeakness_Timer;
+    uint32 m_uiBanish_Timer;
     uint32 m_uiDemonArmor_Timer;
     uint32 m_uiCallToFight_Timer;
     uint32 m_uiWipeCheck_Timer;
@@ -74,6 +76,7 @@ struct classic_boss_doomrel : public ScriptedAI
         m_uiShadowVolley_Timer = 10000;
         m_uiImmolate_Timer = 18000;
         m_uiCurseOfWeakness_Timer = 5000;
+        m_uiBanish_Timer = 8000;                // INFERRED
         m_uiDemonArmor_Timer = 16000;
         m_uiCallToFight_Timer = 0;
         m_uiWipeCheck_Timer = 25000;
@@ -177,25 +180,26 @@ struct classic_boss_doomrel : public ScriptedAI
                     }
                     else
                         m_uiCallToFight_Timer -= diff;
+                }
 
-                    if (m_uiWipeCheck_Timer < diff)
+                // Doom'rel's own turn is checked too: called with nobody left alive he had no fight to evade from, and the doors stayed shut
+                if (m_uiWipeCheck_Timer < diff)
+                {
+                    if (Creature* dwarf = GetDwarfForPhase(m_uiDwarfRound - 1))
                     {
-                        if (Creature* dwarf = GetDwarfForPhase(m_uiDwarfRound - 1))
+                        if (dwarf->IsAlive())
                         {
-                            if (dwarf->IsAlive())
+                            // VMaNGOS !SelectHostileTarget() || !GetVictim()
+                            if (!dwarf->IsEngaged() || !dwarf->GetVictim())
                             {
-                                // VMaNGOS !SelectHostileTarget() || !GetVictim()
-                                if (!dwarf->IsEngaged() || !dwarf->GetVictim())
-                                {
-                                    m_pInstance->SetData(TYPE_TOMB_OF_SEVEN, FAIL);
-                                }
+                                m_pInstance->SetData(TYPE_TOMB_OF_SEVEN, FAIL);
                             }
                         }
-                        m_uiWipeCheck_Timer = 50000;
                     }
-                    else
-                        m_uiWipeCheck_Timer -= diff;
+                    m_uiWipeCheck_Timer = 50000;
                 }
+                else
+                    m_uiWipeCheck_Timer -= diff;
             }
             else if (m_pInstance->GetData(TYPE_TOMB_OF_SEVEN) == FAIL ||
                      (m_pInstance->GetData(TYPE_TOMB_OF_SEVEN) == NOT_STARTED && !m_bInitalized))
@@ -247,6 +251,17 @@ struct classic_boss_doomrel : public ScriptedAI
         }
         else
             m_uiCurseOfWeakness_Timer -= diff;
+
+        if (m_uiBanish_Timer < diff)
+        {
+            if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 30.0f, true))
+                DoCast(target, SPELL_BANISH);
+            else
+                DoCastVictim(SPELL_BANISH);
+            m_uiBanish_Timer = 20000;           // INFERRED
+        }
+        else
+            m_uiBanish_Timer -= diff;
 
         //DemonArmor_Timer
         if (m_uiDemonArmor_Timer < diff)

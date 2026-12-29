@@ -123,6 +123,43 @@ namespace WorldPackets
             std::string Reason;
         };
 
+        // Classic 1.60 (live 0x4702C0, 20 official messages 2026-12-01..12): the leader is asked to say yes or no to a player joining,
+        // when someone outside the group asks to join (Target = them, Referrer = the member they asked) or a member who is not the
+        // leader invites someone (Target = the one invited, Referrer = the member). The client's box: "Accept" / "Decline".
+        class ConfirmPartyInvite final : public ServerPacket
+        {
+        public:
+            explicit ConfirmPartyInvite() : ServerPacket(SMSG_CONFIRM_PARTY_INVITE, 100) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid PartyGUID;
+            ObjectGuid TargetGUID;
+            ObjectGuid ReferrerGUID;
+            uint32 ReferrerVirtualRealmAddress = 0;
+            std::string ReferrerName;               // "Name Surname" when the character has a surname (as live)
+            std::string TargetName;
+            Timestamp<> Time;
+            uint8 TargetLevel = 0;
+            uint32 TargetSpecID = 0;
+            uint32 TargetItemLevel = 0;
+            uint8 TargetRoles = 0;                  // lfg::PLAYER_ROLE_* the target ticked (0 = none)
+        };
+
+        // The leader's answer to SMSG_CONFIRM_PARTY_INVITE (live 0x440132, 18 official answers, 1-6 s after the question): the target,
+        // the party and one bit, yes or no.
+        class QuickJoinRequestInvite final : public ClientPacket
+        {
+        public:
+            explicit QuickJoinRequestInvite(WorldPacket&& packet) : ClientPacket(CMSG_QUICK_JOIN_REQUEST_INVITE, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid TargetGUID;
+            ObjectGuid PartyGUID;
+            bool Accept = false;
+        };
+
         class GroupDecline final : public ServerPacket
         {
         public:
@@ -728,6 +765,19 @@ namespace WorldPackets
 
             Optional<uint8> PartyIndex;
             RestrictPingsTo RestrictTo = { };
+        };
+
+        // live 1.60.1: /countdown (C_PartyInfo.DoCountdown, also used by pull timer add-ons) sends 6 bytes: bit PartyIndex present,
+        // int32 seconds, uint8 PartyIndex; the server answers every member with SMSG_START_TIMER (PlayerCountdown, sender guid)
+        class DoCountdown final : public ClientPacket
+        {
+        public:
+            explicit DoCountdown(WorldPacket&& packet) : ClientPacket(CMSG_DO_COUNTDOWN, std::move(packet)) { }
+
+            void Read() override;
+
+            Optional<uint8> PartyIndex;
+            int32 TotalTime = 0;
         };
 
         class SendPingUnit final : public ClientPacket

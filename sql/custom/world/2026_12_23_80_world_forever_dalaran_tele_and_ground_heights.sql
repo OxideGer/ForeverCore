@@ -1,9 +1,9 @@
 -- Dalaran (map 0), ForeverCore #523.
 -- 1) `.tele dalaran` went to the Northrend city (map 571). It now goes to the street of the Forever city, next to Applebough
---    (spawn 21200033, live capture build 70170, z 92.12).
+--    (spawn 21200033, live build 70170, z 92.12).
 -- 2) Nine creatures stood on the terrain under the city. Their x and y come from 2026_11_05_99 and 2026_11_02_29 without a height
 --    from live (VerifiedBuild 0), so they were put on the lowest floor. They move up to the first floor of the city above that
---    spot. INFERRED: the heights are read from the navmesh (mmaps of map 0), which agrees within about 1.2 yards with four captured
+--    spot. INFERRED: the heights are read from the navmesh (mmaps of map 0), which agrees within about 1.2 yards with four live
 --    spawns there (21200033, 21200035, 21200038, 48176015). Image of Archmage Modera (26912700) is outside
 --    the city, on the ground, and stays.
 -- Safe to run again.

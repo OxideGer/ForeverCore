@@ -47,6 +47,7 @@
 #include "CreatureTextMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "Group.h"
 #include "AreaTrigger.h"
 #include "AreaTriggerAI.h"
 #include "ScriptedCreature.h"
@@ -171,7 +172,7 @@ public:
             LoadDungeonEncounterData(encounters);
         }
 
-        ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicHyjalSummitBossEntries };
+        ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicHyjalSummitBossEntries , ClassicDungeonWipeReset::WholeEncounter };
 
         bool SetBossState(uint32 id, EncounterState state) override
         {
@@ -321,7 +322,7 @@ public:
             LoadDungeonEncounterData(encounters);
         }
 
-        ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicBarrowDeepsBossEntries };
+        ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicBarrowDeepsBossEntries , ClassicDungeonWipeReset::WholeEncounter };
 
         bool SetBossState(uint32 id, EncounterState state) override
         {
@@ -751,7 +752,7 @@ class classic_aura_khalith_coiled_gallows_web : public AuraScript
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// Hyjal Summit best-guess fights (Karrz 16 Dec: "make the raids to your best guess"; world 2026_12_17_81). Live has these three
+// Hyjal Summit best-guess fights (world 2026_12_17_81). Live has these three
 // fights, but nobody has logged them for us: the spells, their numbers and their tooltips are the client's (71346), the order
 // of spells comes from Warcraft Logs cast lists of top kills (lorrgs) where there are any, and the rest is a guess. Every guess
 // is listed in RAID-GUESSES-1216.md, so a later sniff can replace it.
@@ -813,8 +814,9 @@ void RemoveAuraFromPlayers(Creature* me, std::initializer_list<uint32> spellIds)
 //              (8 s channel, heals the council) every 45-50 s.
 //   Baelin:    Dire Bear Form 1289137 and Dire Cat Form 1289136, 30 s each in turn (live). Bear: Maul 1289144 every 6-8 s,
 //              Empowering Roar 1289145 once a bear phase (removed when he turns cat); at the end of bear he stuns himself for
-//              10 s and takes 25% more damage (Stun 1289143, live). Cat: Tiger's Fury 1289238, Rake 1289140, Rip 1289141,
-//              Ferocious Bite 1289142.
+//              10 s and takes 25% more damage (Stun 1289143, live). Cat: Rake 1289140, Rip 1289141,
+//              Ferocious Bite 1289142. Tiger's Fury 1289238 (enrage, can be tranquilized) on its own timer, first 22.1 s,
+//              then every 70.3 s, in either form (DBM-Vanilla 4e8e90068).
 //   All four:  Berserk 1289125 at 9 minutes.
 struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
 {
@@ -871,6 +873,7 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
         EVENT_RIP,
         EVENT_BITE,
         EVENT_BARKSKIN,
+        EVENT_TIGERS_FURY,
 
         DATA_COUNCIL_PULLED = 1
     };
@@ -923,6 +926,7 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                 break;
             case NPC_BAELIN:
                 _events.ScheduleEvent(EVENT_FORM_SWAP, 1s);
+                _events.ScheduleEvent(EVENT_TIGERS_FURY, 22100ms);   // DBM-Vanilla 4e8e90068: first 22.1 s, then every 70.3 s
                 break;
             default:
                 break;
@@ -1035,6 +1039,15 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                     SwapForm();
                     _events.Repeat(30s);
                     break;
+                case EVENT_TIGERS_FURY:
+                    if (me->HasUnitState(UNIT_STATE_STUNNED))   // his own end-of-bear stun: right after it
+                    {
+                        _events.Repeat(500ms);
+                        break;
+                    }
+                    DoCastSelf(SPELL_TIGERS_FURY);
+                    _events.Repeat(70300ms);
+                    break;
                 case EVENT_MAUL:
                     if (_bear)
                     {
@@ -1126,7 +1139,6 @@ private:
             // the end of bear: he stuns himself for 10 s (taking 25% more damage), then fights as a cat
             if (_formsDone > 0)
                 DoCastSelf(SPELL_BAELIN_STUN, true);
-            DoCastSelf(SPELL_TIGERS_FURY, true);
             Milliseconds const delay = _formsDone > 0 ? 10s : 0s;
             _events.RescheduleEvent(EVENT_RAKE, delay + 2s);
             _events.RescheduleEvent(EVENT_RIP, delay + 6s);
@@ -1244,7 +1256,10 @@ struct classic_boss_hyjal_sylvestris_stormwraith : public ScriptedAI
     void JustDied(Unit* killer) override
     {
         // any distance: a partner out of reach would stay alive, and the encounter would not count
-        if (Creature* partner = me->FindNearestCreature(IsSylvestris() ? NPC_STORMWRAITH : NPC_SYLVESTRIS, 500.0f))
+        Creature* partner = me->FindNearestCreature(IsSylvestris() ? NPC_STORMWRAITH : NPC_SYLVESTRIS, 500.0f);
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit {} died; partner {}", me->GetName(),
+            !partner ? "already dead or not found" : "killed with her/him (the encounter needs both)");
+        if (partner)
             Unit::Kill(killer ? killer : me, partner);
     }
 
@@ -1882,7 +1897,11 @@ class classic_aura_hyjal_assimilation : public AuraScript
 //   Basaltus:  Curse of the Mountain 1313152 (root) on a random player every 25-30 s; Avalanche Wave 1291107 every 20-25 s.
 //              Boulder Toss 20 s after he joins and every 18-20 s.
 //   Astraea:   Phasic Rend 1291146 on the tank every 12-16 s; Prismatic Aegis 1291148 (shield and arcane pulses) every 50 s.
-//              Arcane Bloom is left out (endless aura, see world 2026_12_12_88).
+//              Arcane Bloom 1313330 (DBM-Vanilla 4e8e90068) on a random player every 25-30 s, first 15-20 s (INFERRED): when it
+//              runs out or is dispelled it bursts (1291143: launches the player, Arcane damage around) and leaves an Arcane Bloom
+//              patch, area trigger 48181917 with 1291383 (5 yd, 30 s, INFERRED). See classic_aura_hyjal_astraea_arcane_bloom.
+//   Chaos Brand leaves Fel Fire 1313148 where the tank walks (method.gg; its trigger 1290792 is not in the client): area
+//              trigger 48181916, 3 yd, 20 s (INFERRED). See classic_aura_hyjal_vaelorian_chaos_brand.
 namespace ClassicHyjalBattalion
 {
 enum : uint32
@@ -1994,6 +2013,7 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
         SPELL_PHASIC_REND           = 1291146,
         SPELL_PRISMATIC_AEGIS       = 1291148,
         SPELL_BOULDER_TOSS          = 1291080,
+        SPELL_ARCANE_BLOOM          = 1313330,
 
         NPC_BOULDER = 263934,
 
@@ -2008,6 +2028,7 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
         EVENT_PRISMATIC_AEGIS,
         EVENT_BOULDER_TOSS,
         EVENT_ALLIES,
+        EVENT_ARCANE_BLOOM,
 
         ACTION_ACTIVATE        = 1,
         ACTION_GROUP_RESET     = 2,
@@ -2024,6 +2045,7 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
         _summons.DespawnAll();
         _calledNext = false;
         _leaveTimer = 0;
+        _callWaiting = false;
         if (me->GetEntry() == ClassicHyjalBattalion::NPC_VAELORIAN)
         {
             _lap = 1;
@@ -2053,8 +2075,16 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
     {
         if (action == ACTION_ACTIVATE)
         {
-            if (!_inactive || !me->IsAlive())
+            if (!me->IsAlive())
                 return;
+            if (!_inactive)
+            {
+                // called for its second turn while still on its first (the raid held it above 40%): its turn follows as it leaves,
+                // or the call would be lost and nobody would be left to fight
+                _callWaiting = _lap == 1;
+                return;
+            }
+            _callWaiting = false;
             _lap = _lap == 0 ? 1 : 2;
             _calledNext = false;
             _leaveTimer = 0;
@@ -2191,6 +2221,16 @@ struct classic_boss_hyjal_time_lost_battalion : public ScriptedAI
                     DoCastSelf(SPELL_PRISMATIC_AEGIS);
                     _events.Repeat(50s);
                     break;
+                case EVENT_ARCANE_BLOOM:
+                {
+                    Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 60.0f, true);
+                    if (!target)
+                        target = SelectTarget(SelectTargetMethod::Random, 0, 60.0f, true);
+                    if (target)
+                        me->AddAura(SPELL_ARCANE_BLOOM, target);
+                    _events.Repeat(25s, 30s);
+                    break;
+                }
                 case EVENT_BOULDER_TOSS:
                 {
                     // not at the tank when anyone else is near (DBM: he drops his target and throws at a spot)
@@ -2236,6 +2276,7 @@ private:
                 _events.ScheduleEvent(EVENT_PHASIC_REND, 3s, 7s);
                 _events.ScheduleEvent(EVENT_PRISMATIC_AEGIS, _lap == 2 ? 30s : 40s);
                 _events.ScheduleEvent(EVENT_ALLIES, _lap == 2 ? 46s : 42s);
+                _events.ScheduleEvent(EVENT_ARCANE_BLOOM, 15s, 20s);
                 break;
             default:
                 break;
@@ -2295,7 +2336,10 @@ private:
         me->AttackStop();
         SetInactive(true);
         me->GetMotionMaster()->Clear();
-        me->GetMotionMaster()->MovePoint(0, me->GetHomePosition());
+        if (_callWaiting)
+            DoAction(ACTION_ACTIVATE);
+        else
+            me->GetMotionMaster()->MovePoint(0, me->GetHomePosition());
     }
 
     // Boulder Toss 1291080 has finished its cast (its summon effect is replaced, see classic_spell_hyjal_basaltus_boulder_toss).
@@ -2336,6 +2380,72 @@ private:
     uint8 _lap = 0;
     bool _inactive = false;
     bool _calledNext = false;
+    bool _callWaiting = false;
+};
+
+// Time-Lost Battalion ground effects (see the Battalion header): a patch the script places as a server-side area trigger whose
+// classic_at_hyjal_fight_ground script deals the aura to players inside and removes the patch when its caster leaves the fight.
+namespace ClassicHyjalBattalionGround
+{
+void Place(Unit* caster, uint32 areaTriggerId, uint32 auraId, Position const& pos, int32 durationMs, float minSpacing)
+{
+    if (!caster || !caster->IsInWorld())
+        return;
+    if (minSpacing > 0.0f)
+        for (AreaTrigger const* other : caster->GetAreaTriggers(auraId))
+            if (other->GetEntry() == areaTriggerId && other->GetExactDist2d(pos) < minSpacing)
+                return;
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(auraId, caster->GetMap()->GetDifficultyID());
+    SpellCastVisual visual = { info ? info->GetSpellXSpellVisualId(caster) : 0, 0 };
+    AreaTrigger::CreateAreaTrigger({ areaTriggerId, true }, pos, durationMs, caster, nullptr, visual, info);
+}
+}
+
+// Chaos Brand 1290793 (Vaelorian, on the tank): each tick leaves Fel Fire under the tank, at most one patch per 3 yd.
+class classic_aura_hyjal_vaelorian_chaos_brand : public AuraScript
+{
+    void HandleTick(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();   // its trigger 1290792 is server-side only
+        if (Unit* target = GetTarget())
+            ClassicHyjalBattalionGround::Place(GetCaster(), 48181916, 1313148, target->GetPosition(), 20000, 3.0f);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(classic_aura_hyjal_vaelorian_chaos_brand::HandleTick, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// Arcane Bloom 1313330 (Astraea, on a player): when it runs out or is dispelled, Arcane Bloom 1291143 bursts on the player
+// (launch + Arcane damage around) and an Arcane Bloom patch stays on the spot.
+class classic_aura_hyjal_astraea_arcane_bloom : public AuraScript
+{
+    void HandleTick(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();   // no trigger spell in the client
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        AuraRemoveMode const mode = GetTargetApplication()->GetRemoveMode();
+        if (mode != AURA_REMOVE_BY_EXPIRE && mode != AURA_REMOVE_BY_ENEMY_SPELL)
+            return;
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || !caster->IsAlive() || !target)
+            return;
+        caster->CastSpell(target, 1291143, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+        ClassicHyjalBattalionGround::Place(caster, 48181917, 1291383, target->GetPosition(), 30000, 0.0f);
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Arcane Bloom on {} burst ({})", target->GetName(),
+            mode == AURA_REMOVE_BY_EXPIRE ? "ran out" : "dispelled");
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(classic_aura_hyjal_astraea_arcane_bloom::HandleTick, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        AfterEffectRemove += AuraEffectRemoveFn(classic_aura_hyjal_astraea_arcane_bloom::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Boulder Toss 1291080: Basaltus rolls the boulder himself once the cast completes, so the summon effect must not bring a second one.
@@ -2737,7 +2847,7 @@ struct classic_boss_hyjal_elder_minderel : public ScriptedAI
         if (Creature* alaro = Alaro())
         {
             if (!alaro->IsAlive())
-                alaro->Respawn(true);
+                alaro->DespawnOrUnsummon(2s, 5s);   // this also runs from inside his own death: the corpse goes and he comes back a moment later
             else
                 alaro->AI()->DoAction(ClassicHyjalMinderel::ACTION_ALARO_RESET);
         }
@@ -3165,14 +3275,16 @@ class classic_spell_hyjal_anara_starfall_star : public SpellScript
 
 // Kathris: Soul Rip 1269555 / 1286298 / 1286299 (5 s). Client text: "After 5 sec you are stunned for 2 sec and create a
 // Fragmented Soul". When it runs out the player casts Fractured Soul 1269557 (stun on them, 15% health damage to players
-// within 8 yd). The Fragmented Soul add is left out: its creature has no data yet.
+// within 8 yd). The Fragmented Soul add is left out: its creature has no data yet. Each expiry still gives Kathris a stack of
+// Soul Vigor 1270187 (+2% Shadow damage per ghost spawned, method.gg), since every expiry would have spawned one.
 class classic_aura_hyjal_kathris_soul_rip : public AuraScript
 {
     static constexpr uint32 SPELL_FRACTURED_SOUL = 1269557;
+    static constexpr uint32 SPELL_SOUL_VIGOR = 1270187;
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_FRACTURED_SOUL });
+        return ValidateSpellInfo({ SPELL_FRACTURED_SOUL, SPELL_SOUL_VIGOR });
     }
 
     void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
@@ -3182,12 +3294,462 @@ class classic_aura_hyjal_kathris_soul_rip : public AuraScript
         Unit* target = GetTarget();
         if (target->IsAlive())
             target->CastSpell(target, SPELL_FRACTURED_SOUL, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(GetCasterGUID()));
+        if (Unit* kathris = GetCaster())
+        {
+            if (!kathris->IsAlive())
+                return;
+            if (Aura* vigor = kathris->GetAura(SPELL_SOUL_VIGOR))
+                vigor->ModStackAmount(1);
+            else
+                kathris->AddAura(SPELL_SOUL_VIGOR, kathris);
+        }
     }
 
     void Register() override
     {
         AfterEffectRemove += AuraEffectRemoveFn(classic_aura_hyjal_kathris_soul_rip::AfterRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
+};
+
+// Kathris: Tortured Mind 1289435 (curse on 7 players, 12 s; method.gg). Not decursed in time, the player is mind controlled:
+// Cause Insanity 1289434 (client: charm, faster attacks and movement; endless in the client). Here it lasts 15 s (INFERRED) and
+// ends at once if Kathris dies.
+class classic_aura_hyjal_kathris_tortured_mind : public AuraScript
+{
+    static constexpr uint32 SPELL_CAUSE_INSANITY = 1289434;
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+        Unit* kathris = GetCaster();
+        Unit* target = GetTarget();
+        if (!kathris || !kathris->IsAlive() || !kathris->IsInCombat() || !target->IsAlive())
+            return;
+        if (Aura* insanity = kathris->AddAura(SPELL_CAUSE_INSANITY, target))
+        {
+            insanity->SetMaxDuration(15000);
+            insanity->SetDuration(15000);
+        }
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Tortured Mind ran out on {}: {}", target->GetName(),
+            target->HasAura(SPELL_CAUSE_INSANITY) ? "mind controlled" : "NOT mind controlled");
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(classic_aura_hyjal_kathris_tortured_mind::AfterRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Ancient of Decay's Mycosis 1258971 (method.gg): each dispel leaves a mushroom patch where the player stands, and walking into one
+// adds a stack of Spore-Scarred 1258753 (+20% Nature damage taken, cannot be removed). Patch: area trigger 48181918, 4 yd, 60 s
+// (INFERRED), cast by the Ancient so it goes with him (classic_at_hyjal_fight_ground).
+class classic_aura_hyjal_decay_mycosis : public AuraScript
+{
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_ENEMY_SPELL)
+            return;
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || !caster->IsAlive() || !caster->IsInCombat() || !target)
+            return;
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(1258772, caster->GetMap()->GetDifficultyID());   // the client's patch spell, for its look
+        SpellCastVisual visual = { info ? info->GetSpellXSpellVisualId(caster) : 0, 0 };
+        AreaTrigger::CreateAreaTrigger({ 48181918, true }, target->GetPosition(), 60000, caster, nullptr, visual, info);
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Mycosis dispelled from {}: mushroom patch", target->GetName());
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(classic_aura_hyjal_decay_mycosis::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Nythus the Dreambound 250078 (encounter 3348), per the method.gg guide:
+// Emerald Lightning 1296416 (2 s cast) strikes the player furthest from him with the chain bolt 1270262
+// (20 targets in the client). The rest of his fight is smart rows (world 2026_12_20_88).
+class classic_spell_hyjal_nythus_emerald_lightning : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        targets.remove_if([](WorldObject const* target) { return !target->IsPlayer(); });
+        if (targets.size() > 1)
+        {
+            targets.sort(Trinity::ObjectDistanceOrderPred(caster, false));
+            targets.resize(1);
+        }
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        if (Unit* target = GetHitUnit())
+            GetCaster()->CastSpell(target, 1270262, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_hyjal_nythus_emerald_lightning::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(classic_spell_hyjal_nythus_emerald_lightning::HandleHit, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// Tracker Stillwind 250074 (encounter 3343). Sources: method.gg and warcrafttavern Forever guides (facts only), DBM-Vanilla
+// 4e8e90068 timers, client 71427 spell data. Every guess is marked INFERRED here and in RAID-GUESSES-1216.md.
+// - Weapon imbues alternate: Fiery Armaments 1294270 (procs Burning Blade 1294269) then Frosted Armaments 1294274 (procs Chilling
+//   Blade 1294273). Each phase 46.15 s: half of DBM's 92.3 s Multi-Shot cycle (the guides say about 45 s). Fiery comes first,
+//   because DBM's first Multi-Shot (a Fiery ability) comes 7.2-11.0 s after the pull.
+// - Fiery: Multi-Shot 1288961 at a random player's spot, 7.2-11.0 s into the phase and 20.65 s after that (DBM).
+// - Frosted: Pierce Armor 1288908 on the tank 13.85 s and 43.85 s into the phase (method.gg "1 minute, then 30 seconds" from the
+//   pull); Freezing Arrow 1288850 at +5 s and +27 s (INFERRED) drops traps under 2 random players (method.gg; warcrafttavern says
+//   3); Howling Wind 1285990 5 s after each Freezing Arrow (method.gg: "shortly after"; INFERRED).
+// - Both: Serrated Barb 1287976 (hits up to 6 players by itself), 8-15 s first (method.gg), then every 15-20 s (INFERRED);
+//   Biting Chill 1289375 on the whole raid for the fight (endless client aura, so the script takes it off at the end);
+//   Enrage 1288972 at 15% health (warcrafttavern).
+// - Howling Wind: when the cast ends, everyone is pushed one way for 5 s, then a few seconds later pushed hard from another way
+//   for 2 s (method.gg). Players standing in an ice patch are not pushed (both guides). The live push is a movement force with
+//   unknown strength; here it is a knockback pulse each second (soft 4 yd/s, hard 10 yd/s, INFERRED, lighter than "deadly").
+// - Freezing Arrow trap: Freezing Trap 8387110 (our entry, invisible, visual aura 1288849) arms after 3 s (client text). The first
+//   player who steps on an armed trap triggers Freezing Trap 1294353 (6 s stun + Frost damage) and an ice patch: area trigger
+//   48181915 with Freezing Trap 1294444 (Frost damage every 2 s, 35% slow), 6 yd and 30 s (both INFERRED). An untouched trap goes
+//   after 60 s (the client's area trigger time of 1288852).
+struct classic_boss_hyjal_tracker_stillwind : public ScriptedAI
+{
+    enum
+    {
+        SPELL_MULTI_SHOT        = 1288961,
+        SPELL_SERRATED_BARB     = 1287976,
+        SPELL_PIERCE_ARMOR      = 1288908,
+        SPELL_FREEZING_ARROW    = 1288850,
+        SPELL_HOWLING_WIND      = 1285990,
+        SPELL_FIERY_ARMAMENTS   = 1294270,
+        SPELL_FROSTED_ARMAMENTS = 1294274,
+        SPELL_BITING_CHILL      = 1289375,
+        SPELL_ENRAGE            = 1288972,
+        SPELL_ICE_PATCH         = 1294444,
+
+        NPC_FREEZING_TRAP       = 8387110,
+
+        EVENT_ARMAMENTS = 1,
+        EVENT_MULTI_SHOT,
+        EVENT_SERRATED_BARB,
+        EVENT_PIERCE_ARMOR,
+        EVENT_FREEZING_ARROW,
+        EVENT_HOWLING_WIND,
+        EVENT_WIND_SOFT,
+        EVENT_WIND_HARD,
+        EVENT_BITING_CHILL,
+
+        TRAPS_PER_ARROW = 2
+    };
+
+    static constexpr Milliseconds PhaseLength = 46150ms;
+
+    explicit classic_boss_hyjal_tracker_stillwind(Creature* creature) : ScriptedAI(creature), _summons(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        CleanUp();
+        _enraged = false;
+        _frost = false;
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        ScriptedAI::JustEngagedWith(who);
+        _frost = true;          // the first swap below makes it Fiery
+        SwapArmaments();
+        _events.ScheduleEvent(EVENT_SERRATED_BARB, 8s, 15s);
+        _events.ScheduleEvent(EVENT_BITING_CHILL, 1s);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        CleanUp();
+        ScriptedAI::EnterEvadeMode(why);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+        CleanUp();
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
+    {
+        if (!_enraged && me->HealthBelowPctDamaged(15, damage))
+        {
+            _enraged = true;
+            DoCastSelf(SPELL_ENRAGE, true);
+            TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Tracker Stillwind enrages at 15%");
+        }
+    }
+
+    void OnSpellCast(SpellInfo const* spell) override
+    {
+        switch (spell->Id)
+        {
+            case SPELL_FREEZING_ARROW:
+                PlaceTraps();
+                break;
+            case SPELL_HOWLING_WIND:
+                _windAngle = frand(0.0f, 2.0f * float(M_PI));
+                _windPulses = 5;
+                _events.ScheduleEvent(EVENT_WIND_SOFT, 0ms);
+                if (sCreatureTextMgr->TextExist(me->GetEntry(), 0))
+                    Talk(0);   // "The winds call to me!" (world first video)
+                TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Tracker Stillwind Howling Wind: soft push towards {:.2f}", _windAngle);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // called by a Freezing Trap that a player set off
+    void IcePatchAt(Position const& pos)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(SPELL_ICE_PATCH, me->GetMap()->GetDifficultyID());
+        SpellCastVisual visual = { info ? info->GetSpellXSpellVisualId(me) : 0, 0 };
+        AreaTrigger* patch = AreaTrigger::CreateAreaTrigger({ 48181915, true }, pos, 30000, me, nullptr, visual, info);
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Tracker Stillwind ice patch at {:.1f} {:.1f} {:.1f}: {}", pos.GetPositionX(),
+            pos.GetPositionY(), pos.GetPositionZ(), patch ? "created" : "NOT created");
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        // the wind keeps blowing while he casts
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_WIND_SOFT:
+                    Push(4.0f, 1.0f);
+                    if (--_windPulses > 0)
+                        _events.ScheduleEvent(EVENT_WIND_SOFT, 1s);
+                    else
+                    {
+                        _windAngle = Position::NormalizeOrientation(_windAngle + frand(0.5f * float(M_PI), 1.5f * float(M_PI)));
+                        _windPulses = 2;
+                        _events.ScheduleEvent(EVENT_WIND_HARD, 2500ms);
+                    }
+                    break;
+                case EVENT_WIND_HARD:
+                    if (_windPulses == 2)
+                        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Tracker Stillwind Howling Wind: hard push towards {:.2f}", _windAngle);
+                    Push(10.0f, 3.0f);
+                    if (--_windPulses > 0)
+                        _events.ScheduleEvent(EVENT_WIND_HARD, 1s);
+                    break;
+                case EVENT_BITING_CHILL:
+                    ForEachRaidPlayer([this](Player* player)
+                    {
+                        if (!player->HasAura(SPELL_BITING_CHILL, me->GetGUID()))
+                            me->AddAura(SPELL_BITING_CHILL, player);
+                    });
+                    _events.Repeat(3s);
+                    break;
+                default:
+                    _queued.push_back(eventId);
+                    break;
+            }
+        }
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (!_queued.empty())
+        {
+            uint32 const eventId = _queued.front();
+            _queued.erase(_queued.begin());
+            switch (eventId)
+            {
+                case EVENT_ARMAMENTS:
+                    SwapArmaments();
+                    break;
+                case EVENT_MULTI_SHOT:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 60.0f, true))
+                    {
+                        me->SetFacingToObject(target);
+                        DoCast(target, SPELL_MULTI_SHOT);
+                    }
+                    break;
+                case EVENT_SERRATED_BARB:
+                    DoCastSelf(SPELL_SERRATED_BARB);
+                    _events.ScheduleEvent(EVENT_SERRATED_BARB, 15s, 20s);
+                    break;
+                case EVENT_PIERCE_ARMOR:
+                    DoCastVictim(SPELL_PIERCE_ARMOR);
+                    break;
+                case EVENT_FREEZING_ARROW:
+                    DoCastSelf(SPELL_FREEZING_ARROW);
+                    break;
+                case EVENT_HOWLING_WIND:
+                    DoCastSelf(SPELL_HOWLING_WIND);
+                    break;
+                default:
+                    break;
+            }
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+    }
+
+private:
+    template <typename F>
+    void ForEachRaidPlayer(F&& fn)
+    {
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (player->IsAlive() && !player->IsGameMaster() && player->IsWithinDist(me, 120.0f))
+                    fn(player);
+    }
+
+    void SwapArmaments()
+    {
+        _frost = !_frost;
+        me->RemoveAurasDueToSpell(_frost ? SPELL_FIERY_ARMAMENTS : SPELL_FROSTED_ARMAMENTS);
+        DoCastSelf(_frost ? SPELL_FROSTED_ARMAMENTS : SPELL_FIERY_ARMAMENTS, true);
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Tracker Stillwind: {} Armaments", _frost ? "Frosted" : "Fiery");
+
+        if (_frost)
+        {
+            _events.ScheduleEvent(EVENT_FREEZING_ARROW, 5s);
+            _events.ScheduleEvent(EVENT_HOWLING_WIND, 10s);
+            _events.ScheduleEvent(EVENT_PIERCE_ARMOR, 13850ms);
+            _events.ScheduleEvent(EVENT_FREEZING_ARROW, 27s);
+            _events.ScheduleEvent(EVENT_HOWLING_WIND, 32s);
+            _events.ScheduleEvent(EVENT_PIERCE_ARMOR, 43850ms);
+        }
+        else
+        {
+            Milliseconds const first = randtime(7200ms, 11000ms);
+            _events.ScheduleEvent(EVENT_MULTI_SHOT, first);
+            _events.ScheduleEvent(EVENT_MULTI_SHOT, first + 20650ms);
+        }
+        _events.ScheduleEvent(EVENT_ARMAMENTS, PhaseLength);
+    }
+
+    void PlaceTraps()
+    {
+        std::list<Unit*> targets;
+        SelectTargetList(targets, TRAPS_PER_ARROW, SelectTargetMethod::Random, 1, 60.0f, true);   // not the tank if others are near
+        if (targets.size() < TRAPS_PER_ARROW)
+            SelectTargetList(targets, TRAPS_PER_ARROW, SelectTargetMethod::Random, 0, 60.0f, true);
+        for (Unit* target : targets)
+            me->SummonCreature(NPC_FREEZING_TRAP, target->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 60s);
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Tracker Stillwind Freezing Arrow: {} traps", uint32(targets.size()));
+    }
+
+    void Push(float speedXY, float speedZ)
+    {
+        float const dx = std::cos(_windAngle);
+        float const dy = std::sin(_windAngle);
+        ForEachRaidPlayer([&](Player* player)
+        {
+            if (player->HasAura(SPELL_ICE_PATCH))
+                return;   // the ice holds them
+            Position const from(player->GetPositionX() - dx, player->GetPositionY() - dy, player->GetPositionZ());
+            player->KnockbackFrom(from, speedXY, speedZ);
+        });
+    }
+
+    void CleanUp()
+    {
+        _summons.DespawnAll();
+        _queued.clear();
+        _windPulses = 0;
+        me->RemoveAurasDueToSpell(SPELL_FIERY_ARMAMENTS);
+        me->RemoveAurasDueToSpell(SPELL_FROSTED_ARMAMENTS);
+        me->RemoveAllAreaTriggers();
+        if (InstanceScript* instance = me->GetInstanceScript())
+        {
+            instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_BITING_CHILL);
+            instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_ICE_PATCH);
+        }
+    }
+
+    EventMap _events;
+    SummonList _summons;
+    std::vector<uint32> _queued;
+    float _windAngle = 0.0f;
+    uint32 _windPulses = 0;
+    bool _enraged = false;
+    bool _frost = false;
+};
+
+// Freezing Trap 8387110, left by Tracker Stillwind's Freezing Arrow: arms after 3 s, then the first player on it is frozen and
+// an ice patch forms there (see classic_boss_hyjal_tracker_stillwind).
+struct classic_npc_hyjal_freezing_trap : public ScriptedAI
+{
+    enum
+    {
+        SPELL_TRAP_VISUAL = 1288849,
+        SPELL_FROZEN      = 1294353
+    };
+
+    explicit classic_npc_hyjal_freezing_trap(Creature* creature) : ScriptedAI(creature)
+    {
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        DoCastSelf(SPELL_TRAP_VISUAL, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_sprung)
+            return;
+
+        _armTimer += diff;
+        _checkTimer += diff;
+        if (_armTimer < 3000 || _checkTimer < 250)
+            return;
+        _checkTimer = 0;
+
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+        {
+            Player* player = ref.GetSource();
+            if (!player || !player->IsAlive() || player->IsGameMaster() || !player->IsWithinDist(me, 2.5f))
+                continue;
+
+            _sprung = true;
+            DoCastSelf(SPELL_FROZEN, true);
+            if (!player->HasAura(SPELL_FROZEN))
+                me->CastSpell(player, SPELL_FROZEN, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+            TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Freezing Trap set off by {}: {}", player->GetName(),
+                player->HasAura(SPELL_FROZEN) ? "frozen" : "NOT frozen");
+            if (TempSummon* summon = me->ToTempSummon())
+                if (Creature* boss = Object::ToCreature(summon->GetSummonerUnit()))
+                    if (classic_boss_hyjal_tracker_stillwind* ai = CAST_AI(classic_boss_hyjal_tracker_stillwind, boss->AI()))
+                        ai->IcePatchAt(me->GetPosition());
+            me->DespawnOrUnsummon(1s);
+            return;
+        }
+    }
+
+private:
+    uint32 _armTimer = 0;
+    uint32 _checkTimer = 0;
+    bool _sprung = false;
 };
 
 // Ground effects of Hyjal Summit fights (server-side area triggers): Rain of Arrows 1323240 (template 48181913, aura 1323243)
@@ -3211,7 +3773,14 @@ struct classic_at_hyjal_fight_ground : AreaTriggerAI
         if (!auraId || !caster || !caster->IsAlive() || !unit->IsPlayer() || !unit->IsAlive())
             return;
 
-        if (!unit->HasAura(auraId, caster->GetGUID()))
+        if (StacksAndStays())
+        {
+            if (Aura* aura = unit->GetAura(auraId, caster->GetGUID()))
+                aura->ModStackAmount(1);
+            else
+                caster->AddAura(auraId, unit);
+        }
+        else if (!unit->HasAura(auraId, caster->GetGUID()))
             caster->AddAura(auraId, unit);
         if (!unit->HasAura(auraId, caster->GetGUID()))
             caster->CastSpell(unit, auraId, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
@@ -3222,7 +3791,7 @@ struct classic_at_hyjal_fight_ground : AreaTriggerAI
     void OnUnitExit(Unit* unit, AreaTriggerExitReason /*reason*/) override
     {
         uint32 const auraId = AuraId();
-        if (!auraId)
+        if (!auraId || StacksAndStays())
             return;
 
         // this trigger is already off the unit's list here
@@ -3250,13 +3819,20 @@ struct classic_at_hyjal_fight_ground : AreaTriggerAI
     }
 
 private:
+    // a debuff each walk-in adds a stack of, kept after walking out (Spore-Scarred cannot be removed)
+    bool StacksAndStays() const { return at->GetEntry() == 48181918; }
+
     uint32 AuraId() const
     {
         switch (at->GetEntry())
         {
             case 48181913: return 1323243; // Rain of Arrows
             case 48181914: return 1289433; // Shadow Vent
-            case 48181915: return 1270810; // Unstable Dream (strengthens the raid)
+            case 48181915: return 1294444; // Freezing Trap ice patch (Tracker Stillwind)
+            case 48181916: return 1313148; // Fel Fire (Vaelorian's Chaos Brand)
+            case 48181917: return 1291383; // Arcane Bloom patch (Astraea)
+            case 48181918: return 1258753; // Spore-Scarred mushroom patch (Ancient of Decay): stacks, stays on
+            case 48181919: return 1270810; // Unstable Dream (strengthens the raid)
             default:       return 0;
         }
     }
@@ -3342,27 +3918,6 @@ class classic_spell_hyjal_gloomlurker_beseech_the_mists : public SpellScript
 // every 15 s, Breath of Decay at 13 s and then about every 17.5 s, Crushing Brambles on the raid at 31 s and then every 52 s,
 // Unstable Dream at 51.6 s (once), and Dreamless Waking when Unstable Dream runs out.
 //
-// Emerald Lightning (1296416, 2 s cast) picks one enemy; the lightning itself is 1270262 (jumps to up to 20 targets).
-class classic_spell_hyjal_nythus_emerald_lightning : public SpellScript
-{
-    static constexpr uint32 SPELL_EMERALD_LIGHTNING = 1270262;
-
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_EMERALD_LIGHTNING });
-    }
-
-    void HandleDummy(SpellEffIndex /*effIndex*/)
-    {
-        GetCaster()->CastSpell(GetHitUnit(), SPELL_EMERALD_LIGHTNING, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(classic_spell_hyjal_nythus_emerald_lightning::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-    }
-};
-
 // Crushing Brambles (1270998) picks up to five players (client data); each gets the brambles 1271000 (root, nature damage).
 class classic_spell_hyjal_nythus_brambles : public SpellScript
 {
@@ -3700,6 +4255,29 @@ class classic_spell_hyjal_stillwind_gust : public SpellScript
     }
 };
 
+// Raid ways in (server-side triggers 48181900, 48181904, 48181905): the trigger's own teleport action does the move. This only writes
+// one Server.log line per player entering, with the result of the same map entry check the teleport runs, so a realm whose players
+// "walk into the portal and nothing happens" shows whether the trigger fired and why the transfer was refused.
+struct classic_at_raid_way_in : AreaTriggerAI
+{
+    using AreaTriggerAI::AreaTriggerAI;
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        Player* player = unit->ToPlayer();
+        if (!player)
+            return;
+
+        uint32 targetMap = at->GetEntry() == 48181904 ? 2981 : 3052;
+        TransferAbortParams denied = Map::PlayerCannotEnter(targetMap, player);
+        Group const* group = player->GetGroup();
+        TC_LOG_INFO("server.raids", "[raids] way in {} (map {}): {} level {} entered at {:.1f} {:.1f} {:.1f}, gm {}, group {} raid {} members {}, entry check {} (arg {}, condition {})",
+            at->GetEntry(), targetMap, player->GetName(), player->GetLevel(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(),
+            player->IsGameMaster() ? 1 : 0, group ? 1 : 0, group && group->isRaidGroup() ? 1 : 0, group ? group->GetMembersCount() : 0,
+            uint32(denied.Reason), uint32(denied.Arg), denied.MapDifficultyXConditionId);
+    }
+};
+
 void AddSC_classic_instance_forever_raids()
 {
     new classic_instance_hyjal_summit();
@@ -3734,11 +4312,17 @@ void AddSC_classic_instance_forever_raids()
     RegisterSpellScript(classic_spell_hyjal_anara_starfall_star);
     RegisterCreatureAI(classic_npc_hyjal_basaltus_boulder);
     RegisterSpellScript(classic_spell_hyjal_basaltus_boulder_toss);
+    RegisterSpellScript(classic_aura_hyjal_vaelorian_chaos_brand);
+    RegisterSpellScript(classic_aura_hyjal_astraea_arcane_bloom);
     RegisterSpellScript(classic_aura_hyjal_kathris_soul_rip);
+    RegisterCreatureAI(classic_boss_hyjal_tracker_stillwind);
+    RegisterSpellScript(classic_aura_hyjal_decay_mycosis);
+    RegisterSpellScript(classic_aura_hyjal_kathris_tortured_mind);
+    RegisterSpellScript(classic_spell_hyjal_nythus_emerald_lightning);
+    RegisterCreatureAI(classic_npc_hyjal_freezing_trap);
     RegisterAreaTriggerAI(classic_at_hyjal_fight_ground);
     RegisterAreaTriggerAI(classic_at_hyjal_anara_singularity);
     RegisterSpellScript(classic_spell_hyjal_gloomlurker_beseech_the_mists);
-    RegisterSpellScript(classic_spell_hyjal_nythus_emerald_lightning);
     RegisterSpellScript(classic_spell_hyjal_nythus_brambles);
     RegisterCreatureAI(classic_npc_hyjal_crushing_bramble);
     RegisterSpellScript(classic_aura_hyjal_nythus_brambles);
@@ -3749,4 +4333,5 @@ void AddSC_classic_instance_forever_raids()
     RegisterSpellScript(classic_spell_hyjal_stillwind_howling_wind);
     RegisterAreaTriggerAI(classic_at_hyjal_howling_wind);
     RegisterSpellScript(classic_spell_hyjal_stillwind_gust);
+    RegisterAreaTriggerAI(classic_at_raid_way_in);
 }

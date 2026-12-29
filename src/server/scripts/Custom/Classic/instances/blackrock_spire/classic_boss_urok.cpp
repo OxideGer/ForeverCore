@@ -57,9 +57,8 @@ namespace
         SPELL_SLOW              = 13747,
         SPELL_ARCANE_BOLT       = 15979,
 
-        // VMaNGOS creature_spells 106010 (Urok Enforcer)
+        // VMaNGOS creature_spells 106010 (Urok Enforcer); its Puncture 15976 is left out: live (EG Link, 18 kills) casts only Strike
         SPELL_UROK_ENFORCER_STRIKE   = 14516,
-        SPELL_UROK_ENFORCER_PUNCTURE = 15976,
 
         EVENT_ID_BANNER_DESTROYED = 4777,
 
@@ -363,7 +362,6 @@ struct classic_npc_urok_enforcer : public classic_brs_urok_underlingAI
     void InitializeSpells()
     {
         _strikeTimer = urand(8000, 12000);
-        _punctureTimer = urand(1000, 4000);
     }
 
     void Reset() override
@@ -382,26 +380,10 @@ struct classic_npc_urok_enforcer : public classic_brs_urok_underlingAI
         }
         else
             _strikeTimer -= diff;
-
-        // 15976 Puncture: victim, aura not present, initial 1-4s, repeat 1-8s
-        if (_punctureTimer <= diff)
-        {
-            Unit* victim = me->GetVictim();
-            if (victim && !victim->HasAura(SPELL_UROK_ENFORCER_PUNCTURE, me->GetGUID()))
-            {
-                if (DoCast(victim, SPELL_UROK_ENFORCER_PUNCTURE) == SPELL_CAST_OK)
-                    _punctureTimer = urand(1000, 8000);
-            }
-            else
-                _punctureTimer = urand(1000, 8000);
-        }
-        else
-            _punctureTimer -= diff;
     }
 
 private:
     uint32 _strikeTimer;
-    uint32 _punctureTimer;
 };
 
 struct classic_npc_urok_ogre_magus : public classic_brs_urok_underlingAI

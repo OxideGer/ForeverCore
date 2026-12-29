@@ -87,6 +87,12 @@ ChannelMgr::~ChannelMgr()
             continue;
         }
 
+        // Thanks to Codeofthelich (codeofthelich/ForeverCore ffaca03).
+        // the key is the lowercase name, as GetCustomChannel, GetChannel and CreateCustomChannel look it up: kept as stored, a
+        // channel saved with a capital letter was never found again after a restart (a /join made a new one, without its
+        // password, ban list or settings)
+        wstrToLower(channelName);
+
         ChannelMgr* mgr = ForTeam(team);
         if (!mgr)
         {

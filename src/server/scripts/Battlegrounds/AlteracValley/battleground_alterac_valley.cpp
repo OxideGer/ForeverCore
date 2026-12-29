@@ -24,6 +24,7 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "CreatureData.h"
+#include "DB2Stores.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GameObjectData.h"
@@ -32,8 +33,11 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapReference.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
+#include "ReputationMgr.h"
 #include "ScriptMgr.h"
+#include "SpellAuras.h"
 #include "World.h"
 
 constexpr uint32 BG_AV_SCORE_INITIAL_POINTS = 700;
@@ -1456,6 +1460,14 @@ namespace ClassicAlteracValley
         CAV_NPC_LANDMINES_EXPERT_H  = 13597,
         CAV_NPC_ARCHDRUID_RENFERAL  = 13442,        // Alliance blood collector: Storm Crystals for Ivus
         CAV_NPC_PRIMALIST_THURLOGA  = 13236,        // Horde blood collector: Stormpike Soldier's Blood for Lokholar
+        CAV_NPC_DREKTHAR            = 11946,
+        CAV_NPC_VANNDAR             = 11948,
+        CAV_NPC_MARSHAL_DUNBALDAR_N = 14762,                // the four marshals who stand with Vanndar: 14762 - 14765
+        CAV_NPC_MARSHAL_STONEHEARTH = 14765,
+        CAV_NPC_WARMASTER_E_FROSTWOLF = 14772,              // and the four warmasters who stand with Drek'Thar
+        CAV_NPC_WARMASTER_ICEBLOOD  = 14773,
+        CAV_NPC_WARMASTER_TOWER_POINT = 14776,
+        CAV_NPC_WARMASTER_W_FROSTWOLF = 14777,
         CAV_NPC_IVUS                = 13419,
         CAV_NPC_LOKHOLAR            = 13256
     };
@@ -1512,6 +1524,9 @@ namespace ClassicAlteracValley
         CAV_SPELL_CAPTAIN_BUFF_A    = 23693,
         CAV_SPELL_CAPTAIN_BUFF_H    = 22751,
         CAV_SPELL_UNITS_SEASONED    = 28418,                // + 1 veteran, + 2 champion
+        CAV_SPELL_MIGHT_OF_THE_ALLIANCE = 1334174,          // 15% health, damage and attack speed per stack
+        CAV_SPELL_MIGHT_OF_THE_HORDE = 1334175,
+        CAV_SPELL_STEALTH_DETECTION = 18950,
         CAV_SPELL_SPIRIT_OF_REDEMPTION = 27827
     };
 
@@ -1550,7 +1565,11 @@ namespace ClassicAlteracValley
         CAV_WS_BALINDA_ALIVE        = 1351,
         CAV_WS_GALVANGAR_ALIVE      = 1352,
         CAV_WS_IVUS_COUNT           = 1043,
-        CAV_WS_LOKHOLAR_COUNT       = 923
+        CAV_WS_LOKHOLAR_COUNT       = 923,
+        CAV_WS_LIEUTENANTS_ALLIANCE = 950,                  // left alive, official realm: 6 lieutenants, 4 commanders per side
+        CAV_WS_COMMANDERS_ALLIANCE  = 962,
+        CAV_WS_LIEUTENANTS_HORDE    = 964,
+        CAV_WS_COMMANDERS_HORDE     = 966
     };
 
     enum Factions : uint32
@@ -1567,12 +1586,20 @@ namespace ClassicAlteracValley
         CAV_PVP_STAT_GRAVEYARDS_DEFENDED  = 65
     };
 
-    // honor (bonus kills) and reputation, VMaNGOS BattleGroundAV.h (normal, holiday weekend)
-    static constexpr uint32 KillBoss = 6, KillCaptain = 3, KillCommander = 1, KillTower = 2;
+    // Honor (bonus kills) and reputation (normal, holiday weekend). Objectives as on the official realm after its Alterac Valley changes
+    // of November 25 2026 (live, December 11: tower 30 honor / 125 reputation, captain 30 / 250, lieutenant and commander 15 / 0 plus
+    // the kill reputation, general 15 honor; the reputation of the general is what winners report). Holiday reputation keeps the 1.5
+    // of VMaNGOS BattleGroundAV.h, and so do the numbers of the long match bonus below.
+    static constexpr uint32 KillBoss = 1, KillCaptain = 2, KillCommander = 1, KillTower = 2;
     static constexpr uint32 KillSurvivingTower = 3, KillSurvivingCaptain = 3, KillSurvivingGrave = 1, KillSurvivingMine = 1;
-    static constexpr std::array<uint32, 2> RepBoss = { 350, 525 }, RepCaptain = { 125, 185 }, RepCommander = { 12, 18 };
-    static constexpr std::array<uint32, 2> RepTower = { 12, 18 }, RepSurvivingTower = { 12, 18 }, RepSurvivingCaptain = { 125, 175 };
+    static constexpr std::array<uint32, 2> RepBoss = { 175, 262 }, RepCaptain = { 250, 375 };
+    static constexpr std::array<uint32, 2> RepTower = { 125, 187 }, RepSurvivingTower = { 12, 18 }, RepSurvivingCaptain = { 125, 175 };
     static constexpr std::array<uint32, 2> RepOwnedGrave = { 12, 18 }, RepOwnedMine = { 24, 36 };
+    static constexpr uint32 RepPlayerKill = 1;
+    static constexpr uint8 TowersPerTeam = 4;
+    static constexpr Milliseconds MightDuration = 32min;
+    static constexpr Minutes LongMatchTime = 20min;         // surviving objectives pay only after this time (was 60 minutes)
+    static constexpr int32 LieutenantsPerTeam = 6, CommandersPerTeam = 4;
     static constexpr int32 ResTower = 75, ResCaptain = 100;
 
     // alliance assaulted, alliance controlled, horde assaulted, horde controlled (index team * 2 + state)
@@ -1614,6 +1641,24 @@ namespace ClassicAlteracValley
 
     static constexpr Team TeamOf(uint8 teamIdx) { return teamIdx == CAV_TEAM_ALLIANCE ? ALLIANCE : HORDE; }
     static constexpr uint32 FactionOf(uint8 teamIdx) { return teamIdx == CAV_TEAM_ALLIANCE ? CAV_FACTION_STORMPIKE : CAV_FACTION_FROSTWOLF; }
+
+    // the general and the marshals / warmasters who stand with him: CAV_TEAM_NEUTRAL for everybody else
+    static constexpr uint8 GeneralGuardTeam(uint32 entry)
+    {
+        switch (entry)
+        {
+            case CAV_NPC_DREKTHAR:
+            case CAV_NPC_WARMASTER_E_FROSTWOLF:
+            case CAV_NPC_WARMASTER_ICEBLOOD:
+            case CAV_NPC_WARMASTER_TOWER_POINT:
+            case CAV_NPC_WARMASTER_W_FROSTWOLF:
+                return CAV_TEAM_HORDE;
+            default:
+                break;
+        }
+        return entry == CAV_NPC_VANNDAR || (entry >= CAV_NPC_MARSHAL_DUNBALDAR_N && entry <= CAV_NPC_MARSHAL_STONEHEARTH) ? CAV_TEAM_ALLIANCE : CAV_TEAM_NEUTRAL;
+    }
+
     static constexpr uint32 GroupFor(uint8 event1, uint8 event2) { return GroupBase + event1 * 10 + event2; }
 
     // VMaNGOS event (event1, event2) of a spawn, from its spawn group; false when it is not an AV event spawn
@@ -1697,6 +1742,10 @@ struct battleground_classic_alterac_valley : BattlegroundScript
         // and shows the counters
         UpdateWorldState(CAV_WS_SHOW_SCORE_ALLIANCE, _reinforcementDefeat ? 1 : 0);
         UpdateWorldState(CAV_WS_SHOW_SCORE_HORDE, _reinforcementDefeat ? 1 : 0);
+        UpdateWorldState(CAV_WS_LIEUTENANTS_ALLIANCE, LieutenantsPerTeam);
+        UpdateWorldState(CAV_WS_LIEUTENANTS_HORDE, LieutenantsPerTeam);
+        UpdateWorldState(CAV_WS_COMMANDERS_ALLIANCE, CommandersPerTeam);
+        UpdateWorldState(CAV_WS_COMMANDERS_HORDE, CommandersPerTeam);
         UpdateWorldState(CAV_WS_DREKTHAR_ALIVE, 1);
         UpdateWorldState(CAV_WS_VANNDAR_ALIVE, 1);
         UpdateWorldState(CAV_WS_BALINDA_ALIVE, 1);
@@ -1741,6 +1790,9 @@ struct battleground_classic_alterac_valley : BattlegroundScript
         else if (creature->GetEntry() == CAV_NPC_PRIMALIST_THURLOGA)
             _bloodCollectorGUIDs[CAV_TEAM_HORDE] = creature->GetGUID();
 
+        if (uint8 const team = GeneralGuardTeam(creature->GetEntry()); team != CAV_TEAM_NEUTRAL)
+            _mightGUIDs[team].insert(creature->GetGUID());
+
         uint8 event1, event2;
         if (!GetSpawnEvent(creature->GetCreatureData(), event1, event2))
             return;
@@ -1758,6 +1810,14 @@ struct battleground_classic_alterac_valley : BattlegroundScript
     void OnUpdate(uint32 diff) override
     {
         using namespace ClassicAlteracValley;
+        _mightTimer -= std::min(Milliseconds(diff), _mightTimer);
+        _mightCheckTimer -= int32(diff);
+        if (_mightCheckTimer <= 0)
+        {
+            _mightCheckTimer = 1000;
+            UpdateMight();
+        }
+
         if (!_snivvleDone)
         {
             _snivvleTimer += int32(diff);
@@ -1819,15 +1879,31 @@ struct battleground_classic_alterac_valley : BattlegroundScript
         }
     }
 
-    void OnPlayerKilled(Player* victim, Player* /*killer*/) override
+    void OnPlayerKilled(Player* victim, Player* killer) override
     {
         using namespace ClassicAlteracValley;
         if (battleground->GetStatus() != STATUS_IN_PROGRESS || victim->HasAura(CAV_SPELL_SPIRIT_OF_REDEMPTION))
             return;
 
         Team const team = battleground->GetPlayerTeam(victim->GetGUID());
-        if (team == ALLIANCE || team == HORDE)
-            UpdateScore(team == ALLIANCE ? CAV_TEAM_ALLIANCE : CAV_TEAM_HORDE, -1);
+        if (team != ALLIANCE && team != HORDE)
+            return;
+
+        UpdateScore(team == ALLIANCE ? CAV_TEAM_ALLIANCE : CAV_TEAM_HORDE, -1);
+
+        // official realm: a killed player is worth 1 reputation to everybody who gets honor for the kill
+        if (!killer || battleground->GetPlayerTeam(killer->GetGUID()) == team)
+            return;
+
+        FactionEntry const* faction = sFactionStore.LookupEntry(FactionOf(team == ALLIANCE ? CAV_TEAM_HORDE : CAV_TEAM_ALLIANCE));
+        if (!faction)
+            return;
+
+        for (auto const& [guid, bgPlayer] : battleground->GetPlayers())
+            if (bgPlayer.Team != team)
+                if (Player* player = ObjectAccessor::GetPlayer(battlegroundMap, guid))
+                    if (player == killer || (player->IsAlive() && player->IsAtGroupRewardDistance(victim)))
+                        player->GetReputationMgr().ModifyReputation(faction, RepPlayerKill);
     }
 
     void OnUnitKilled(Creature* victim, Unit* killer) override
@@ -1907,16 +1983,16 @@ struct battleground_classic_alterac_valley : BattlegroundScript
             case CAV_EVENT_LIEUTENANT_H:
             {
                 uint8 const winner = event1 == CAV_EVENT_LIEUTENANT_A ? CAV_TEAM_HORDE : CAV_TEAM_ALLIANCE;
-                battleground->RewardReputationToTeam(FactionOf(winner), RepCommander[_holiday], TeamOf(winner));
                 battleground->RewardHonorToTeam(battleground->GetBonusHonorFromKill(KillCommander), TeamOf(winner));
+                CountDown(event1 == CAV_EVENT_LIEUTENANT_A ? CAV_WS_LIEUTENANTS_ALLIANCE : CAV_WS_LIEUTENANTS_HORDE);
                 break;
             }
             default:
                 if (event1 >= CAV_EVENT_COMMANDER_A_FIRST && event1 <= CAV_EVENT_COMMANDER_H_LAST)
                 {
                     uint8 const winner = event1 < CAV_EVENT_COMMANDER_H_FIRST ? CAV_TEAM_HORDE : CAV_TEAM_ALLIANCE;
-                    battleground->RewardReputationToTeam(FactionOf(winner), RepCommander[_holiday], TeamOf(winner));
                     battleground->RewardHonorToTeam(battleground->GetBonusHonorFromKill(KillCommander), TeamOf(winner));
+                    CountDown(winner == CAV_TEAM_HORDE ? CAV_WS_COMMANDERS_ALLIANCE : CAV_WS_COMMANDERS_HORDE);
                     SetEventRespawn(event1, 0, false);
                     if (event1 == CAV_EVENT_COMMANDER_A_KARL)
                         CompleteQuestForAll(CAV_QUEST_COMMANDER_A);
@@ -2133,23 +2209,31 @@ struct battleground_classic_alterac_valley : BattlegroundScript
         using namespace ClassicAlteracValley;
         BattlegroundScript::OnEnd(winner);
 
-        // VMaNGOS BattleGroundAV::EndBattleGround bonus honor / reputation
+        // Bonus honor / reputation for what a team still holds (VMaNGOS BattleGroundAV::EndBattleGround). The official realm pays it for
+        // a long match only: a match of 16 minutes ended without any of it.
+        bool const longMatch = battleground->GetInProgressDuration() >= LongMatchTime;
         std::array<uint32, 2> towersSurvived = { 0, 0 };
         std::array<uint32, 2> gravesOwned = { 0, 0 };
         std::array<uint32, 2> minesOwned = { 0, 0 };
-        for (uint8 node = CAV_NODE_DUNBALDAR_SOUTH; node < NodesMax; ++node)
+        std::array<bool, 2> captainAlive = { false, false };
+        if (longMatch)
         {
-            uint8 const originalOwner = node <= CAV_NODE_STONEHEART_BUNKER ? CAV_TEAM_ALLIANCE : CAV_TEAM_HORDE;
-            if (_nodes[node].State == CAV_STATE_CONTROLLED && _nodes[node].TotalOwner == originalOwner)
-                ++towersSurvived[originalOwner];
+            for (uint8 node = CAV_NODE_DUNBALDAR_SOUTH; node < NodesMax; ++node)
+            {
+                uint8 const originalOwner = node <= CAV_NODE_STONEHEART_BUNKER ? CAV_TEAM_ALLIANCE : CAV_TEAM_HORDE;
+                if (_nodes[node].State == CAV_STATE_CONTROLLED && _nodes[node].TotalOwner == originalOwner)
+                    ++towersSurvived[originalOwner];
+            }
+            for (uint8 node = 0; node < NodesMax; ++node)
+                if (!_nodes[node].Tower && _nodes[node].State == CAV_STATE_CONTROLLED && _nodes[node].Owner != CAV_TEAM_NEUTRAL
+                    && node != CAV_NODE_FROSTWOLF_HUT && node != CAV_NODE_FIRSTAID_STATION)
+                    ++gravesOwned[_nodes[node].Owner];
+            for (uint8 owner : _mineOwner)
+                if (owner != CAV_TEAM_NEUTRAL)
+                    ++minesOwned[owner];
+            for (uint8 team = CAV_TEAM_ALLIANCE; team <= CAV_TEAM_HORDE; ++team)
+                captainAlive[team] = _activeEvents[CAV_EVENT_CAPTAIN_DEAD_A + team] != 0;
         }
-        for (uint8 node = 0; node < NodesMax; ++node)
-            if (!_nodes[node].Tower && _nodes[node].State == CAV_STATE_CONTROLLED && _nodes[node].Owner != CAV_TEAM_NEUTRAL
-                && node != CAV_NODE_FROSTWOLF_HUT && node != CAV_NODE_FIRSTAID_STATION)
-                ++gravesOwned[_nodes[node].Owner];
-        for (uint8 owner : _mineOwner)
-            if (owner != CAV_TEAM_NEUTRAL)
-                ++minesOwned[owner];
 
         // what OnEnd hands out per team, for the end-of-match log line
         std::array<uint32, 2> bonusKills = { 0, 0 };
@@ -2157,9 +2241,9 @@ struct battleground_classic_alterac_valley : BattlegroundScript
         for (uint8 team = CAV_TEAM_ALLIANCE; team <= CAV_TEAM_HORDE; ++team)
         {
             bonusKills[team] = towersSurvived[team] * KillSurvivingTower + gravesOwned[team] * KillSurvivingGrave + minesOwned[team] * KillSurvivingMine
-                + (_activeEvents[CAV_EVENT_CAPTAIN_DEAD_A + team] != 0 ? KillSurvivingCaptain : 0);
+                + (captainAlive[team] ? KillSurvivingCaptain : 0);
             rep[team] = towersSurvived[team] * RepSurvivingTower[_holiday] + gravesOwned[team] * RepOwnedGrave[_holiday]
-                + minesOwned[team] * RepOwnedMine[_holiday] + (_activeEvents[CAV_EVENT_CAPTAIN_DEAD_A + team] != 0 ? RepSurvivingCaptain[_holiday] : 0);
+                + minesOwned[team] * RepOwnedMine[_holiday] + (captainAlive[team] ? RepSurvivingCaptain[_holiday] : 0);
             if (_holiday)
                 bonusKills[team] += TeamOf(team) == winner ? 10 : 8;
         }
@@ -2180,7 +2264,7 @@ struct battleground_classic_alterac_valley : BattlegroundScript
                 battleground->RewardReputationToTeam(FactionOf(team), minesOwned[team] * RepOwnedMine[_holiday], TeamOf(team));
                 battleground->RewardHonorToTeam(battleground->GetBonusHonorFromKill(minesOwned[team] * KillSurvivingMine), TeamOf(team));
             }
-            if (_activeEvents[CAV_EVENT_CAPTAIN_DEAD_A + team] != 0)
+            if (captainAlive[team])
             {
                 battleground->RewardReputationToTeam(FactionOf(team), RepSurvivingCaptain[_holiday], TeamOf(team));
                 battleground->RewardHonorToTeam(battleground->GetBonusHonorFromKill(KillSurvivingCaptain), TeamOf(team));
@@ -2265,6 +2349,61 @@ private:
             battlegroundMap->SpawnGroupSpawn(groupId, true);
         else
             battlegroundMap->SetSpawnGroupInactive(groupId);
+    }
+
+    // Official realm since November 25 2026: a general and his marshals / warmasters have one stack of Might of the Alliance / Horde for
+    // each tower their side has not lost, for the first 32 minutes of the instance (live, December 11: 4 stacks, one less with each
+    // bunker destroyed, none after the fourth). Checked every second: evading takes the auras off.
+    void UpdateMight()
+    {
+        using namespace ClassicAlteracValley;
+        for (uint8 team = CAV_TEAM_ALLIANCE; team <= CAV_TEAM_HORDE; ++team)
+        {
+            uint8 stacks = 0;
+            uint8 const firstTower = team == CAV_TEAM_ALLIANCE ? CAV_NODE_DUNBALDAR_SOUTH : CAV_NODE_ICEBLOOD_TOWER;
+            if (_mightTimer > 0ms)
+                for (uint8 node = firstTower; node < firstTower + TowersPerTeam; ++node)
+                    if (_nodes[node].TotalOwner == team)
+                        ++stacks;
+
+            uint32 const might = team == CAV_TEAM_ALLIANCE ? CAV_SPELL_MIGHT_OF_THE_ALLIANCE : CAV_SPELL_MIGHT_OF_THE_HORDE;
+            for (ObjectGuid const& guid : _mightGUIDs[team])
+            {
+                Creature* creature = battlegroundMap->GetCreature(guid);
+                if (!creature || !creature->IsAlive())
+                    continue;
+
+                if ((creature->GetEntry() == CAV_NPC_DREKTHAR || creature->GetEntry() == CAV_NPC_VANNDAR) && !creature->HasAura(CAV_SPELL_STEALTH_DETECTION))
+                    creature->CastSpell(creature, CAV_SPELL_STEALTH_DETECTION, true);
+
+                Aura* aura = creature->GetAura(might);
+                if (!stacks)
+                {
+                    if (aura)
+                        aura->Remove();
+                    continue;
+                }
+
+                if (!aura)
+                {
+                    creature->CastSpell(creature, might, true);
+                    aura = creature->GetAura(might);
+                    if (!aura)
+                        continue;
+                    aura->SetDuration(int32(_mightTimer.count()));
+                }
+
+                if (aura->GetStackAmount() != stacks)
+                    aura->SetStackAmount(stacks);
+            }
+        }
+    }
+
+    // the lieutenants / commanders a side has left
+    void CountDown(int32 worldStateId)
+    {
+        if (int32 const left = battlegroundMap->GetWorldStateValue(worldStateId); left > 0)
+            UpdateWorldState(worldStateId, left - 1);
     }
 
     // VMaNGOS BattleGroundAV::UpgradeArmor: the smith turns 500 / 1000 / 1500 armor scraps into seasoned, veteran or
@@ -2604,6 +2743,9 @@ private:
     ObjectGuid _heraldGUID;
     ObjectGuid _snivvleGUID;
     GuidUnorderedSet _doors;
+    std::array<GuidUnorderedSet, 2> _mightGUIDs;            // generals, their marshals and warmasters
+    Milliseconds _mightTimer = ClassicAlteracValley::MightDuration;
+    int32 _mightCheckTimer = 0;
     int32 _snivvleTimer = 0;
     bool _snivvleDone = false;
     uint8 _holiday = 0;

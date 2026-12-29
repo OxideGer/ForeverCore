@@ -28,6 +28,7 @@
 
 class Appender;
 class Logger;
+struct LogRepeatCap;
 struct LogMessage;
 
 namespace Trinity
@@ -96,6 +97,11 @@ class TC_COMMON_API Log
 
         void SetRealmId(uint32 id);
 
+        // Startup log cap: while on, each message call site of `filter` writes at most `cap` lines,
+        // the rest are only counted. StopRepeatCap() turns it off and writes one count line per capped call site.
+        void StartRepeatCap(std::string_view filter, uint32 cap);
+        void StopRepeatCap();
+
         template<class AppenderImpl>
         void RegisterAppender()
         {
@@ -151,6 +157,9 @@ class TC_COMMON_API Log
 
         Trinity::Asio::IoContext* _ioContext;
         Trinity::Asio::Strand* _strand;
+
+        bool IsCappedRepeat(std::string_view filter, Trinity::FormatStringView messageFormat) const noexcept;
+        std::unique_ptr<LogRepeatCap> _repeatCap;
 };
 
 #define sLog Log::instance()

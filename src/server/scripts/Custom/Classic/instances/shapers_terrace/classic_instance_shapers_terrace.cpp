@@ -742,7 +742,12 @@ struct classic_boss_shapers_bolt : public classic_shapers_panel_boss
     }
 
 protected:
-    void Arrive() override { _descendIn = 3200ms; }
+    void Arrive() override
+    {
+        // from now on he belongs to the panel: a group that dies while he climbs down must not leave him up on the ledge, out of reach
+        me->SetHomePosition(BoltPanel);
+        _descendIn = 3200ms;
+    }
 
 private:
     Milliseconds _descendIn = 0ms;

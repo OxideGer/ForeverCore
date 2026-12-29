@@ -47,6 +47,65 @@
 #include "TotemPackets.h"
 #include "World.h"
 
+namespace
+{
+// Clicking a gameobject with a lock makes the client cast an opening spell (Opening, Mining, Pick Lock, a key...); only one without a
+// lock is used directly (live captures 2026-12-01/02: 114 uses of locked objects, none direct). A direct use of a locked object
+// passes when the player could open the lock, but not in a battleground, where opening a flag or a banner has to take its time.
+bool MeetsLockForDirectUse(Player const* player, GameObject const* go)
+{
+    LockEntry const* lock = sLockStore.LookupEntry(go->GetGOInfo()->GetLockId());
+    if (!lock)
+        return true;
+
+    bool hasRequirement = false;
+    for (uint32 i = 0; i < MAX_LOCK_CASE; ++i)
+    {
+        switch (lock->Type[i])
+        {
+            case LOCK_KEY_ITEM:
+                hasRequirement = true;
+                if (!player->InBattleground() && lock->Index[i] && player->HasItemCount(lock->Index[i]))
+                    return true;
+                break;
+            case LOCK_KEY_SKILL:
+            {
+                hasRequirement = true;
+                if (player->InBattleground())
+                    break;
+
+                SkillType const skillId = SkillByLockType(LockType(lock->Index[i]));
+                if (skillId == SKILL_NONE || (player->HasSkill(skillId) && player->GetSkillValue(skillId) >= lock->Skill[i]))
+                    return true;
+                break;
+            }
+            case LOCK_KEY_SPELL:
+                hasRequirement = true;
+                if (!player->InBattleground() && player->HasSpell(lock->Index[i]))
+                    return true;
+                break;
+            default:
+                break;
+        }
+    }
+
+    return !hasRequirement;
+}
+
+bool CanUseGameObjectDirectly(Player const* player, GameObject const* go)
+{
+    // the client gives no way to click these
+    if (go->HasFlag(GO_FLAG_NOT_SELECTABLE))
+        return false;
+
+    // the dead open no more than an unlocked door
+    if (!player->IsAlive() && go->GetGoType() != GAMEOBJECT_TYPE_DOOR && go->GetGoType() != GAMEOBJECT_TYPE_BUTTON)
+        return false;
+
+    return MeetsLockForDirectUse(player, go);
+}
+}
+
 void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::UseItem& packet)
 {
     // Skip casting invalid spells right away
@@ -81,7 +140,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPackets::Spells::OpenItem& packet)
     }
 
     Item* item = player->GetItemByPos(packet.Slot, packet.PackSlot);
-    if (!item)
+    if (!item || (Player::IsBankPos(item->GetPos()) && !CanUseBank()))
     {
         player->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, nullptr, nullptr);
         return;
@@ -183,10 +242,7 @@ void WorldSession::HandleOpenWrappedItemCallback(uint16 pos, ObjectGuid itemGuid
     uint32 entry = fields[0].GetUInt32();
     uint32 flags = fields[1].GetUInt32();
 
-    item->SetGiftCreator(ObjectGuid::Empty);
-    item->SetEntry(entry);
-    item->ReplaceAllItemFlags(ItemFieldFlags(flags));
-    item->SetMaxDurability(item->GetTemplate()->MaxDurability);
+    item->Unwrap(entry, ItemFieldFlags(flags));
     item->SetState(ITEM_CHANGED, GetPlayer());
 
     GetPlayer()->SaveInventoryAndGoldToDB(trans);
@@ -206,6 +262,12 @@ void WorldSession::HandleGameObjectUseOpcode(WorldPackets::GameObject::GameObjUs
         if (GetPlayer()->IsCharmed())
             if (!(GetPlayer()->IsOnVehicle(GetPlayer()->GetCharmed()) || GetPlayer()->IsMounted()) && !obj->GetGOInfo()->IsUsableMounted())
                 return;
+
+        if (!CanUseGameObjectDirectly(GetPlayer(), obj))
+        {
+            TC_LOG_DEBUG("network", "WORLD: HandleGameObjectUseOpcode - {} can't use {} directly.", GetPlayer()->GetGUID().ToString(), obj->GetGUID().ToString());
+            return;
+        }
 
         obj->Use(GetPlayer());
     }
@@ -264,6 +326,23 @@ void WorldSession::HandleCancelCastOpcode(WorldPackets::Spells::CancelCast& pack
     {
         _player->InterruptNonMeleeSpells(false, packet.SpellID, false);
         _player->CancelPendingCastRequest(); // canceling casts also cancels pending spell cast requests
+    }
+
+    // A queued on-next-swing melee spell (Heroic Strike, Cleave...) lives in
+    // CURRENT_MELEE_SPELL, which IsNonMeleeSpellCast and InterruptNonMeleeSpells
+    // deliberately exclude (combat interrupts must never drop it). An explicit
+    // player cancel is the one path that must dequeue it: the client already
+    // cleared its cast visual, so report no error. The queue and its player
+    // cancel are classic-wide (vanilla onwards), not Forever 1.60 specific;
+    // only the attacker-state packet sequence around the swing is Forever's.
+    // Thanks to Codeofthelich (codeofthelich/ForeverCore 6a4a7c8).
+    if (Spell* meleeSpell = _player->GetCurrentSpell(CURRENT_MELEE_SPELL))
+    {
+        if (!packet.SpellID || meleeSpell->GetSpellInfo()->Id == packet.SpellID)
+        {
+            _player->InterruptSpell(CURRENT_MELEE_SPELL, true, true, SPELL_FAILED_DONT_REPORT);
+            _player->CancelPendingCastRequest();
+        }
     }
 }
 

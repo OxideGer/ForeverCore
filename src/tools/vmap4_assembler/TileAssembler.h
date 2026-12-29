@@ -78,7 +78,7 @@ namespace VMAP
         GroupModel_Raw() : mogpflags(0), GroupWMOID(0), liquidflags(0),
             liquid(nullptr) { }
 
-        bool Read(FILE* f);
+        bool Read(FILE* f, uint64 fileSize);
     };
 
     struct WorldModel_Raw
@@ -88,6 +88,7 @@ namespace VMAP
         std::vector<GroupModel_Raw> groupsArray;
 
         bool Read(boost::filesystem::path const& path);
+        bool Read(FILE* f, uint64 fileSize);
     };
 
     class TileAssembler

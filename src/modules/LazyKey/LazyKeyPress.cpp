@@ -127,7 +127,7 @@ bool HasWand(Player const* p)
 bool MainHandImbued(Player const* p)
 {
     Item const* mh = p->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
-    return mh && mh->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) != 0;
+    return mh && mh->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT) != 0;
 }
 
 } // namespace
@@ -286,7 +286,7 @@ std::string LazyKeyPress(Player* p, PressOptions const& options)
     if (Pet const* pet = p->GetPet(); pet && pet->IsAlive())
         in.pet_hp_pct = Pct(pet->GetHealth(), pet->GetMaxHealth());
     if (Item const* oh = p->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-        in.offhand_imbued = oh->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) != 0;
+        in.offhand_imbued = oh->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT) != 0;
     in.in_combat      = p->IsInCombat();
     in.has_target     = valid_target;
     in.stealthed      = p->HasStealthAura();

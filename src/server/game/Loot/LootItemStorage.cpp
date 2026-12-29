@@ -58,6 +58,11 @@ void LootItemStorage::LoadStorageFromDB()
     _lootItemStore.clear();
     uint32 count = 0;
 
+    // The loot of a container is saved when it is opened, the container itself with its owner. If the server died in between, the loot
+    // stayed without a container, and the next item to get that guid would have taken it over.
+    CharacterDatabase.DirectExecute("DELETE l FROM item_loot_items l LEFT JOIN item_instance i ON i.guid = l.container_id WHERE i.guid IS NULL");
+    CharacterDatabase.DirectExecute("DELETE l FROM item_loot_money l LEFT JOIN item_instance i ON i.guid = l.container_id WHERE i.guid IS NULL");
+
     CharacterDatabaseTransaction trans = CharacterDatabaseTransaction(nullptr);
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_ITEMCONTAINER_ITEMS);
     PreparedQueryResult result = CharacterDatabase.Query(stmt);
@@ -303,7 +308,7 @@ void StoredLootContainer::AddLootItem(LootItem const& lootItem, CharacterDatabas
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_ITEMCONTAINER_ITEMS);
 
-    // container_id, item_type, item_id, item_count, item_index, follow_rules, ffa, blocked, counted, under_threshold, needs_quest, rnd_prop, rnd_suffix
+    // container_id, item_type, item_id, item_count, item_index, follow_rules, ffa, blocked, counted, under_threshold, needs_quest, rnd_bonus, context, bonus_list_ids
     stmt->setUInt64(0, _containerId);
     stmt->setInt8(1, AsUnderlyingType(lootItem.type));
     stmt->setUInt32(2, lootItem.itemid);
@@ -316,7 +321,7 @@ void StoredLootContainer::AddLootItem(LootItem const& lootItem, CharacterDatabas
     stmt->setBool(9, lootItem.is_underthreshold);
     stmt->setBool(10, lootItem.needs_quest);
     stmt->setInt32(11, lootItem.randomBonusListId);
-    stmt->setUInt8(13, AsUnderlyingType(lootItem.context));
+    stmt->setUInt8(12, AsUnderlyingType(lootItem.context));
     std::ostringstream bonusListIDs;
     for (int32 bonusListID : lootItem.BonusListIDs)
         bonusListIDs << bonusListID << ' ';

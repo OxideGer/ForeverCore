@@ -1,0 +1,27 @@
+-- world_safe_locs.Facing is in DEGREES (ObjectMgr::LoadWorldSafeLocs converts it with DegToRad). 23 of our own rows in 1101201-1104152
+-- were written in radians, so for example the Hyjal Summit way out (4.345 = 249 degrees meant) faced 4 degrees. Each row gets the same direction in degrees (radians x 180 / pi), written as a plain number. Each update only touches a
+-- row that still holds the old radian value, so it is safe to run again and leaves any row someone has fixed since alone.
+-- game_tele.orientation stays in radians (it is read as radians).
+UPDATE `world_safe_locs` SET `Facing` = 179.91 WHERE `ID` = 1101201 AND ABS(`Facing` - 3.14) < 0.01; -- Forever: Riverglades, Rog'mar GY (ESTIMATED) (2026_11_10)
+UPDATE `world_safe_locs` SET `Facing` = 179.91 WHERE `ID` = 1101202 AND ABS(`Facing` - 3.14) < 0.01; -- Forever: Riverglades, Powderfuse Port GY (ESTIMATED) (2026_11_10)
+UPDATE `world_safe_locs` SET `Facing` = 179.91 WHERE `ID` = 1101203 AND ABS(`Facing` - 3.14) < 0.01; -- Forever: Riverglades, Turner's Logging Camp GY (ESTIMATED) (2026_11_10)
+UPDATE `world_safe_locs` SET `Facing` = 266.43 WHERE `ID` = 1104100 AND ABS(`Facing` - 4.65) < 0.01; -- Ruins of Lordaeron (dungeon) - entrance inside (2026_10_11)
+UPDATE `world_safe_locs` SET `Facing` = 88.35 WHERE `ID` = 1104101 AND ABS(`Facing` - 1.542) < 0.01; -- Ruins of Lordaeron (dungeon) - exit outside (2026_10_11)
+UPDATE `world_safe_locs` SET `Facing` = 290.78 WHERE `ID` = 1104103 AND ABS(`Facing` - 5.075) < 0.01; -- The Hall of Thanes (dungeon) - exit outside, Old Ironforge (2026_10_13)
+UPDATE `world_safe_locs` SET `Facing` = 296.05 WHERE `ID` = 1104104 AND ABS(`Facing` - 5.167) < 0.01; -- Excavation Site: Wetlands (dungeon) - entrance inside (2026_11_05)
+UPDATE `world_safe_locs` SET `Facing` = 264.59 WHERE `ID` = 1104105 AND ABS(`Facing` - 4.618) < 0.01; -- Excavation Site: Wetlands (dungeon) - exit outside, Wetlands (2026_11_05)
+UPDATE `world_safe_locs` SET `Facing` = 91.16 WHERE `ID` = 1104120 AND ABS(`Facing` - 1.591) < 0.01; -- The Drowned City (dungeon) - entrance inside, the cave pool (INFERRED) (2026_11_11)
+UPDATE `world_safe_locs` SET `Facing` = 320.28 WHERE `ID` = 1104121 AND ABS(`Facing` - 5.59) < 0.01; -- The Drowned City (dungeon) - exit outside, Sunken Hollow (INFERRED) (2026_11_11)
+UPDATE `world_safe_locs` SET `Facing` = 18.05 WHERE `ID` = 1104122 AND ABS(`Facing` - 0.315) < 0.01; -- Krol'dok Stronghold (dungeon) - entrance inside, the cave (INFERRED) (2026_11_11)
+UPDATE `world_safe_locs` SET `Facing` = 198.07 WHERE `ID` = 1104123 AND ABS(`Facing` - 3.457) < 0.01; -- Krol'dok Stronghold (dungeon) - exit outside, the cave in Riverglades (INFERRED) (2026_11_11)
+UPDATE `world_safe_locs` SET `Facing` = 90.01 WHERE `ID` = 1104124 AND ABS(`Facing` - 1.571) < 0.01; -- Alcaz Prison (dungeon) - entrance inside, the stair below the door (INFERRED) (2026_11_14)
+UPDATE `world_safe_locs` SET `Facing` = 314.9 WHERE `ID` = 1104125 AND ABS(`Facing` - 5.496) < 0.01; -- Alcaz Prison (dungeon) - exit outside, Alcaz Island (INFERRED) (2026_11_26)
+UPDATE `world_safe_locs` SET `Facing` = 274.33 WHERE `ID` = 1104126 AND ABS(`Facing` - 4.788) < 0.01; -- Blackmaw Hold (dungeon) - entrance inside, Blackmaw Grove (INFERRED) (2026_11_26)
+UPDATE `world_safe_locs` SET `Facing` = 143.24 WHERE `ID` = 1104127 AND ABS(`Facing` - 2.5) < 0.01; -- Blackmaw Hold (dungeon) - exit outside, the furbolg tunnel in Azshara (INFERRED) (2026_11_26)
+UPDATE `world_safe_locs` SET `Facing` = 298.45 WHERE `ID` = 1104128 AND ABS(`Facing` - 5.209) < 0.01; -- The Shaper's Terrace (dungeon) - entrance inside (INFERRED) (2026_11_25)
+UPDATE `world_safe_locs` SET `Facing` = 223.45 WHERE `ID` = 1104130 AND ABS(`Facing` - 3.9) < 0.01; -- City of Dalaran (dungeon) - entrance inside, the sewer landing (2026_11_22)
+UPDATE `world_safe_locs` SET `Facing` = 43.49 WHERE `ID` = 1104148 AND ABS(`Facing` - 0.759) < 0.01; -- City of Dalaran (dungeon) - exit outside, in front of the Sewer Grate (INFERRED spot) (2026_11_29)
+UPDATE `world_safe_locs` SET `Facing` = 179.91 WHERE `ID` = 1104149 AND ABS(`Facing` - 3.14) < 0.01; -- Hyjal Summit (raid) - entrance inside (INFERRED) (2026_12_10)
+UPDATE `world_safe_locs` SET `Facing` = 248.95 WHERE `ID` = 1104150 AND ABS(`Facing` - 4.345) < 0.01; -- Hyjal Summit (raid) - exit outside, by Thisalee Crow (INFERRED) (2026_12_20)
+UPDATE `world_safe_locs` SET `Facing` = 223.45 WHERE `ID` = 1104151 AND ABS(`Facing` - 3.9) < 0.01; -- The Barrow Deeps (raid) - entrance inside (INFERRED) (2026_12_10)
+UPDATE `world_safe_locs` SET `Facing` = 99.8 WHERE `ID` = 1104152 AND ABS(`Facing` - 1.7419) < 0.01; -- The Barrow Deeps (raid) - exit outside, by the Blackmaw Hold portal (INFERRED) (2026_12_12)

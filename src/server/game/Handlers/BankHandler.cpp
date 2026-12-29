@@ -58,8 +58,8 @@ void WorldSession::HandleAutoBankItemOpcode(WorldPackets::Bank::AutoBankItem& pa
         return;
     }
 
+    // quest item objectives count bags and bank together, a move between the two changes none
     _player->RemoveItem(packet.Bag, packet.Slot, true);
-    _player->ItemRemovedQuestCheck(item->GetEntry(), item->GetCount());
     _player->BankItem(dest, item, true);
 }
 
@@ -126,13 +126,8 @@ void WorldSession::HandleAutoStoreBankItemOpcode(WorldPackets::Bank::AutoStoreBa
             return;
         }
 
-        // The count moved, read before the store: a stack that merges into one in the bags comes back as that bigger stack, and
-        // counting all of it gave quest item objectives more than was moved.
-        uint32 const entry = item->GetEntry();
-        uint32 const count = item->GetCount();
         _player->RemoveItem(packet.Bag, packet.Slot, true);
-        if (_player->StoreItem(dest, item, true))
-            _player->ItemAddedQuestCheck(entry, count);
+        _player->StoreItem(dest, item, true);
     }
     else                                                                // moving from inventory to bank
     {
@@ -144,9 +139,7 @@ void WorldSession::HandleAutoStoreBankItemOpcode(WorldPackets::Bank::AutoStoreBa
             return;
         }
 
-        // Quest item objectives count the bags only (the turn-in checks the same), as the bank-it button above does.
         _player->RemoveItem(packet.Bag, packet.Slot, true);
-        _player->ItemRemovedQuestCheck(item->GetEntry(), item->GetCount());
         _player->BankItem(dest, item, true);
     }
 }
@@ -238,6 +231,7 @@ void WorldSession::HandleBuyBankTab(WorldPackets::Bank::BuyBankTab const& buyBan
     }
 
     _player->ModifyMoney(-int64(price));
+    _player->SaveSoon();
 
     _player->UpdateCriteria(CriteriaType::BankTabPurchased, uint64(buyBankTab.BankType));
 }

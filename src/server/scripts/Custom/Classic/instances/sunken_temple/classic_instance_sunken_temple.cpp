@@ -30,6 +30,7 @@
 #include "ObjectDefines.h"
 #include "ScriptedCreature.h"
 #include "classic_dungeon_encounter_tracker.h"
+#include "classic_respawn.h"
 #include "classic_script_text.h"
 #include "classic_sunken_temple.h"
 #include <list>
@@ -249,8 +250,56 @@ public:
                 trap->Use(atalarion);
         }
 
+        // VMaNGOS event_scripts 8502: the Egg of Hakkar by the Evil God Spell Focus brings out the Shade of Hakkar (once at a time)
+        void StartAvatarEvent(WorldObject* source)
+        {
+            uint32 const state = GetData(CLASSIC_ST_TYPE_AVATAR);
+            if (state == IN_PROGRESS || state == DONE)
+                return;
+
+            WorldObject* summoner = instance->GetGameObject(_evilGodFocusGUID);
+            if (!summoner)
+                summoner = source;
+            if (!summoner)
+                return;
+
+            // the corpse stays for its loot; the Shade's own AI ends the event after 20 minutes
+            if (!summoner->SummonCreature(NPC_ST_SHADE_OF_HAKKAR, -466.868f, 272.312f, -90.7441f, 0.0f, TEMPSUMMON_DEAD_DESPAWN))
+                return;
+
+            SetData(CLASSIC_ST_TYPE_AVATAR, IN_PROGRESS);
+        }
+
+        void SetHakkarDoors(GOState state)
+        {
+            for (ObjectGuid const& guid : _hakkarDoorGUIDs)
+                if (GameObject* door = instance->GetGameObject(guid))
+                    door->SetGoState(state);
+        }
+
+        void ResetEternalFlames(bool usable)
+        {
+            for (ObjectGuid const& guid : _eternalFlameGUIDs)
+            {
+                if (GameObject* flame = instance->GetGameObject(guid))
+                {
+                    flame->SetGoState(GO_STATE_READY);
+                    if (usable)
+                        flame->RemoveFlag(GO_FLAG_NOT_SELECTABLE);
+                    else
+                        flame->SetFlag(GO_FLAG_NOT_SELECTABLE);
+                }
+            }
+        }
+
         void ProcessEvent(WorldObject* obj, uint32 eventId, WorldObject* /*invoker*/) override
         {
+            if (eventId == EVENT_ST_EGG_OF_HAKKAR)
+            {
+                StartAvatarEvent(obj);
+                return;
+            }
+
             // Prefer the statue that sent the event, fall back on the VMaNGOS event id
             if (GameObject* go = obj ? obj->ToGameObject() : nullptr)
             {
@@ -288,6 +337,19 @@ public:
                 case GO_ST_IDOL_OF_HAKKAR:
                     _idolHakkarGUID = go->GetGUID();
                     go->SetFlag(GO_FLAG_NOT_SELECTABLE);
+                    break;
+                case GO_ST_EVIL_GOD_SPELL_FOCUS:
+                    _evilGodFocusGUID = go->GetGUID();
+                    break;
+                case GO_ST_ETERNAL_FLAME_1:
+                case GO_ST_ETERNAL_FLAME_2:
+                case GO_ST_ETERNAL_FLAME_3:
+                case GO_ST_ETERNAL_FLAME_4:
+                    _eternalFlameGUIDs.push_back(go->GetGUID());
+                    break;
+                case GO_ST_HAKKAR_DOOR_1:
+                case GO_ST_HAKKAR_DOOR_2:
+                    _hakkarDoorGUIDs.push_back(go->GetGUID());
                     break;
                 case GO_ST_ATALAI_STATUE_1:
                     _atalaiStatueGUIDs[0] = go->GetGUID();
@@ -329,6 +391,11 @@ public:
 
             switch (creature->GetEntry())
             {
+                case NPC_ST_SHADE_OF_HAKKAR:
+                    // summoned with no area of its own: an unload would delete it and lose the event
+                    _shadeHakkarGUID = creature->GetGUID();
+                    ClassicKeepEventSummonLoaded(creature);
+                    break;
                 case NPC_ST_ZOLO:
                     _protectorGUIDs[0] = creature->GetGUID();
                     break;
@@ -490,8 +557,9 @@ public:
                     }
                     break;
                 case CLASSIC_ST_TYPE_PROTECTORS:
-                    _encounter[1] = data;
-                    if (data == DONE)
+                    if (data != DONE)
+                        _encounter[1] = data;
+                    else
                     {
                         bool allDead = true;
                         for (ObjectGuid const& guid : _protectorGUIDs)
@@ -506,8 +574,10 @@ public:
                             }
                         }
 
+                        // every protector's death comes here: DONE is kept only for the last, or a reload opened the way after the first
                         if (allDead)
                         {
+                            _encounter[1] = DONE;
                             if (GameObject* barrier = instance->GetGameObject(_jammalanBarrierGUID))
                                 if (barrier->GetGoState() != GO_STATE_ACTIVE) // Closed
                                     DoUseDoorOrButton(_jammalanBarrierGUID);
@@ -558,6 +628,24 @@ public:
                     break;
                 case CLASSIC_ST_TYPE_AVATAR:
                     _encounter[4] = data;
+                    if (data == IN_PROGRESS)
+                    {
+                        // generic_scripts 850200: doors shut, the four flames can be put out
+                        _flameCounter = 0;
+                        SetHakkarDoors(GO_STATE_READY);
+                        ResetEternalFlames(true);
+                    }
+                    else if (data == FAIL)
+                    {
+                        // generic_scripts 850204
+                        _flameCounter = 0;
+                        _encounter[4] = NOT_STARTED;
+                        SetHakkarDoors(GO_STATE_ACTIVE);
+                        ResetEternalFlames(false);
+                    }
+                    break;
+                case CLASSIC_ST_TYPE_AVATAR_DOORS:
+                    SetHakkarDoors(GO_STATE_ACTIVE);
                     break;
                 case CLASSIC_ST_TYPE_ERANIKUS:
                     _encounter[5] = data;
@@ -574,6 +662,9 @@ public:
                     break;
                 case CLASSIC_ST_TYPE_ETERNAL_FLAME:
                     _flameCounter = data;
+                    if (Creature* shade = instance->GetCreature(_shadeHakkarGUID))
+                        if (shade->IsAIEnabled())
+                            shade->AI()->DoAction(int32(data));
                     break;
                 default:
                     break;
@@ -605,6 +696,9 @@ public:
                     break;
                 case NPC_ST_AVATAR_OF_HAKKAR:
                     _avatarHakkarGUID = data;
+                    // the Shade became the Avatar (UpdateEntry): the encounter tracker knows it by its spawn entry
+                    if (Creature* avatar = instance->GetCreature(data))
+                        _encounterTracker.OnCreatureCreate(avatar);
                     break;
                 case GO_ST_ATALAI_STATUE_1:
                 case GO_ST_ATALAI_STATUE_2:
@@ -709,6 +803,9 @@ public:
         ObjectGuid _dreamscythGUID;
         ObjectGuid _weaverGUID;
         ObjectGuid _avatarHakkarGUID;
+        ObjectGuid _evilGodFocusGUID;
+        GuidVector _eternalFlameGUIDs;
+        GuidVector _hakkarDoorGUIDs;
 
         ObjectGuid _atalaiStatueGUIDs[CLASSIC_ST_MAX_STATUES];
         ObjectGuid _bigLightGUIDs[CLASSIC_ST_MAX_STATUES];

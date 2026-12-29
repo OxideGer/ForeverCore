@@ -21,6 +21,8 @@
 
 #include "ScriptMgr.h"
 #include "Creature.h"
+#include "CreatureAI.h"
+#include "CreatureGroups.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -210,6 +212,14 @@ public:
             Creature* creature = unit->ToCreature();
             if (!creature)
                 return;
+
+            // VMaNGOS EventAI 392707 (event "group member died"): each of Wolf Master Nandos's pack that dies moves his SmartAI
+            // phase on; once all four are dead he speaks and comes out (smart 3927 ids 8-11). TC has no such event, so the pack's
+            // deaths reach him as data 1 1.
+            if (CreatureGroup* group = creature->GetFormation())
+                if (Creature* leader = group->GetLeader())
+                    if (leader != creature && leader->GetEntry() == CSFK_NPC_NANDOS && leader->IsAlive() && leader->AI())
+                        leader->AI()->SetData(1, 1);
 
             switch (creature->GetEntry())
             {

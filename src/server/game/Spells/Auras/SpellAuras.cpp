@@ -17,6 +17,7 @@
 
 #include "SpellAuras.h"
 #include "CellImpl.h"
+#include "ClassicRankAura.h"
 #include "Common.h"
 #include "Containers.h"
 #include "CreatureAI.h"
@@ -908,10 +909,16 @@ void Aura::Update(uint32 diff, Unit* caster)
                         {
                             if (powertype == POWER_HEALTH)
                             {
-                                if (int32(caster->GetHealth()) > manaPerSecond)
-                                    caster->ModifyHealth(-manaPerSecond);
-                                else
+                                // Classic 1.60: Health Funnel has its health per second a second time, as periodic damage on the caster. Live
+                                // takes it once and logs it as that damage (live capture of December 2 2026: rank 2, 10 health a second)
+                                bool const takenByAura = std::ranges::any_of(GetSpellInfo()->GetEffects(), [](SpellEffectInfo const& effect)
+                                {
+                                    return effect.IsAura(SPELL_AURA_PERIODIC_DAMAGE) && effect.TargetA.GetTarget() == TARGET_UNIT_CASTER;
+                                });
+                                if (int32(caster->GetHealth()) <= manaPerSecond)
                                     Remove();
+                                else if (!takenByAura)
+                                    caster->ModifyHealth(-manaPerSecond);
                             }
                             else if (int32(caster->GetPower(powertype)) >= manaPerSecond)
                                 caster->ModifyPower(powertype, -manaPerSecond);
@@ -1800,38 +1807,9 @@ bool Aura::CanStackWith(Aura const* existingAura) const
         return false;
     }
 
-    // Classic 1.60: not every rank pair is chained through SkillLineAbility (Blessing of Sacrifice 6940 / 20729 stacked on one target, 45 + 55 redirected).
-    // Only a rank-like pair counts: same caster, same name, same family and class mask, the same effect/aura layout in every effect, both timed and
-    // not passive, neither enchant-proc, and neither triggers the other. Talent + proc pairs and multi-part buffs differ in one of those.
-    auto const looksLikeRank = [&]()
-    {
-        if (!sameCaster || m_spellInfo->ChainEntry || existingSpellInfo->ChainEntry || m_spellInfo->Id == existingSpellInfo->Id)
-            return false;
-        if (!m_spellInfo->SpellName || !existingSpellInfo->SpellName || !m_spellInfo->IsPositive() || !existingSpellInfo->IsPositive())
-            return false;
-        if (m_spellInfo->IsPassive() || existingSpellInfo->IsPassive() || m_spellInfo->GetDuration() <= 0 || existingSpellInfo->GetDuration() <= 0)
-            return false;
-        if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_ENCHANT_PROC) || existingSpellInfo->HasAttribute(SPELL_ATTR0_CU_ENCHANT_PROC))
-            return false;
-        if (m_spellInfo->SpellFamilyName == SPELLFAMILY_GENERIC || m_spellInfo->SpellFamilyName != existingSpellInfo->SpellFamilyName
-            || m_spellInfo->SpellFamilyFlags[0] != existingSpellInfo->SpellFamilyFlags[0] || m_spellInfo->SpellFamilyFlags[1] != existingSpellInfo->SpellFamilyFlags[1]
-            || m_spellInfo->SpellFamilyFlags[2] != existingSpellInfo->SpellFamilyFlags[2] || m_spellInfo->SpellFamilyFlags[3] != existingSpellInfo->SpellFamilyFlags[3])
-            return false;
-        if (strcmp((*m_spellInfo->SpellName)[sWorld->GetDefaultDbcLocale()], (*existingSpellInfo->SpellName)[sWorld->GetDefaultDbcLocale()]) != 0)
-            return false;
-        // Ranks may differ in their number of effects (Mark of the Wild 1126 has one, 5234 eight): compare the effects both have. GetEffect past the
-        // other spell's last effect asserts (235 crash 01:35, a druid bot's 5234 on a target holding 1126).
-        SpellInfo const* fewer = m_spellInfo->GetEffects().size() <= existingSpellInfo->GetEffects().size() ? m_spellInfo : existingSpellInfo;
-        SpellInfo const* more = fewer == m_spellInfo ? existingSpellInfo : m_spellInfo;
-        for (SpellEffectInfo const& a : fewer->GetEffects())
-        {
-            SpellEffectInfo const& b = more->GetEffect(a.EffectIndex);
-            if (a.Effect != b.Effect || a.ApplyAuraName != b.ApplyAuraName || a.TriggerSpell == more->Id || b.TriggerSpell == fewer->Id)
-                return false;
-        }
-        return true;
-    };
-    if (looksLikeRank())
+    // Classic 1.60: not every rank pair is chained through SkillLineAbility
+    if (sameCaster && !ClassicRankAura::RanksCoexist(m_spellInfo)
+        && ClassicRankAura::LooksLikeRankPair(m_spellInfo, existingSpellInfo, sWorld->GetDefaultDbcLocale()))
         return false;
 
     return true;

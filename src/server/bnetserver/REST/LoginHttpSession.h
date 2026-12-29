@@ -35,6 +35,7 @@ struct LoginSessionState : public Trinity::Net::Http::SessionState
     std::string AuthenticatorSecret;
     std::string AuthenticatorServerM2;
     uint32 AuthenticatorTries = 0;
+    uint32 AuthenticatorFailedLogins = 0;
 };
 
 class LoginHttpSession final : public Trinity::Net::Http::AbstractSocket, public std::enable_shared_from_this<LoginHttpSession>

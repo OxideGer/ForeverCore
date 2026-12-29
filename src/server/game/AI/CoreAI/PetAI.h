@@ -68,6 +68,7 @@ class TC_GAME_API PetAI : public CreatureAI
         void ClearCharmInfoFlags();
 
         TimeTracker _tracker;
+        TimeTracker _autocastTracker;
         GuidSet _allySet;
         uint32 _updateAlliesTimer;
 };

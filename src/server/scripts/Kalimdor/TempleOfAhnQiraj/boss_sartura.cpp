@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
@@ -196,10 +197,23 @@ private:
     EventMap _events;
 };
 
+// Forever runs the Classic port of this instance (classic_instance_*), whose boss AI does this work itself and does not know the
+// instance data and AI calls below; the TrinityCore spell script only belongs to the TrinityCore instance script.
+static bool IsClassicPortInstance(WorldObject const* obj)
+{
+    InstanceMap const* map = obj && obj->FindMap() ? obj->FindMap()->ToInstanceMap() : nullptr;
+    return map && map->GetScriptName().starts_with("classic_");
+}
+
 // 26084 - Whirlwind
 // 26686 - Whirlwind
 class spell_sartura_whirlwind : public SpellScript
 {
+    bool Load() override
+    {
+        return !IsClassicPortInstance(GetCaster());
+    }
+
     void HandleScript(SpellEffIndex /*effIndex*/)
     {
         Creature* caster = GetCaster()->ToCreature();

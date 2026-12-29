@@ -33,6 +33,7 @@
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
 #include "classic_dire_maul.h"
+#include "classic_respawn.h"
 #include "classic_script_text.h"
 #include <array>
 #include <cmath>
@@ -379,6 +380,7 @@ struct classic_go_pedestal_of_immol_thar : public GameObjectAI
             case 4:
                 if (GameObject* gobj = me->FindNearestGameObject(GOBJ_DREADSTEED_PORTAL, 10.0f, false))
                     ClassicDMSetGoSpawned(gobj, false);
+                gobjTimer = 5000;
                 ++gobjStep;
                 break;
             default:
@@ -594,13 +596,16 @@ struct classic_go_pedestal_of_immol_thar : public GameObjectAI
             {
                 case 0:
                     //pop horse
-                    me->SummonCreature(NPC_XOROTHIAN_DREADSTEED, -39.0447f, 812.591f, -29.4525f, 1.39626f, TEMPSUMMON_DEAD_DESPAWN);
+                    // The Dreadsteed (the quest kill) and Hel'nurath come once per ritual: kept on the map until killed, so a wipe and
+                    // a run back longer than the grid unload delay no longer loses them.
+                    ClassicKeepEventSummonLoaded(me->SummonCreature(NPC_XOROTHIAN_DREADSTEED, -39.0447f, 812.591f, -29.4525f, 1.39626f, TEMPSUMMON_DEAD_DESPAWN));
                     waveTimer = 10000;
                     ++waveStep;
                     break;
                 case 1:
                     if (Creature* crea = me->SummonCreature(NPC_LORD_HEL_NURATH, -39.5763f, 812.786f, -29.4525f, 2.26893f, TEMPSUMMON_DEAD_DESPAWN))
                     {
+                        ClassicKeepEventSummonLoaded(crea);
                         ClassicScriptText(SAY_HEL_NURATH, crea);
                         crea->m_Events.AddEventAtOffset([crea]()
                         {

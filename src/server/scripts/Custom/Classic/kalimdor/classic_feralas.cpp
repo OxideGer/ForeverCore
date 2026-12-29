@@ -349,7 +349,6 @@ struct classic_npc_captured_sprite_darter : public ScriptedAI
 {
     classic_npc_captured_sprite_darter(Creature* creature) : ScriptedAI(creature)
     {
-        me->setActive(true);
         ResetState();
     }
 
@@ -379,6 +378,8 @@ struct classic_npc_captured_sprite_darter : public ScriptedAI
     void StartEvent(ObjectGuid const& kindalGuid, ObjectGuid const& gateGuid)
     {
         ResetState();
+        // only while Kindal's escape runs: active from their spawn on, the ten caged sprites kept their part of Feralas loaded for good
+        me->setActive(true);
         _kindalGuid = kindalGuid;
         _gateGuid = gateGuid;
         _eventStart = true;
@@ -413,6 +414,20 @@ struct classic_npc_captured_sprite_darter : public ScriptedAI
         {
             if (_kindalGuid.IsEmpty() || _gateGuid.IsEmpty())
                 return;
+
+            // Kindal died or left: nobody waits for this one any more. Free ones go, caged ones wait for the next try
+            Creature const* leader = ObjectAccessor::GetCreature(*me, _kindalGuid);
+            if (!leader || !leader->IsAlive())
+            {
+                if (_run)
+                    me->DespawnOrUnsummon();
+                else
+                {
+                    ResetState();
+                    me->setActive(false);
+                }
+                return;
+            }
 
             if (_eventStart && !_run)
             {

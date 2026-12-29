@@ -19,6 +19,7 @@
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "naxxramas.h"
 #include "ObjectAccessor.h"
@@ -486,9 +487,22 @@ struct go_sapphiron_birth : public GameObjectAI
     InstanceScript* instance;
 };
 
+// Forever runs the Classic port of this instance (classic_instance_*), whose boss AI does this work itself and does not know the
+// instance data and AI calls below; the TrinityCore spell script only belongs to the TrinityCore instance script.
+static bool IsClassicPortInstance(WorldObject const* obj)
+{
+    InstanceMap const* map = obj && obj->FindMap() ? obj->FindMap()->ToInstanceMap() : nullptr;
+    return map && map->GetScriptName().starts_with("classic_");
+}
+
 // 24780 - Dream Fog
 class spell_sapphiron_change_blizzard_target : public AuraScript
 {
+    bool Load() override
+    {
+        return !IsClassicPortInstance(GetUnitOwner());
+    }
+
     void HandlePeriodic(AuraEffect const* /*eff*/)
     {
         TempSummon* me = GetTarget()->ToTempSummon();

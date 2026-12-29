@@ -39,6 +39,7 @@
 #include "StringConvert.h"
 #include "StringFormat.h"
 #include "TokenPackets.h"
+#include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <atomic>
@@ -89,6 +90,7 @@ static constexpr uint64 ShopPriceFixedPoint(uint32 points) { return uint64(point
 
 namespace
 {
+std::string_view CheckCharacterLoggedOut(uint32 accountId, ObjectGuid character);
 constexpr uint32 GoldMarketGroupID = 0x40000000;
 constexpr uint32 GoldMarketProductBase = 0x40000000;    // product id = base + listing id
 constexpr uint32 GoldMarketMaxListings = 500;
@@ -217,12 +219,12 @@ void WorldSession::HandleBattlePayDistributionAssignToTarget(WorldPackets::Battl
         assign.TargetCharacter.GetCounter(), GetAccountId());
     if (!token)
         error = "no such boost";
-    else if (!character)
+    else if (!character || !IsLegitCharacterForAccount(assign.TargetCharacter))
         error = "not your character";
     else if ((*character)[0].GetUInt8() >= boostLevel)
         error = "the character is already at that level";
-    else if (ObjectAccessor::FindConnectedPlayer(assign.TargetCharacter))
-        error = "log out the character first";
+    else
+        error = CheckCharacterLoggedOut(GetAccountId(), assign.TargetCharacter);
 
     TC_LOG_INFO("entities.player", "Shop: boost token {} (type {}) for {} by account {}, spec choice {}: {}", tokenId, boostType,
         assign.TargetCharacter.ToString(), GetAccountId(), assign.ProductChoice, error.empty() ? "ok" : error);
@@ -477,6 +479,8 @@ void WorldSession::HandleBattlePayDistributionAssignVas(WorldPackets::BattlePay:
     _hardcoreTransferValidated.reset();
     if (!ShopCore::BeginCharacterTransfer(GetAccountId(), assign.Character, targetAddress))
         response.StoreError = 1;
+    else
+        _legitCharacters.erase(assign.Character);
     SendPacket(response.Write());
 }
 
@@ -620,6 +624,20 @@ WorldPackets::BattlePay::Purchase MakeShopPurchase(uint64 purchaseId, ShopProduc
     return purchase;
 }
 
+// changing a character in the database: not while it is in the world, is being loaded, or its logout is still being saved
+std::string_view CheckCharacterLoggedOut(uint32 accountId, ObjectGuid character)
+{
+    if (ObjectAccessor::FindConnectedPlayer(character))
+        return "log out the character first";
+    if (WorldSession const* session = sWorld->FindSession(accountId); session && session->PlayerLoading())
+        return "a character is being loaded";
+    QueryResult result = CharacterDatabase.PQuery("SELECT online FROM characters WHERE guid = {} AND account = {} AND deleteDate IS NULL", character.GetCounter(), accountId);
+    if (!result)
+        return "not your character";
+    if ((*result)[0].GetUInt8())
+        return "the character is still being saved, try again";
+    return {};
+}
 }
 
 // realm transfer rules (auth.character_transfer_rule, support site Shop admin -> Transfers): a transfer needs its row
@@ -631,8 +649,8 @@ std::string_view ShopCore::CheckCharacterTransfer(uint32 accountId, ObjectGuid c
         return "the character is already on that realm";
     if (!LoginDatabase.PQuery("SELECT 1 FROM realmlist WHERE id = {}", targetRealm))
         return "unknown realm";
-    if (ObjectAccessor::FindConnectedPlayer(character))
-        return "log out the character first";
+    if (std::string_view error = CheckCharacterLoggedOut(accountId, character); !error.empty())
+        return error;
 
     {
         QueryResult rule = LoginDatabase.PQuery("SELECT DeadOnly FROM character_transfer_rule WHERE SourceRealm = {} AND TargetRealm = {}", sourceRealm, targetRealm);
@@ -670,6 +688,18 @@ bool ShopCore::BeginCharacterTransfer(uint32 accountId, ObjectGuid character, ui
     LoginDatabase.DirectExecute(Trinity::StringFormat("INSERT INTO character_transfer (AccountID, SourceRealm, SourceGuid, TargetRealm, Name, Dump) "
         "VALUES ({}, {}, {}, {}, '{}', '{}')", accountId, sRealmList->GetCurrentRealmId().Realm, character.GetCounter(),
         Battlenet::RealmHandle(destinationRealmAddress).Realm, escapedName, escapedDump).c_str());
+
+    // the character is removed here only when the whole dump is there
+    QueryResult stored = LoginDatabase.PQuery("SELECT LENGTH(Dump) FROM character_transfer WHERE AccountID = {} AND SourceRealm = {} AND SourceGuid = {} "
+        "AND TargetRealm = {} ORDER BY ID DESC LIMIT 1", accountId, sRealmList->GetCurrentRealmId().Realm, character.GetCounter(),
+        Battlenet::RealmHandle(destinationRealmAddress).Realm);
+    if (!stored || (*stored)[0].GetUInt64() != dump.size())
+    {
+        TC_LOG_ERROR("entities.player", "Realm transfer: the dump of {} ({}) of account {} was not stored, the character stays here", name, character.ToString(), accountId);
+        LoginDatabase.DirectPExecute("DELETE FROM character_transfer WHERE AccountID = {} AND SourceRealm = {} AND SourceGuid = {} AND Status = 0",
+            accountId, sRealmList->GetCurrentRealmId().Realm, character.GetCounter());
+        return false;
+    }
 
     Player::DeleteFromDB(character, accountId, true, true);
     TC_LOG_INFO("entities.player", "Realm transfer: {} ({}) of account {} left for realm address {:X}", name, character.ToString(), accountId, destinationRealmAddress);
@@ -968,6 +998,9 @@ void WorldSession::HandleBattlePayConfirmPurchaseResponse(WorldPackets::BattlePa
             result = ShopPurchaseResultError;
         else
         {
+            if (pending.TransferRealmAddress)
+                _legitCharacters.erase(pending.Target);
+
             if (listing)
             {
                 // Gold Market: the listing is gone once bought; the seller's account gets the price minus the fee

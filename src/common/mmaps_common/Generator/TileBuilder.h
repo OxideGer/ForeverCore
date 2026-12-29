@@ -83,6 +83,11 @@ public:
 
     virtual void OnTileDone() { }
 
+    /// The tile is missing or not complete, building goes on with the next one
+    virtual void OnTileFailed(uint32 /*mapID*/, uint32 /*tileX*/, uint32 /*tileY*/, std::string_view /*reason*/) { }
+
+    virtual void OnFileWriteFailed(std::string const& /*fileName*/) { }
+
 protected:
     boost::filesystem::path m_outputDirectory;
     Optional<float> m_maxWalkableAngle;

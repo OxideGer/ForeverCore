@@ -98,19 +98,34 @@ tm TimeBreakdown(time_t time)
     return timeLocal;
 }
 
+// The wall clock hour of that day (or of the next day). Counting hours from midnight, or adding 24 hours, misses by one hour on
+// the days the clocks change: a 06:00 daily reset came at 07:00 or 05:00 there, and the day after a change too.
 time_t GetLocalHourTimestamp(time_t time, uint8 hour, bool onlyAfterTime)
 {
     tm timeLocal = TimeBreakdown(time);
-    timeLocal.tm_hour = 0;
+    timeLocal.tm_hour = hour;
     timeLocal.tm_min = 0;
     timeLocal.tm_sec = 0;
-    time_t midnightLocal = mktime(&timeLocal);
-    time_t hourLocal = midnightLocal + hour * HOUR;
+    timeLocal.tm_isdst = -1;
+    tm const day = timeLocal;
+    time_t hourLocal = mktime(&timeLocal);
 
     if (onlyAfterTime && hourLocal <= time)
-        hourLocal += DAY;
+    {
+        timeLocal = day;
+        ++timeLocal.tm_mday;
+        hourLocal = mktime(&timeLocal);
+    }
 
     return hourLocal;
+}
+
+time_t AddLocalDays(time_t time, int32 days)
+{
+    tm timeLocal = TimeBreakdown(time);
+    timeLocal.tm_mday += days;
+    timeLocal.tm_isdst = -1;
+    return mktime(&timeLocal);
 }
 
 std::string secsToTimeString(uint64 timeInSecs, TimeFormat timeFormat, bool hoursOnly)

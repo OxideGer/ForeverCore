@@ -19,6 +19,9 @@ Public License version 2 (`COPYING`), the same terms as TrinityCore.
   re-written here. Comments mark where an idea came from.
 - **Vanilla encounter data and scripts** follow VMaNGOS (GPL-2.0), as do the Classic ports
   already in `src/server/scripts/Custom/Classic`.
+- **Love is in the Air (vanilla)**: the Amorous, Valentine and End Check spell logic in
+  `classic_spell_scripts.cpp` and the NPC lists, love texts and token option in
+  `sql/custom/world/2026_12_25_07_world_forever_love_is_in_the_air.sql` are ported from VMaNGOS (GPL-2.0-or-later).
 - **SimulationCraft (simc)** (GPL-3.0) action lists and talent loadouts were used as
   reference for the retail-era rotations and `sql/playerbot_v2/0004_simc_seed.sql`.
 
@@ -68,7 +71,7 @@ redistributing. Source files of the module do not carry per-file headers; this n
   play traces. Changed: converted to our database tables, only where ours lacked it.
 - Live WoW Forever world data (quest records, object templates, vendor items, trainer levels) in
   `sql/custom/world/2026_11_12_14_*.sql`, `2026_11_13_88_*.sql`, `2026_11_13_90_*.sql`, `2026_11_14_96_*.sql`, `2026_11_15_96_*.sql`, `2026_11_17_81_*.sql`,
-  `2026_11_17_96_*.sql`, `2026_11_18_96_*.sql`, `2026_11_19_96_*.sql`, `2026_11_21_95_*.sql` and `2026_11_21_51_*.sql` (vendors and trainers) (and the prerequisite check in
+  `2026_11_17_96_*.sql`, `2026_11_18_96_*.sql`, `2026_11_19_96_*.sql`, `2026_11_21_95_*.sql`, `2026_11_21_51_*.sql` and `2026_12_27_40_*.sql` (vendors and trainers) (and the prerequisite check in
   `2026_11_19_97_*.sql`; the giver in `2026_11_21_95_*.sql` from NorgannonDB by zmarotrix, GPL-3.0): Data from
   [Efficient Games](https://efficient.games) (https://github.com/JIVESCORP/eg-link-output-wowf), licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: only the records we lacked or had different were picked and
@@ -124,6 +127,11 @@ redistributing. Source files of the module do not carry per-file headers; this n
 - Weapon chance-on-hit rates in `sql/custom/world/2026_11_06_41_world_classic_weapon_proc_every_hit.sql` and
   `2026_11_16_80_world_forever_item_proc_ppm_measured.sql` and `2026_12_12_80_world_forever_raid_weapon_proc_rates.sql`: from [wowsims/forever](https://github.com/wowsims/forever)
   (`tools/database/overrides/weapon_procs.go`), MIT licence, copyright the wowsims contributors. Only the rates were taken.
+- From PlayDargoon's fork of this core (Sakhwoow/WoWForever, https://github.com/Sakhwoow/WoWForever, GPL-2.0), taken as given and
+  re-committed with credit: battleground maps that outlive their battleground (`Map.cpp`, `Object.cpp`, `MovementHandler.cpp`,
+  2d040b9), quest-bound loot items with full bags (`Loot.cpp`, `Player.cpp`, 2d4246b), resetting a kept dungeon copy that is still
+  loaded (`InstanceLockMgr.cpp`, 636690f), and the rows in `sql/custom/world/2026_12_27_20_*.sql` (2046998) and `2026_12_27_21_*.sql`
+  (958fcb3).
 - ForeverBots Remote, created by Tempritscher (OxideGer): the server part of the ForeverBots Panel's inventory, gear, professions,
   camp, supply and Prepare for Adventure pages (`src/modules/PlayerbotV2/Session/AddonRemote*`, `Session/RemoteCamp.*`,
   `Session/RemotePrep.*`, `Session/RemoteSupply.*`, `Api/Remote*`, `src/server/game/Spells/ClassicCampPlacements.h`, the
@@ -131,9 +139,15 @@ redistributing. Source files of the module do not carry per-file headers; this n
   Oxide as the commits' author; licensed GPL-2.0-or-later like the rest of the module.
 - TortoiseBotsForeverManager v1.2.0 by Sagiroth (`src/modules/PlayerbotV2/Addon/TortoiseBotsForeverManager`), MIT, taken as
   given; its LICENSE and NOTICE are in the folder.
-- Raid boss loot in `sql/custom/world/2026_12_14_86_world_forever_raid_loot_wowsims_bosses.sql` and `2026_12_14_88_world_forever_raid_loot_wowsims_hyjal_1216.sql`, `2026_12_16_88_world_forever_raid_loot_wowsims_1217.sql`, `2026_12_16_89_world_forever_raid_loot_wowsims_1218.sql`, `2026_12_19_83_world_forever_barrow_umbrinoth_loot_wowsims.sql`, `2026_12_19_84_world_forever_barrow_sonya_cache_of_the_warden.sql`, `2026_12_19_85_world_forever_barrow_cache_of_the_warden_chest.sql`, `2026_12_18_82_world_forever_hyjal_valdrus_loot_wowsims_1218.sql`, `2026_12_18_83_world_forever_hyjal_valdrus_crown_on_list.sql`, `2026_12_18_89_world_forever_hyjal_council_loot_wowsims_1220.sql`: which boss drops which item, from
+- Raid boss loot in `sql/custom/world/2026_12_14_86_world_forever_raid_loot_wowsims_bosses.sql` and `2026_12_14_88_world_forever_raid_loot_wowsims_hyjal_1216.sql`, `2026_12_16_88_world_forever_raid_loot_wowsims_1217.sql`, `2026_12_16_89_world_forever_raid_loot_wowsims_1218.sql`, `2026_12_19_83_world_forever_barrow_umbrinoth_loot_wowsims.sql`, `2026_12_19_84_world_forever_barrow_sonya_cache_of_the_warden.sql`, `2026_12_19_85_world_forever_barrow_cache_of_the_warden_chest.sql`, `2026_12_18_82_world_forever_hyjal_valdrus_loot_wowsims_1218.sql`, `2026_12_18_83_world_forever_hyjal_valdrus_crown_on_list.sql`, `2026_12_18_89_world_forever_hyjal_council_loot_wowsims_1220.sql`, `2026_12_20_84_world_forever_hyjal_nythus_loot_wowsims_1221.sql`, `2026_12_19_88_world_forever_raid_loot_wowsims_libforeverloot_1223.sql`, `2026_12_25_85_world_forever_raid_loot_1225.sql`, `2026_12_25_89_world_forever_umbrinoth_worldbreaker_belt.sql`: which boss drops which item, from
   [wowsims/forever](https://github.com/wowsims/forever) (`tools/database/overrides/raid_boss_drops.go`), MIT licence, copyright the
   wowsims contributors. Only the boss and item ids were taken.
+- Right Tusk of Umbrinoth proc rate in `sql/custom/world/2026_12_19_89_world_forever_right_tusk_of_umbrinoth_proc.sql`: 1.75 procs a
+  minute against Demons, from [wowsims/forever](https://github.com/wowsims/forever) (`tools/database/overrides/spell_overrides.go`,
+  `EV-0337`), MIT licence, copyright the wowsims contributors. Only the rate was taken.
+- Raid boss loot in `sql/custom/world/2026_12_19_88_world_forever_raid_loot_wowsims_libforeverloot_1223.sql` and `2026_12_25_85_world_forever_raid_loot_1225.sql`: which boss drops which
+  item, checked against [LibForeverLoot](https://github.com/Danpiel/LibForeverLoot) by Danpiel, MIT licence. Only the boss and item
+  ids were taken.
 - Hyjal Summit melee in `sql/custom/world/2026_12_18_86_world_forever_hyjal_summit_melee_before_armor.sql` and `2026_12_18_87_world_forever_hyjal_summit_exact_melee_ground_fix.sql`: boss swing medians
   and the finding that logged creature swings are before armor, from [wowsims/forever](https://github.com/wowsims/forever)
   (`docs/evidence/EV-0287` and `EV-0294`), MIT licence, copyright the wowsims contributors. Only the numbers were taken.
@@ -156,7 +170,7 @@ redistributing. Source files of the module do not carry per-file headers; this n
   holds no agatho code. Licensed GPL-2.0-or-later.
 - The Hallow's End link for the Southshore Stink Bomb Counter in `sql/custom/world/2026_11_16_97_*.sql` and the Pledge of Adoration
   cards in `2026_11_19_98_*.sql` were checked against
-  [cmangos classic-db](https://github.com/cmangos/classic-db) (GPL-2.0).
+  [cmangos classic-db](https://github.com/cmangos/classic-db) (GPL-3.0; only facts were checked, no rows copied).
 - `sql/custom/world/2026_11_20_70_*`, `_71_*` and `_72_*` (live NPC templates, new quests, live drops): data from
   [Efficient Games](https://efficient.games) (https://github.com/JIVESCORP/eg-link-output-wowf), licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), picked and converted to our tables. Quest givers, turn-ins, classes
@@ -179,6 +193,76 @@ redistributing. Source files of the module do not carry per-file headers; this n
   `sql/custom/world/2026_12_10_96_world_forever_early_raids_loot_forever_db.sql` and `2026_12_10_97_world_forever_early_raids_live_boss_ids.sql`:
   Data from [ForeverDB.net](https://github.com/foreverfraddons/forever-db) (forever-db, GPL-3.0), facts only (which creature id
   drops which item ids). Changed: no code or text copied; matched against our own boss lists and written as our own rows.
+- Translated quest titles, quest log text, NPC names and object names in `sql/custom/world/2026_12_27_10_*.sql` to `2026_12_27_18_*.sql`
+  (one file per client language): from [QuestieDB](https://github.com/Questie/QuestieDB)'s Forever localization traces (Questie team,
+  GPL-3.0), recorded from live WoW Forever clients. The Korean file and the German story texts are also Data from
+  [Efficient Games](https://efficient.games) (https://github.com/JIVESCORP/eg-link-output-wowf), licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Some NPC names that have both male and female models are the classic names
+  from the VMaNGOS database. Changed: only missing, placeholder or older rows are written, `<name>` is turned into `$n`, and the lines of
+  a quest log are joined with `$B$B`.
+- Ported from cMaNGOS mangos-classic (https://github.com/cmangos/mangos-classic, GPL-2.0), written as our own code with the
+  cMaNGOS commit named in a comment: quest items counted again when one is looted, completed quests going back to incomplete
+  and failed timed quests (`Player.cpp`, 7567d3b, f80e578, bafd05b), the Razorfen Downs Extinguishing the Idol event
+  (`classic_razorfen_downs.cpp`, 654911e, 5beef69, 124bfea, 4bf4095), and the Classic size backfires of the shrink and
+  enlarge devices (`classic_item_effects.cpp`).
+- From AzerothCore (https://github.com/azerothcore/azerothcore-wotlk, GPL-2.0), written as our own code: items in the bank
+  can only be moved, split or equipped with the bank open (`ItemHandler.cpp`, AzerothCore 08d517d).
+- From Codeofthelich's fork of this core (https://github.com/codeofthelich/ForeverCore, GPL-2.0), taken as given with credit:
+  `ChannelMgr.cpp` (ffaca03), `SpellHandler.cpp` (6a4a7c8), the priest and paladin talent fixes in
+  `classic_talents_priest_paladin.cpp` (56fd5e2 and 7a2702a, from the Everlake core f81978b676 and 6af4c41eac), the
+  spell power coefficient in `SpellMgr.cpp` (e417a8d, from the Everlake core 4edc23d582), and the quest fixes in
+  `sql/custom/world/2026_12_21_91_*.sql`.
+- From PlayDargoon's fork of this core (Sakhwoow/WoWForever, GPL-2.0), with credit: poisons and shaman
+  imbues in their own weapon enchant slot (ported as our own code: `ItemDefines.h`, `Item.cpp` and
+  the spell and handler files that use the slot, 03dc896; the rest taken as given), the quest windows of the dying archaeologist and Plucky Johnson
+  (`classic_searing_gorge.cpp`, `classic_thousand_needles.cpp`, 18ef687), and the rows in
+  `sql/custom/world/2026_12_21_90_*.sql` and `2026_12_27_22_*.sql` (e10d5e5).
+- Facts (rates, timings, values, which item or creature) from [wowsims/forever](https://github.com/wowsims/forever) (MIT
+  licence, copyright the wowsims contributors), named with their evidence note in each file's header or comment: in
+  `sql/custom/world` and `sql/custom/hotfixes` `2026_12_25_30_*`, `2026_12_25_31_*`, `2026_12_25_32_*`, `2026_12_25_33_*`, `2026_12_25_36_*`, `2026_12_25_37_*`, 
+  `2026_12_25_52_*`, `2026_12_25_53_*`, `2026_12_25_59_*`, `2026_12_25_62_*`, `2026_12_25_80_*`, `2026_12_26_72_*`, 
+  `2026_12_26_81_*`, `2026_12_26_84_*`, `2026_12_26_87_*`, `2026_12_26_88_*`, `2026_12_27_23_*`, and in comments of the
+  core and Classic scripts that cite an `EV-` note. Only the numbers were taken.
+- Facts from [LibForeverLoot](https://github.com/Danpiel/LibForeverLoot) and
+  [LibForeverQuests](https://github.com/Danpiel/LibForeverQuests) by Danpiel (MIT licence): which boss or creature drops which
+  item, quest links and rewards, in `sql/custom/world` `2026_12_20_18_*`, `2026_12_25_55_*`, `2026_12_25_56_*`, `2026_12_25_63_*`, `2026_12_25_76_*`, `2026_12_26_12_*`, 
+  `2026_12_26_14_*`, `2026_12_26_30_*`, `2026_12_26_63_*`. Only ids and chances were taken.
+- Live WoW Forever records in `sql/custom/world`, `sql/custom/hotfixes` and `sql/custom/characters`
+  `2026_12_13_53_*`, `2026_12_19_34_*`, `2026_12_19_35_*`, `2026_12_19_36_*`, `2026_12_19_38_*`, `2026_12_19_96_*`, 
+  `2026_12_20_15_*`, `2026_12_20_16_*`, `2026_12_20_18_*`, `2026_12_21_55_*`, `2026_12_21_56_*`, `2026_12_21_57_*`, 
+  `2026_12_21_58_*`, `2026_12_21_73_*`, `2026_12_21_74_*`, `2026_12_21_78_*`, `2026_12_21_79_*`, `2026_12_22_50_*`, 
+  `2026_12_24_80_*`, `2026_12_25_19_*`, `2026_12_25_20_*`, `2026_12_25_21_*`, `2026_12_25_22_*`, `2026_12_25_23_*`, 
+  `2026_12_25_24_*`, `2026_12_25_27_*`, `2026_12_25_50_*`, `2026_12_25_51_*`, `2026_12_25_54_*`, `2026_12_25_55_*`, 
+  `2026_12_25_56_*`, `2026_12_25_57_*`, `2026_12_25_60_*`, `2026_12_25_61_*`, `2026_12_25_62_*`, `2026_12_25_63_*`, 
+  `2026_12_25_70_*`, `2026_12_25_71_*`, `2026_12_25_72_*`, `2026_12_25_73_*`, `2026_12_25_75_*`, `2026_12_25_76_*`, 
+  `2026_12_25_77_*`, `2026_12_25_79_*`, `2026_12_25_81_*`, `2026_12_25_82_*`, `2026_12_25_83_*`, `2026_12_25_84_*`, 
+  `2026_12_25_88_*`, `2026_12_25_90_*`, `2026_12_26_10_*`, `2026_12_26_11_*`, `2026_12_26_12_*`, `2026_12_26_14_*`, 
+  `2026_12_26_15_*`, `2026_12_26_16_*`, `2026_12_26_17_*`, `2026_12_26_18_*`, `2026_12_26_30_*`, `2026_12_26_32_*`, 
+  `2026_12_26_33_*`, `2026_12_26_40_*`, `2026_12_26_41_*`, `2026_12_26_61_*`, `2026_12_26_63_*`, `2026_12_26_64_*`, 
+  `2026_12_26_80_*`, `2026_12_26_85_*`, `2026_12_26_86_*`, `2026_12_26_87_*`, `2026_12_26_90_*`: Data from [Efficient Games](https://efficient.games)
+  (https://github.com/JIVESCORP/eg-link-output-wowf), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  Changed: only the records we lacked or had different were picked and converted to our database tables.
+- Vanilla 1.12 rows and facts from the VMaNGOS database (https://github.com/vmangos/core, GPL-2.0), converted to our tables, in
+  `sql/custom/world` `2026_12_19_35_*`, `2026_12_19_37_*`, `2026_12_19_92_*`, `2026_12_19_93_*`, `2026_12_19_94_*`, `2026_12_19_95_*`, 
+  `2026_12_19_96_*`, `2026_12_20_17_*`, `2026_12_21_54_*`, `2026_12_21_75_*`, `2026_12_21_76_*`, `2026_12_21_77_*`, 
+  `2026_12_21_78_*`, `2026_12_22_70_*`, `2026_12_24_80_*`, `2026_12_25_01_*`, `2026_12_25_03_*`, `2026_12_25_04_*`, 
+  `2026_12_25_06_*`, `2026_12_25_08_*`, `2026_12_25_12_*`, `2026_12_25_15_*`, `2026_12_25_16_*`, `2026_12_25_17_*`, 
+  `2026_12_25_18_*`, `2026_12_25_22_*`, `2026_12_25_24_*`, `2026_12_25_27_*`, `2026_12_25_36_*`, `2026_12_25_61_*`, 
+  `2026_12_25_62_*`, `2026_12_25_64_*`, `2026_12_25_65_*`, `2026_12_25_66_*`, `2026_12_25_67_*`, `2026_12_25_68_*`, 
+  `2026_12_25_70_*`, `2026_12_25_71_*`, `2026_12_25_77_*`, `2026_12_25_86_*`, `2026_12_25_87_*`, `2026_12_26_30_*`, 
+  `2026_12_26_31_*`, `2026_12_26_32_*`, `2026_12_26_33_*`, `2026_12_26_50_*`, `2026_12_26_51_*`, `2026_12_26_62_*`, 
+  `2026_12_26_70_*`, `2026_12_26_71_*`, `2026_12_26_86_*`, `2026_12_27_30_*`, `2026_12_27_31_*`.
+- Facts checked against [cmangos classic-db](https://github.com/cmangos/classic-db) (GPL-3.0) and cMaNGOS (GPL-2.0) in
+  `2026_12_19_37_*`, `2026_12_20_17_*`, `2026_12_25_22_*`, `2026_12_25_24_*`, `2026_12_26_61_*`, `2026_12_26_62_*`, 
+  `2026_12_26_82_*`. Only facts were taken; no rows were copied.
+- Facts from Everlake's world data ([buildthehomelab/wow-everlake-world-data](https://github.com/buildthehomelab/wow-everlake-world-data),
+  GPL-3.0) in `2026_12_19_38_*`, `2026_12_22_50_*`, `2026_12_25_17_*`, from [NorgannonDB](https://github.com/zmarotrix/NorgannonDB) by zmarotrix (GPL-3.0)
+  in `2026_12_25_19_*`, and from [QuestieDB](https://github.com/Questie/QuestieDB) (Questie team, GPL-3.0) in
+  `2026_12_26_18_*`. Only facts were taken and written as our own rows.
+- Drop chances, trainer and vendor lists read from Wowhead's WoW Forever database (www.wowhead.com/forever) in
+  `2026_12_19_34_*`, `2026_12_19_37_*`, `2026_12_19_96_*`, `2026_12_21_55_*`, `2026_12_21_74_*`, `2026_12_21_91_*`, 
+  `2026_12_22_50_*`, `2026_12_23_82_*`, `2026_12_25_21_*`, `2026_12_25_42_*`, `2026_12_25_54_*`, `2026_12_25_56_*`, 
+  `2026_12_25_58_*`, `2026_12_25_83_*`, `2026_12_25_90_*`, `2026_12_26_84_*`, `2026_12_26_87_*`. Changed: written as our own rows.
 
 ## Licence of Karrz's own work
 

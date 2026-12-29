@@ -20,6 +20,7 @@
 #include "ScriptMgr.h"
 #include "AreaTrigger.h"
 #include "CellImpl.h"
+#include "ClassicEngineering.h"
 #include "ClassicLegacyPerks.h"
 #include "ClassicVanillaAoe.h"
 #include "Creature.h"
@@ -29,12 +30,14 @@
 #include "DatabaseEnv.h"
 #include "DB2Stores.h"
 #include "Formulas.h"
+#include "GameEventMgr.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
+#include <unordered_set>
 #include "Map.h"
 #include "MapManager.h"
 #include "ObjectAccessor.h"
@@ -44,12 +47,14 @@
 #include "QuestDef.h"
 #include "RestMgr.h"
 #include "Random.h"
+#include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "ThreatManager.h"
 #include "Unit.h"
 #include "World.h"
@@ -63,108 +68,78 @@
 ######*/
 
 // Classic 1.60 ground spells (official client data): the spell creates an area trigger (effect 1) and puts a periodic dummy aura
-// on the caster (effect 2); every tick damages the enemies inside the caster's area trigger of that spell. The client data has
-// no damage spell or per-rank damage for them (placeholder values on effect 0): the tick damage per rank is the vanilla one
-// (VMaNGOS spell_template, persistent area aura base points + 1), the spell power share per tick the vanilla coefficient.
-struct ClassicGroundAreaDamage
-{
-    uint32 TickDamage;
-    float Coefficient;      // spell power per tick
-    // how a tick resists (WoW Forever, wowsims/forever, MIT, docs/evidence EV-0142): Blizzard's, Rain of Fire's and Volley's ticks like a
-    // direct hit, Spell Piercing included (Blizzard's ticks 543 of 2,123 with a piercing bonus against 554 at the caster's rate);
-    // Flamestrike's ground ticks at a tenth of the share with no piercing (57 of 235 with a partial, 0.09 of the target's share; 0 of 4,177
-    // with a piercing bonus); Hurricane's live tick spells deal the damage and slow the target, so they are binary: a tick resists whole
-    // at the target's share and one that lands takes no partial resist (0 partials on 30,053 landed ticks, 64 of 131 full resists against
-    // 68.8 at the share)
-    ClassicResistRoll Resist = ClassicResistRoll::Spell;
-};
-
-static std::unordered_map<uint32, ClassicGroundAreaDamage> const ClassicGroundAreaDamages =
-{
-    // Blizzard (frost, 1 s, 8 s channel): 33% spell power over 8 ticks
-    { 10,    {  25, 0.0417f } }, { 6141,  {  44, 0.0417f } }, { 8427,  {  65, 0.0417f } },
-    { 10185, {  90, 0.0417f } }, { 10186, { 117, 0.0417f } }, { 10187, { 149, 0.0417f } },
-    // Flamestrike burning ground (fire, 2 s, 8 s; the direct hit is effect 0): ~12% spell power over 4 ticks
-    { 2120,  {  12, 0.0305f, ClassicResistRoll::TenthShare } }, { 2121,  {  22, 0.0305f, ClassicResistRoll::TenthShare } },
-    { 8422,  {  35, 0.0305f, ClassicResistRoll::TenthShare } }, { 8423,  {  49, 0.0305f, ClassicResistRoll::TenthShare } },
-    { 10215, {  66, 0.0305f, ClassicResistRoll::TenthShare } }, { 10216, {  85, 0.0305f, ClassicResistRoll::TenthShare } },
-    // Rain of Fire (fire, 2 s, 8 s channel): 33% spell power over 4 ticks
-    { 5740,  {  42, 0.0833f } }, { 6219,  {  96, 0.0833f } }, { 11677, { 155, 0.0833f } }, { 11678, { 226, 0.0833f } },
-    // Volley (arcane, 1 s, 6 s channel): no spell power
-    { 1510,  {  50, 0.0f } }, { 14294, {  65, 0.0f } }, { 14295, {  80, 0.0f } },
-    // Hurricane (nature, 1 s, 10 s channel): base points + die of the three ranks (classic_spell_value), 10.7% spell power per tick
-    { 16914, {  70, 0.107f, ClassicResistRoll::Binary } }, { 17401, { 100, 0.107f, ClassicResistRoll::Binary } },
-    { 17402, { 134, 0.107f, ClassicResistRoll::Binary } },
-};
-
+// on the caster (effect 2); on every tick the live server casts the rank's own tick spell at the area. The ticks are hits of their own:
+// each target rolls hit, critical strike and resist, and the tick spells carry the class flags the talents name, the spell power share
+// and the damage per level (wowsims/forever, MIT, sim/mage/blizzard.go, flamestrike.go, sim/warlock/rain_of_fire.go, sim/druid/hurricane.go,
+// sim/hunter/volley.go; docs/evidence EV-0028, EV-0029: 6.6% of Blizzard ticks crit; EV-0197: Flamestrike's tick crits count for
+// Combustion). Before, the server dealt a fixed vanilla damage here that never missed, never crit and gave no proc. Flamestrike's tick
+// spells may start procs (SPELL_ATTR3_NOT_A_PROC); the others may not, and the client data says so itself.
 class classic_spell_ground_area_damage : public AuraScript
 {
-    static constexpr uint32 SPELL_DRUID_GENESIS = 1223081;
+    static uint32 GetTickSpell(uint32 spellId)
+    {
+        switch (spellId)
+        {
+            // Blizzard
+            case 10:    return 1279976;
+            case 6141:  return 1279977;
+            case 8427:  return 1279978;
+            case 10185: return 1279979;
+            case 10186: return 1279980;
+            case 10187: return 1279949;
+            // Flamestrike's burning ground
+            case 2120:  return 1279983;
+            case 2121:  return 1279985;
+            case 8422:  return 1279987;
+            case 8423:  return 1279988;
+            case 10215: return 1279989;
+            case 10216: return 1279990;
+            // Rain of Fire
+            case 5740:  return 1282380;
+            case 6219:  return 1282383;
+            case 11677: return 1282384;
+            case 11678: return 1282385;
+            case 19474: return 1282381; // the Doomguard's
+            // Volley
+            case 1510:  return 1279721;
+            case 14294: return 1279719;
+            case 14295: return 1279715;
+            // Hurricane
+            case 16914: return 1278965;
+            case 17401: return 1278968;
+            case 17402: return 1278759;
+            default:    return 0;
+        }
+    }
 
     bool Validate(SpellInfo const* spellInfo) override
     {
-        return ClassicGroundAreaDamages.contains(spellInfo->Id);
+        return ValidateSpellInfo({ GetTickSpell(spellInfo->Id) });
     }
 
-    void HandleTick(AuraEffect const* /*aurEff*/)
+    void HandleTick(AuraEffect const* aurEff)
     {
         Unit* caster = GetCaster();
         if (!caster)
             return;
 
-        SpellInfo const* spellInfo = GetSpellInfo();
-        ClassicGroundAreaDamage const& values = ClassicGroundAreaDamages.at(spellInfo->Id);
+        // the last tick may come in the same update that ends the area, so its place is kept; a new cast moves the ticks to the new area
+        AreaTrigger const* area = nullptr;
+        for (AreaTrigger const* areaTrigger : caster->GetAreaTriggers(GetId()))
+            if (!area || areaTrigger->GetTimeSinceCreated() < area->GetTimeSinceCreated())
+                area = areaTrigger;
+        if (area)
+            _center = GroundArea{ .Center = area->GetPosition(), .MapId = area->GetMapId(), .InstanceId = area->GetInstanceId() };
+        // Flamestrike's aura stays on a mage who leaves the map, the burning ground does not come along
+        if (!_center || _center->MapId != caster->GetMapId() || _center->InstanceId != caster->GetInstanceId())
+            return;
 
-        GuidUnorderedSet targets;
-        for (AreaTrigger* areaTrigger : caster->GetAreaTriggers(spellInfo->Id))
-            targets.insert(areaTrigger->GetInsideUnits().begin(), areaTrigger->GetInsideUnits().end());
-
-        for (ObjectGuid const& guid : targets)
-        {
-            Unit* target = ObjectAccessor::GetUnit(*caster, guid);
-            if (!target || !target->IsAlive() || !caster->IsValidAttackTarget(target, spellInfo))
-                continue;
-
-            // a binary tick resists whole at the target's average resist
-            if (values.Resist == ClassicResistRoll::Binary
-                && roll_chance(100.0f * Unit::CalculateAverageResistReduction(caster, spellInfo->GetSchoolMask(), target, spellInfo)))
-            {
-                caster->SendSpellMiss(target, spellInfo->Id, SPELL_MISS_RESIST);
-                continue;
-            }
-
-            int32 damage = values.TickDamage;
-            if (values.Coefficient > 0.0f)
-                damage += int32(caster->SpellBaseDamageBonusDone(spellInfo->GetSchoolMask()) * values.Coefficient);
-
-            // The same done modifiers a periodic tick gets in Unit::SpellDamageBonusDone: percent auras of the school and the talent
-            // spell mods of the periodic damage (Fire Power, Piercing Ice, Emberstorm, Arcane Power, Shadow Mastery... carry one for
-            // the periodic damage next to the direct one). Without them the ground damage ignored every one of these.
-            float modifiedDamage = float(damage) * caster->SpellDamagePctDone(target, spellInfo, DOT, spellInfo->GetEffect(EFFECT_2));
-            if (Player* modOwner = caster->GetSpellModOwner())
-                modOwner->ApplySpellMod(spellInfo, SpellModOp::PeriodicHealingAndDamage, modifiedDamage);
-            // Genesis 1223081 effect 1 (live hotfix push 114405): a percent mod of the direct damage op on Hurricane (class mask 0x400000),
-            // which these ticks never read, so Hurricane kept its damage (WoW Forever 71139, Nov 25: "Genesis was not increasing the damage
-            // of Hurricane"). Only Genesis is read here: talents that mod both ops would count twice with the whole direct op. From Everlake
-            // (buildthehomelab/wow-trinitycore-everlake acedfc2a, GPL-3.0), with thanks.
-            if (AuraEffect const* genesis = caster->GetAuraEffect(SPELL_DRUID_GENESIS, EFFECT_1); genesis && genesis->IsAffectingSpell(spellInfo))
-                AddPct(modifiedDamage, genesis->GetAmount());
-            damage = int32(std::max(modifiedDamage, 0.0f));
-
-            damage = target->SpellDamageBonusTaken(caster, spellInfo, damage, DOT);
-
-            SpellNonMeleeDamage damageInfo(caster, target, spellInfo, GetAura()->GetSpellVisual(), spellInfo->GetSchoolMask(), GetAura()->GetCastId());
-            damageInfo.periodicLog = true;
-            caster->CalculateSpellDamageTaken(&damageInfo, damage, spellInfo, BASE_ATTACK, false, false, nullptr, values.Resist);
-            Unit::DealDamageMods(damageInfo.attacker, damageInfo.target, damageInfo.damage, &damageInfo.absorb);
-            caster->SendSpellNonMeleeDamageLog(&damageInfo);
-            caster->DealSpellDamage(&damageInfo, true);
-        }
+        caster->CastSpell(_center->Center, GetTickSpell(GetId()), CastSpellExtraArgs(aurEff));
     }
 
     void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        // channels (Blizzard, Rain of Fire, Volley): the ground effect ends with the channel
+        // channels (Blizzard, Rain of Fire, Volley, Hurricane): the ground effect ends with the channel
         if (GetSpellInfo()->IsChanneled())
             if (Unit* caster = GetCaster())
                 caster->RemoveAreaTrigger(GetSpellInfo()->Id);
@@ -174,6 +149,58 @@ class classic_spell_ground_area_damage : public AuraScript
     {
         OnEffectPeriodic += AuraEffectPeriodicFn(classic_spell_ground_area_damage::HandleTick, EFFECT_2, SPELL_AURA_PERIODIC_DUMMY);
         AfterEffectRemove += AuraEffectRemoveFn(classic_spell_ground_area_damage::HandleRemove, EFFECT_2, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    struct GroundArea
+    {
+        Position Center;
+        uint32 MapId;
+        uint32 InstanceId;
+    };
+
+    Optional<GroundArea> _center;
+};
+
+// 1279983, 1279985, 1279987-1279990 - Flamestrike (burning ground tick)
+// Flamestrike is no channel: the mage can walk behind a wall while the ground still burns. SpellMgr lets these spells ignore line of sight, or
+// the cast would fail there; that also skips the check per target, so it is made here, from the middle of the area as for any ground spell.
+class classic_spell_mage_flamestrike_ground : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        WorldLocation const* center = GetExplTargetDest();
+        if (!center)
+            return;
+
+        targets.remove_if([center](WorldObject const* target)
+        {
+            return !target->IsWithinLOS(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2);
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_mage_flamestrike_ground::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+    }
+};
+
+// 1279721, 1279719, 1279715 - Volley (one wave): the wave adds 3% of the hunter's ranged attack power, the share the cast's own first
+// effect states (client data of 1510, 14294, 14295, EffectBonusCoefficient 0.03); the tick spell has no share of its own. Hunter's Mark on
+// the target counts (wowsims/forever, MIT, sim/hunter/volley.go).
+class classic_spell_hun_volley_wave : public SpellScript
+{
+    static constexpr float ATTACK_POWER_SHARE = 0.03f;
+
+    void HandleCalcDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& flatMod, float& /*pctMod*/)
+    {
+        float const attackPower = GetCaster()->GetTotalAttackPowerValue(RANGED_ATTACK)
+            + float(victim->GetTotalAuraModifier(SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS));
+        flatMod += int32(attackPower * ATTACK_POWER_SHARE);
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(classic_spell_hun_volley_wave::HandleCalcDamage);
     }
 };
 
@@ -295,9 +322,9 @@ class classic_spell_profession_book : public SpellScript
     }
 };
 
-// 20154, 21084, 20287-20293 - Seal of Righteousness: each melee swing that lands adds the rank's Holy damage spell. Vanilla formula on the
-// seal's points (which grow per level) and the weapon: slower weapons hit harder, two-handers more (sniffs of the official beta:
-// 20154 -> 25742, 21084 -> 25741, 3-6 damage at low level)
+// 20154, 21084, 20287-20293 - Seal of Righteousness: each melee swing that lands adds the rank's Holy damage spell, from the seal's points
+// (which grow per level) and the weapon: slower weapons hit harder, two-handers more (official beta data: 20154 -> 25742,
+// 21084 -> 25741). A hit shows the whole number on either side of its value, the nearer one more often
 class classic_spell_pal_seal_of_righteousness : public AuraScript
 {
     static uint32 GetDamageSpell(uint32 sealId)
@@ -329,12 +356,12 @@ public:
         float const speed = (weapon ? weapon->GetTemplate()->GetDelay() : BASE_ATTACK_TIME) / 1000.0f;
 
         bool const twoHanded = weapon && weapon->GetTemplate()->GetInventoryType() == INVTYPE_2HWEAPON;
-        float damage;
-        if (twoHanded)
-            damage = 1.2f * points * 1.2f * 1.03f * speed / 100.0f + 1.0f;
-        else
-            damage = 0.85f * std::ceil(points * 1.2f * 1.03f * speed / 100.0f) - 1.0f;
-        damage += 0.03f * (player->GetWeaponDamageRange(BASE_ATTACK, MINDAMAGE) + player->GetWeaponDamageRange(BASE_ATTACK, MAXDAMAGE)) / 2.0f;
+
+        // WoW Forever: points / 100 x weapon speed x 1.2 with a two-hander, 0.85 with a one-hander, 0.017 less for each tenth of a second
+        // under 2.0 speed (wowsims/forever, MIT, docs/evidence EV-0059: 65,000 hits). The vanilla formula used before hit about a quarter
+        // harder and added 3% of the weapon's damage.
+        float const hand = twoHanded ? 1.2f : 0.85f - 0.17f * std::max(0.0f, 2.0f - speed);
+        float damage = points / 100.0f * speed * hand;
 
         // WoW Forever: a hit takes 0.1 of the paladin's Holy spell power with a one-hander and 0.12 with a two-hander, the tooltip's
         // coefficients, though the damage rows state 0 (their classic_spell_value coefficient is 0, sql 2026_11_19_54); Judgement of the
@@ -344,7 +371,7 @@ public:
         damage += coefficient * float(std::max(0, player->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_HOLY))
             + target->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_DAMAGE_TAKEN, SPELL_SCHOOL_MASK_HOLY));
 
-        player->CastSpell(target, damageSpell, args.AddSpellMod(SPELLVALUE_BASE_POINT0, std::max(int32(damage) + 1, 1)));
+        player->CastSpell(target, damageSpell, args.AddSpellMod(SPELLVALUE_BASE_POINT0, std::max(int32(damage + rand_norm()), 1)));
     }
 
 private:
@@ -374,20 +401,32 @@ private:
 
 // 20271 - Judgement: unleashes the active seal's judgement on the target; the seal stays (sniff of the official beta 2026-10-06: Seal of
 // Righteousness -> 20187, Seal of the Crusader -> 21183, Seal of Righteousness keeps adding Holy damage to the swings after Judgement)
-enum ClassicPaladinJudgement
+// The paladin's landed melee swings refresh the judgement debuffs through the client's proc spells: Judgement of the Crusader 25942
+// (-> 25943), Light 25752 (-> 25753), Wisdom 25757 (-> 25758), Justice 25945 (-> 25944). All four proc on a melee swing (ProcTypeMask
+// 0x4, PROC_FLAG_DEAL_MELEE_SWING), so Holy Strike and other melee abilities do not refresh them.
+// Thanks to shenkai4257 (shenkai4257/TC-Forever 7bc68c8).
+enum ClassicPaladinJudgementRefresh
 {
-    SPELL_JUDGEMENT_OF_THE_CRUSADER_REFRESH_PROC = 25942,
-    SPELL_JUDGEMENT_OF_THE_CRUSADER_REFRESH      = 25943
+    SPELL_JUDGEMENT_REFRESH_CRUSADER_PROC = 25942,
+    SPELL_JUDGEMENT_REFRESH_LIGHT_PROC    = 25752,
+    SPELL_JUDGEMENT_REFRESH_WISDOM_PROC   = 25757,
+    SPELL_JUDGEMENT_REFRESH_JUSTICE_PROC  = 25945
 };
 
-static bool IsCrusaderJudgement(uint32 spellId)
+static uint32 GetJudgementRefreshProc(uint32 judgementId)
 {
-    switch (spellId)
+    switch (judgementId)
     {
         case 21183: case 20188: case 20300: case 20301: case 20302: case 20303:
-            return true;
+            return SPELL_JUDGEMENT_REFRESH_CRUSADER_PROC;
+        case 20185: case 20344: case 20345: case 20346:
+            return SPELL_JUDGEMENT_REFRESH_LIGHT_PROC;
+        case 20186: case 20354: case 20355:
+            return SPELL_JUDGEMENT_REFRESH_WISDOM_PROC;
+        case 20184:
+            return SPELL_JUDGEMENT_REFRESH_JUSTICE_PROC;
         default:
-            return false;
+            return 0;
     }
 }
 
@@ -407,9 +446,9 @@ class classic_spell_pal_judgement : public SpellScript
                 continue;
 
             caster->CastSpell(target, judgement, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
-            // Judgement of the Crusader: the paladin's swings keep it on the target (25942 procs 25943, which casts it again)
-            if (IsCrusaderJudgement(judgement))
-                caster->CastSpell(caster, SPELL_JUDGEMENT_OF_THE_CRUSADER_REFRESH_PROC, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
+            // the paladin's melee swings keep the judgement debuff on the target (refresh proc aura -> dummy spell -> casts the debuff again)
+            if (uint32 refreshProc = GetJudgementRefreshProc(judgement))
+                caster->CastSpell(caster, refreshProc, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
             break;
         }
     }
@@ -530,9 +569,38 @@ class classic_spell_pal_judgement_intermediate : public SpellScript
     }
 };
 
-// 25943 - Judgement of the Crusader (refresh, from the 25942 swing proc): casts the paladin's Judgement of the Crusader on the target
-// again while it is on it (sniff 2026-10-06: every swing after the judgement shows 25942, 21183, 25943)
-class classic_spell_pal_judgement_of_the_crusader_refresh : public SpellScript
+// 25943, 25753, 25758, 25944 - Judgement refresh (from the 25942 / 25752 / 25757 / 25945 swing procs): casts the paladin's judgement
+// debuff on the target again while it is on it (live 2026-10-06: every swing after the judgement shows 25942, 21183, 25943)
+static bool IsJudgementDebuffForRefresh(uint32 refreshSpellId, uint32 auraId)
+{
+    switch (refreshSpellId)
+    {
+        case 25943:
+            switch (auraId)
+            {
+                case 21183: case 20188: case 20300: case 20301: case 20302: case 20303: return true;
+                default: return false;
+            }
+        case 25753:
+            switch (auraId)
+            {
+                case 20185: case 20344: case 20345: case 20346: return true;
+                default: return false;
+            }
+        case 25758:
+            switch (auraId)
+            {
+                case 20186: case 20354: case 20355: return true;
+                default: return false;
+            }
+        case 25944:
+            return auraId == 20184;
+        default:
+            return false;
+    }
+}
+
+class classic_spell_pal_judgement_refresh : public SpellScript
 {
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
@@ -543,7 +611,7 @@ class classic_spell_pal_judgement_of_the_crusader_refresh : public SpellScript
 
         for (auto const& [auraId, aurApp] : target->GetAppliedAuras())
         {
-            if (!IsCrusaderJudgement(auraId) || aurApp->GetBase()->GetCasterGUID() != caster->GetGUID())
+            if (!IsJudgementDebuffForRefresh(GetSpellInfo()->Id, auraId) || aurApp->GetBase()->GetCasterGUID() != caster->GetGUID())
                 continue;
 
             caster->CastSpell(target, auraId, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
@@ -553,7 +621,7 @@ class classic_spell_pal_judgement_of_the_crusader_refresh : public SpellScript
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(classic_spell_pal_judgement_of_the_crusader_refresh::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+        OnEffectHitTarget += SpellEffectFn(classic_spell_pal_judgement_refresh::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 
@@ -1631,8 +1699,17 @@ class classic_spell_pal_unsealed_wrath : public AuraScript
                 paladin->SendPlaySpellVisualKit(288267, 0, 0);
     }
 
+    // The talent needs a weapon, so taking the main hand off (a swap too) drops it for a moment, and every stored copy with it
+    // (wowsims/forever, MIT, docs/evidence EV-0065).
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        for (uint8 kind = 0; kind < SEAL_KIND_MAX; ++kind)
+            GetTarget()->RemoveAurasDueToSpell(Info(kind).echo);
+    }
+
     void Register() override
     {
+        AfterEffectRemove += AuraEffectRemoveFn(classic_spell_pal_unsealed_wrath::HandleRemove, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
         DoCheckProc += AuraCheckProcFn(classic_spell_pal_unsealed_wrath::CheckProc);
         OnProc += AuraProcFn(classic_spell_pal_unsealed_wrath::HandleProc);
     }
@@ -1980,6 +2057,38 @@ class classic_spell_item_argent_defender : public AuraScript
     }
 };
 
+// The client's area groups behind the tooltips' "in Strongholds and Cities", "in Wasteland areas" and "in Haunted areas".
+enum ItemAreaGroups
+{
+    AREA_GROUP_WASTELAND            = 9163,
+    AREA_GROUP_HAUNTED              = 9202,
+    AREA_GROUP_STRONGHOLDS_CITIES   = 9326
+};
+
+static bool IsInAreaGroup(WorldObject const* object, uint32 areaGroupId)
+{
+    std::vector<uint32> const areas = sDB2Manager.GetAreasForGroup(areaGroupId);
+    return std::any_of(areas.begin(), areas.end(), [areaId = object->GetAreaId()](uint32 groupArea) { return DB2Manager::IsInArea(areaId, groupArea); });
+}
+
+// Procs whose "chance is doubled in" some kinds of area: 20847 The Lion Horn of Stormwind (14557, 5%) and 23689 Heroism (Darkmoon Card:
+// Heroism 19287, 2 a minute) in Strongholds and Cities, 8397 Uther's Light (Uther's Strength 11302, 2%) in Wasteland and Haunted areas. The
+// client's chance, or the spell_proc row, is the doubled one, so half of the procs are dropped anywhere else (wowsims/forever, MIT,
+// docs/rulings R-0057, docs/evidence EV-0291).
+template <uint32... AreaGroups>
+class classic_spell_item_area_doubled_proc : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        return (IsInAreaGroup(GetTarget(), AreaGroups) || ...) || roll_chance(50);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_item_area_doubled_proc::CheckProc);
+    }
+};
+
 // 10373, 16549, 18107, 18206, 1300185 - Fatal Wound / Wound (Pendulum of Doom 9425, Blackhand Doomsaw 12583, Gut Ripper 2164, Diabolic Skiver
 // 9475, Deathblow 10628): "Deals $s2% increased damage to targets below $s3% health." Both are dummies that nothing read, so the bonus never
 // landed. A hit on a target below the third effect's health percent deals the second effect's percent more (wowsims/forever, MIT,
@@ -2096,11 +2205,13 @@ class classic_spell_item_toofbreak : public SpellScript
 // 14118 - Rend (Dragonkin): "Deals $s2 times as much damage to Dragonkin." 1300787 - Rend (Barman Shanker 12791): "Deals $s2 times as much
 // damage if applied while behind the target." Each bleed's second effect is a dummy aura with the multiplier that nothing read. Where the
 // rogue stood is taken when the bleed goes on (and again when it is put on afresh), as the tooltip says; the Dragonkin check is per tick
-// (wowsims/forever, MIT, sim/common/forever/items_weapons.go, EV-0146).
+// (wowsims/forever, MIT, sim/common/forever/items_weapons.go, EV-0146). 1308463 - Split (Amalgamation Splitter 280207) is the other way round:
+// "if applied while in front of the target".
 class classic_spell_item_rend_bonus : public AuraScript
 {
     static constexpr uint32 SPELL_REND_DRAGONKIN = 14118;
     static constexpr uint32 SPELL_REND_FROM_BEHIND = 1300787;
+    static constexpr uint32 SPELL_SPLIT_FROM_FRONT = 1308463;
 
     bool Validate(SpellInfo const* spellInfo) override
     {
@@ -2127,6 +2238,9 @@ class classic_spell_item_rend_bonus : public AuraScript
                 break;
             case SPELL_REND_FROM_BEHIND:
                 bonus = _fromBehind;
+                break;
+            case SPELL_SPLIT_FROM_FRONT:
+                bonus = !_fromBehind;
                 break;
             default:
                 break;
@@ -2699,7 +2813,11 @@ class classic_spell_item_mind_control_cap : public SpellScript
         if (!target)
             return;
 
-        switch (urand(0, 5))
+        uint32 roll = urand(0, 5);
+        if (roll < 2 && ClassicEngineering::IsFailurePrevented(caster))
+            roll = 5;
+
+        switch (roll)
         {
             case 0:
                 break;
@@ -3065,7 +3183,7 @@ class classic_spell_sha_windfury_weapon : public AuraScript
         Item* weapon = ClassicImbuedWeapon(aurEff, eventInfo);
         if (!weapon)
             return false;
-        uint32 const rank = GetRankSpell(weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT));
+        uint32 const rank = GetRankSpell(weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT));
         // the attacks it granted do not grant more
         return rank && GetTarget()->GetLastExtraAttackSpell() != rank;
     }
@@ -3074,7 +3192,7 @@ class classic_spell_sha_windfury_weapon : public AuraScript
     {
         PreventDefaultAction();
         if (Item* weapon = ClassicImbuedWeapon(aurEff, eventInfo))
-            if (uint32 rank = GetRankSpell(weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)))
+            if (uint32 rank = GetRankSpell(weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT)))
                 GetTarget()->CastSpell(GetTarget(), rank, CastSpellExtraArgs(aurEff).SetCastItem(weapon));
     }
 
@@ -3098,6 +3216,7 @@ protected:
             case 14909:   // Searing Light: $m2
             case 16850:   // Improved Starfire: $s2
             case 20150:   // Shield Specialization (paladin): $m2
+            case 440529:  // Resourcefulness: $m2
             case 1224716: // Puncturing Wounds: $m2
                 return EFFECT_1;
             default:
@@ -3319,8 +3438,878 @@ class classic_spell_gen_permanent_feign_death_stun : public AuraScript
     }
 };
 
+// World bosses Azuregos (6109) and Lord Kazzak (12397): the parts of their fights that the vanilla spells leave to the server
+// (ported from VMaNGOS SpellEffects.cpp / SpellAuras.cpp, GPL-2). Without them Arcane Vacuum, Mark of Frost and Mark of Kazzak
+// did nothing.
+namespace ClassicWorldBosses
+{
+enum
+{
+    SPELL_SUMMON_PLAYER_AZUREGOS = 21150,
+    SPELL_MARK_OF_FROST_DEBUFF   = 23182, // on a player who died near Azuregos
+    SPELL_AURA_OF_FROST_STUN     = 23186,
+    SPELL_MARK_OF_KAZZAK_BLAST   = 21058,
+};
+}
+
+// 21147 - Arcane Vacuum (Azuregos): pulls everyone near to him and wipes their threat.
+class classic_spell_azuregos_arcane_vacuum : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicWorldBosses::SPELL_SUMMON_PLAYER_AZUREGOS });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target || target == caster)
+            return;
+
+        if (caster->GetThreatManager().IsThreatenedBy(target))
+            caster->GetThreatManager().ModifyThreatByPercent(target, -100);
+
+        caster->CastSpell(target, ClassicWorldBosses::SPELL_SUMMON_PLAYER_AZUREGOS, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_azuregos_arcane_vacuum::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 23183 - Mark of Frost (Azuregos's passive 23184 keeps it on players near him): a player who dies with it is marked
+// (23182, 15 minutes) and can't come back to the fight while the mark lasts.
+class classic_spell_azuregos_mark_of_frost : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicWorldBosses::SPELL_MARK_OF_FROST_DEBUFF });
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/) const
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH)
+            return;
+
+        Unit* target = GetTarget();
+        if (target->GetTypeId() == TYPEID_PLAYER)
+            target->CastSpell(target, ClassicWorldBosses::SPELL_MARK_OF_FROST_DEBUFF, CastSpellExtraArgs(aurEff));
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(classic_spell_azuregos_mark_of_frost::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 23185 - Aura of Frost (Azuregos, every few seconds, also out of combat): freezes a marked player who comes near.
+class classic_spell_azuregos_aura_of_frost : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicWorldBosses::SPELL_MARK_OF_FROST_DEBUFF, ClassicWorldBosses::SPELL_AURA_OF_FROST_STUN });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* target = GetHitUnit();
+        if (!target || !target->HasAura(ClassicWorldBosses::SPELL_MARK_OF_FROST_DEBUFF))
+            return;
+
+        target->CastSpell(target, ClassicWorldBosses::SPELL_AURA_OF_FROST_STUN, true);
+        target->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+        if (!target->IsStandState())
+            target->SetStandState(UNIT_STAND_STATE_STAND);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_azuregos_aura_of_frost::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 21056 - Mark of Kazzak: drains the target's mana; once there is none left it explodes (21058) on the target and its friends.
+class classic_spell_kazzak_mark_of_kazzak : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicWorldBosses::SPELL_MARK_OF_KAZZAK_BLAST });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        Unit* target = GetTarget();
+        if (!target->IsAlive() || target->GetPowerType() != POWER_MANA)
+            return;
+
+        // The tick that takes the last mana sets it off, as in vanilla.
+        if (target->GetPower(POWER_MANA) > aurEff->GetAmount())
+            return;
+
+        target->CastSpell(target, ClassicWorldBosses::SPELL_MARK_OF_KAZZAK_BLAST, CastSpellExtraArgs(aurEff));
+        GetAura()->SetDuration(0);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(classic_spell_kazzak_mark_of_kazzak::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_MANA_LEECH);
+    }
+};
+
+// Creature spells whose client data is only a dummy (or a dummy periodic aura), so they did nothing on our server.
+namespace ClassicCreatureDummies
+{
+enum : uint32
+{
+    SPELL_CURSE_OF_THE_EYE_MALE     = 10651,
+    SPELL_CURSE_OF_THE_EYE_FEMALE   = 10653,
+    SPELL_EMBRINE_BUBBLE            = 1282843,
+    NPC_ABYSSAL_BUBBLE              = 260150,
+};
+}
+
+// 3360 - Curse of the Eye (Cursed Sailors and Marines, First Mate Snellig): the curse itself, one copy for men and one for
+// women (VMaNGOS Spell::EffectDummy).
+class classic_spell_curse_of_the_eye : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicCreatureDummies::SPELL_CURSE_OF_THE_EYE_MALE, ClassicCreatureDummies::SPELL_CURSE_OF_THE_EYE_FEMALE });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target)
+            return;
+
+        uint32 const curse = target->GetGender() == GENDER_MALE ? ClassicCreatureDummies::SPELL_CURSE_OF_THE_EYE_MALE
+            : ClassicCreatureDummies::SPELL_CURSE_OF_THE_EYE_FEMALE;
+        caster->CastSpell(target, curse, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_curse_of_the_eye::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 1313152 - Curse of the Mountain (Basaltus, Hyjal Summit): a periodic dummy whose client data names its tick, 1313153
+// (root and shadow damage on everyone within 10 yards of a spot). Each tick Basaltus casts it where the cursed player stands.
+class classic_aura_hyjal_curse_of_the_mountain : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_0 } }) && ValidateSpellInfo({ spellInfo->GetEffect(EFFECT_0).TriggerSpell });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff) const
+    {
+        Unit* caster = GetCaster();
+        if (!caster || !caster->IsAlive())
+            return;
+
+        caster->CastSpell(GetTarget()->GetPosition(), aurEff->GetSpellEffectInfo().TriggerSpell, CastSpellExtraArgs(aurEff));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(classic_aura_hyjal_curse_of_the_mountain::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 1282842 - Embrine (Captain Dreadrise, The Drowned City): "conjures a bubble of water around a random nearby target, stunning
+// them". The client spell is a dummy on every enemy around the caster; it takes one of them (the one the boss picked, if it is
+// there) and puts the bubble 1282843 on them.
+class classic_spell_tdc_embrine : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicCreatureDummies::SPELL_EMBRINE_BUBBLE });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        if (targets.empty())
+            return;
+
+        Unit* picked = GetExplTargetUnit();
+        if (picked && std::find(targets.begin(), targets.end(), picked) != targets.end())
+        {
+            targets.clear();
+            targets.push_back(picked);
+            return;
+        }
+
+        Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target || !target->IsAlive())
+            return;
+
+        caster->CastSpell(target, ClassicCreatureDummies::SPELL_EMBRINE_BUBBLE, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_tdc_embrine::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(classic_spell_tdc_embrine::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 1282843 - Embrine, the bubble on the player. Effect 2 (linked summon) would make the player summon the Abyssal Bubble through
+// SummonProperties 64, which our client data has no row for; the caster summons it instead, on the player, at its own level.
+// Killing the bubble frees the player; the bubble goes when the aura does.
+class classic_aura_tdc_embrine_bubble : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return sObjectMgr->GetCreatureTemplate(ClassicCreatureDummies::NPC_ABYSSAL_BUBBLE) != nullptr;
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        PreventDefaultAction();
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster)
+            return;
+
+        TempSummonType const type = GetDuration() > 0 ? TEMPSUMMON_TIMED_DESPAWN : TEMPSUMMON_MANUAL_DESPAWN;
+        if (TempSummon* bubble = caster->SummonCreature(ClassicCreatureDummies::NPC_ABYSSAL_BUBBLE, target->GetPosition(), type,
+            Milliseconds(std::max(GetDuration(), 1000))))
+        {
+            _bubble = bubble->GetGUID();
+            bubble->SetLevel(caster->GetLevel());
+            bubble->UpdateLevelDependantStats();
+            if (bubble->AI())
+                bubble->AI()->SetGUID(target->GetGUID(), 0);
+        }
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        PreventDefaultAction();
+        if (Creature* bubble = ObjectAccessor::GetCreature(*GetTarget(), _bubble))
+            if (bubble->IsAlive())
+                bubble->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(classic_aura_tdc_embrine_bubble::HandleApply, EFFECT_2, SPELL_AURA_LINKED_SUMMON, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(classic_aura_tdc_embrine_bubble::HandleRemove, EFFECT_2, SPELL_AURA_LINKED_SUMMON, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    ObjectGuid _bubble;
+};
+
+// Abyssal Bubble (260150): rooted and passive; killing it frees the player in it. The bubble has no end of its own, so it also
+// lets the player go once they leave combat (the pull reset or ended).
+struct classic_npc_tdc_abyssal_bubble : public ScriptedAI
+{
+    explicit classic_npc_tdc_abyssal_bubble(Creature* creature) : ScriptedAI(creature) { }
+
+    void InitializeAI() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetCanMelee(false);
+        me->SetControlled(true, UNIT_STATE_ROOT);
+        ScriptedAI::InitializeAI();
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+    {
+        _prisoner = guid;
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        Free();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _checkTimer += diff;
+        if (_checkTimer < 1000)
+            return;
+        _checkTimer = 0;
+
+        Unit* prisoner = ObjectAccessor::GetUnit(*me, _prisoner);
+        if (!prisoner || !prisoner->IsAlive() || !prisoner->HasAura(ClassicCreatureDummies::SPELL_EMBRINE_BUBBLE))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (!prisoner->IsInCombat())
+            Free();
+    }
+
+private:
+    void Free()
+    {
+        if (Unit* prisoner = ObjectAccessor::GetUnit(*me, _prisoner))
+            prisoner->RemoveAurasDueToSpell(ClassicCreatureDummies::SPELL_EMBRINE_BUBBLE);
+    }
+
+    ObjectGuid _prisoner;
+    uint32 _checkTimer = 0;
+};
+
+// Ahn'Qiraj and Naxxramas creature spells that are only dummies or script effects in the client data
+// (ported from VMaNGOS SpellEffects.cpp / SpellAuras.cpp, GPL-2).
+namespace ClassicQirajNaxxDummies
+{
+enum : uint32
+{
+    SPELL_ROTATE_360            = 26009,
+    SPELL_ROTATE_MINUS_360      = 26136,
+    SPELL_DARK_GLARE            = 26029,
+    SPELL_HIVEZARA_CATALYST     = 25187,
+    SPELL_STINGER_CHARGE_NORMAL = 25190,
+    SPELL_STINGER_CHARGE_BIG    = 25191,
+};
+}
+
+// 26137 - Rotate Trigger (Eye of C'Thun): starts the Dark Glare, turning left or right at random.
+class classic_spell_cthun_rotate_trigger : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicQirajNaxxDummies::SPELL_ROTATE_360, ClassicQirajNaxxDummies::SPELL_ROTATE_MINUS_360 });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* target = GetHitUnit();
+        if (!target)
+            return;
+
+        target->CastSpell(target, urand(0, 1) ? ClassicQirajNaxxDummies::SPELL_ROTATE_360 : ClassicQirajNaxxDummies::SPELL_ROTATE_MINUS_360, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_cthun_rotate_trigger::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 26009 - Rotate 360 / 26136 - Rotate -360 (Eye of C'Thun): a periodic trigger with no spell to trigger. Each second the eye turns
+// a fortieth of a half turn and sends the Dark Glare (26029, a narrow cone) where it faces.
+class classic_aura_cthun_rotate : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicQirajNaxxDummies::SPELL_DARK_GLARE });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        Unit* target = GetTarget();
+        if (!target->IsAlive())
+            return;
+
+        float const step = float(M_PI) / 40.0f;
+        float const angle = Position::NormalizeOrientation(target->GetOrientation()
+            + (GetId() == ClassicQirajNaxxDummies::SPELL_ROTATE_360 ? step : -step));
+        target->SetFacingTo(angle);
+        target->CastSpell(target, ClassicQirajNaxxDummies::SPELL_DARK_GLARE, CastSpellExtraArgs(aurEff));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(classic_aura_cthun_rotate::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 24150 - Stinger Charge Primer (Hive'Zara Hornets of Ayamiss): charges one nearby enemy, much harder if Hive'Zara Catalyst
+// is on it.
+class classic_spell_stinger_charge_primer : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ ClassicQirajNaxxDummies::SPELL_STINGER_CHARGE_NORMAL, ClassicQirajNaxxDummies::SPELL_STINGER_CHARGE_BIG });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target)
+            return;
+
+        caster->CastSpell(target, target->HasAura(ClassicQirajNaxxDummies::SPELL_HIVEZARA_CATALYST)
+            ? ClassicQirajNaxxDummies::SPELL_STINGER_CHARGE_BIG : ClassicQirajNaxxDummies::SPELL_STINGER_CHARGE_NORMAL, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_stinger_charge_primer::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(classic_spell_stinger_charge_primer::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 25680 - Random Aggro (Grobbulus's Fallout Slimes every 3 s, Moam's Mana Fiends): attack a random player of the fight. An add
+// summoned by a boss picks from the boss's threat list (VMaNGOS: from its owner's).
+class classic_spell_random_aggro : public SpellScript
+{
+    void HandleAfterCast() const
+    {
+        Creature* caster = GetCaster() ? GetCaster()->ToCreature() : nullptr;
+        if (!caster || !caster->IsAlive() || !caster->AI())
+            return;
+
+        Creature* pool = caster;
+        if (TempSummon* summon = caster->ToTempSummon())
+            if (Creature* summoner = summon->GetSummonerCreatureBase())
+                if (summoner->IsAlive())
+                    pool = summoner;
+
+        if (!pool->CanHaveThreatList() || pool->GetThreatManager().IsThreatListEmpty())
+            return;
+
+        std::vector<Unit*> candidates;
+        for (ThreatReference const* ref : pool->GetThreatManager().GetUnsortedThreatList())
+            if (Unit* victim = ref->GetVictim())
+                if (victim->IsAlive() && caster->IsValidAttackTarget(victim))
+                    candidates.push_back(victim);
+
+        if (candidates.empty())
+            return;
+
+        Unit* target = Trinity::Containers::SelectRandomContainerElement(candidates);
+        caster->GetThreatManager().AddThreat(target, 100.0f);
+        caster->AI()->AttackStart(target);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(classic_spell_random_aggro::HandleAfterCast);
+    }
+};
+
+// Love is in the Air (vanilla, game event 8). Ported from VMaNGOS (GPL-2.0-or-later), src/game/Spells/SpellEffects.cpp,
+// SpellAuras.cpp and its world data (the town NPC list, the love texts and the token option). While the event runs the town NPCs
+// below carry Amorous Timer 27742, which makes them Amorous 26869 and shows hearts (27741) to players in sight who wear the
+// matching scent. An Amorous NPC takes gossip; Player::PrepareGossipMenu adds the love text and token option for it, and the
+// option makes the NPC cast Valentine (guards 26923 / citizens 26663) at the player. Nothing is in the world DB but the spell
+// script names, so the NPCs' own menus and services are untouched outside the event.
+namespace ClassicLoveIsInTheAir
+{
+    static constexpr uint16 GAME_EVENT_LOVE_IS_IN_THE_AIR  = 8;
+    static constexpr uint32 SPELL_AMOROUS                  = 26869;
+    static constexpr uint32 SPELL_AMOROUS_TIMER_STANDARD   = 27742;
+    static constexpr uint32 SPELL_AMOROUS_TIMER_TEST       = 26870;
+    static constexpr uint32 SPELL_LOVE_IS_IN_THE_AIR       = 27741;
+    static constexpr uint32 SPELL_LOVE_IS_IN_THE_AIR_TEST  = 27654;
+    static constexpr uint32 SPELL_ADORED                   = 26680;
+    static constexpr uint32 SPELL_HEARTBROKEN              = 26898;
+    static constexpr uint32 SPELL_CREATE_BRACELET          = 26921;
+    static constexpr uint32 SPELL_POWER_OF_FRIENDSHIP      = 26664;
+    static constexpr uint32 ITEM_LOVE_TOKEN                = 21815;
+    static constexpr uint32 SPELL_COLOGNE                  = 26681;
+    static constexpr uint32 SPELL_PERFUME                  = 26682;
+    static constexpr int32  HEARTS_SCAN_MS                 = 3000;   // VMaNGOS line of sight event, 3 s repeat, 50 yards
+    static constexpr float  HEARTS_RANGE                   = 50.0f;
+    static constexpr uint32 AMOROUS_EVERY_TICKS            = 30;     // the timer's own 90 s period, counted in 3 s scans
+
+    struct CityPledges { uint32 zoneId; uint32 guardFriendship; uint32 guardAdoration; uint32 citizenFriendship; uint32 citizenAdoration; };
+    // VMaNGOS keys these by faction template; ours carry retail factions, so the city zone picks them here.
+    static constexpr CityPledges Cities[] =
+    {
+        { 1519, 27242, 27510, 27525, 27509 },   // Stormwind
+        { 1537, 27244, 27506, 27520, 27503 },   // Ironforge
+        { 1657, 27245, 27504, 27519, 26901 },   // Darnassus
+        { 1637, 27247, 27507, 27523, 27505 },   // Orgrimmar
+        { 1638, 27248, 27513, 27524, 27511 },   // Thunder Bluff
+        { 1497, 27246, 27515, 27529, 27512 },   // Undercity
+    };
+
+    CityPledges const* FindCity(WorldObject const* npc)
+    {
+        for (CityPledges const& city : Cities)
+            if (npc->GetZoneId() == city.zoneId)
+                return &city;
+        // Town NPCs outside the capitals give their faction's capital pledge.
+        if (Unit const* unit = npc->ToUnit())
+        {
+            if (FactionTemplateEntry const* faction = unit->GetFactionTemplateEntry())
+            {
+                if (faction->FactionGroup & FACTION_MASK_ALLIANCE)
+                    return &Cities[0];
+                if (faction->FactionGroup & FACTION_MASK_HORDE)
+                    return &Cities[3];
+            }
+        }
+        return nullptr;
+    }
+
+    // VMaNGOS game_event_creature_data 27742 list and the NPCs with a love token menu (guards included), as spawned here.
+    static constexpr uint32 Npcs[] =
+    {
+        68, 223, 277, 279, 297, 331, 338, 340, 375, 376, 461, 482, 483, 543, 656, 837,
+        911, 914, 918, 944, 957, 985, 986, 1141, 1212, 1226, 1246, 1257, 1274, 1275, 1285, 1286,
+        1287, 1289, 1291, 1292, 1294, 1295, 1297, 1298, 1299, 1300, 1301, 1302, 1303, 1304, 1305, 1307,
+        1308, 1309, 1310, 1311, 1312, 1313, 1314, 1315, 1316, 1317, 1318, 1319, 1320, 1321, 1323, 1324,
+        1325, 1326, 1327, 1333, 1339, 1341, 1346, 1347, 1348, 1349, 1350, 1351, 1355, 1356, 1365, 1383,
+        1413, 1414, 1415, 1416, 1427, 1428, 1430, 1431, 1432, 1435, 1439, 1440, 1444, 1466, 1472, 1477,
+        1478, 1498, 1646, 1699, 1703, 1721, 1752, 1901, 1976, 2050, 2055, 2092, 2198, 2227, 2285, 2308,
+        2327, 2330, 2485, 2489, 2492, 2504, 2695, 2704, 2708, 2737, 2786, 2790, 2795, 2796, 2798, 2799,
+        2802, 2855, 2857, 2878, 2879, 2912, 2916, 2918, 2934, 2943, 2987, 2997, 2998, 2999, 3001, 3002,
+        3003, 3004, 3005, 3007, 3008, 3009, 3010, 3011, 3012, 3013, 3014, 3015, 3016, 3017, 3018, 3019,
+        3020, 3021, 3022, 3023, 3024, 3025, 3026, 3027, 3028, 3029, 3030, 3031, 3032, 3033, 3034, 3036,
+        3037, 3038, 3039, 3040, 3041, 3042, 3043, 3044, 3045, 3046, 3048, 3049, 3050, 3084, 3087, 3092,
+        3093, 3095, 3153, 3154, 3157, 3169, 3189, 3216, 3296, 3306, 3312, 3313, 3314, 3315, 3316, 3317,
+        3319, 3321, 3322, 3323, 3324, 3325, 3326, 3327, 3328, 3329, 3330, 3331, 3332, 3333, 3334, 3335,
+        3342, 3344, 3345, 3346, 3347, 3348, 3349, 3350, 3352, 3353, 3354, 3355, 3356, 3357, 3358, 3359,
+        3360, 3361, 3363, 3364, 3365, 3366, 3367, 3368, 3369, 3370, 3371, 3372, 3373, 3399, 3400, 3402,
+        3403, 3404, 3405, 3406, 3407, 3408, 3409, 3410, 3412, 3413, 3419, 3441, 3447, 3517, 3518, 3545,
+        3561, 3562, 3595, 3597, 3598, 3600, 3620, 3622, 3624, 3627, 3629, 3688, 3698, 3706, 3707, 3842,
+        3978, 3979, 4043, 4078, 4081, 4087, 4088, 4089, 4090, 4091, 4092, 4138, 4146, 4156, 4159, 4160,
+        4161, 4163, 4164, 4165, 4167, 4168, 4169, 4170, 4171, 4172, 4173, 4175, 4177, 4180, 4181, 4203,
+        4204, 4205, 4210, 4211, 4212, 4213, 4214, 4215, 4216, 4217, 4218, 4219, 4220, 4221, 4222, 4223,
+        4225, 4226, 4228, 4229, 4230, 4231, 4232, 4233, 4234, 4235, 4236, 4240, 4241, 4254, 4256, 4259,
+        4262, 4309, 4310, 4320, 4451, 4485, 4486, 4488, 4552, 4553, 4554, 4555, 4556, 4557, 4558, 4559,
+        4560, 4561, 4562, 4563, 4564, 4565, 4566, 4567, 4568, 4569, 4570, 4571, 4572, 4573, 4574, 4575,
+        4576, 4577, 4578, 4580, 4581, 4582, 4583, 4584, 4585, 4586, 4587, 4588, 4589, 4590, 4591, 4592,
+        4593, 4594, 4595, 4596, 4597, 4598, 4599, 4600, 4601, 4602, 4603, 4604, 4605, 4606, 4607, 4608,
+        4609, 4610, 4611, 4613, 4614, 4615, 4616, 4617, 4721, 4752, 4753, 4775, 4943, 4960, 4974, 4981,
+        5047, 5049, 5052, 5054, 5081, 5100, 5101, 5102, 5103, 5106, 5107, 5108, 5109, 5110, 5112, 5113,
+        5114, 5115, 5116, 5117, 5119, 5120, 5121, 5122, 5123, 5124, 5125, 5126, 5127, 5128, 5129, 5130,
+        5132, 5133, 5137, 5138, 5140, 5141, 5142, 5143, 5144, 5145, 5146, 5147, 5148, 5149, 5150, 5151,
+        5152, 5153, 5154, 5155, 5156, 5157, 5158, 5159, 5160, 5161, 5162, 5163, 5165, 5166, 5167, 5169,
+        5170, 5171, 5172, 5173, 5174, 5175, 5177, 5178, 5188, 5189, 5190, 5191, 5193, 5204, 5384, 5386,
+        5413, 5479, 5480, 5482, 5483, 5484, 5489, 5491, 5492, 5493, 5494, 5495, 5496, 5497, 5498, 5499,
+        5500, 5502, 5503, 5504, 5505, 5506, 5509, 5510, 5511, 5512, 5513, 5514, 5515, 5516, 5517, 5518,
+        5519, 5520, 5543, 5564, 5565, 5566, 5567, 5570, 5595, 5597, 5599, 5603, 5605, 5606, 5609, 5610,
+        5611, 5613, 5614, 5624, 5637, 5639, 5640, 5651, 5661, 5663, 5664, 5665, 5668, 5669, 5670, 5675,
+        5679, 5693, 5696, 5698, 5699, 5700, 5701, 5703, 5704, 5705, 5706, 5707, 5731, 5732, 5733, 5734,
+        5744, 5747, 5749, 5750, 5753, 5754, 5769, 5770, 5782, 5811, 5812, 5815, 5816, 5817, 5819, 5820,
+        5821, 5875, 5880, 5882, 5883, 5884, 5885, 5892, 5906, 5909, 5910, 5957, 5958, 5994, 6014, 6018,
+        6027, 6031, 6034, 6089, 6114, 6120, 6122, 6142, 6169, 6171, 6173, 6174, 6175, 6178, 6179, 6267,
+        6291, 6292, 6293, 6294, 6328, 6373, 6374, 6376, 6382, 6393, 6410, 6411, 6446, 6467, 6522, 6566,
+        6579, 6986, 6987, 7010, 7087, 7088, 7089, 7230, 7231, 7232, 7292, 7294, 7296, 7297, 7298, 7311,
+        7312, 7313, 7315, 7683, 7740, 7790, 7792, 7793, 7825, 7936, 7944, 7951, 7976, 7978, 7999, 8026,
+        8142, 8256, 8358, 8359, 8360, 8361, 8362, 8363, 8364, 8390, 8393, 8398, 8401, 8403, 8404, 8507,
+        8517, 8659, 8664, 8665, 8681, 9076, 9087, 9099, 9317, 9550, 9584, 9616, 9977, 9984, 9988, 10053,
+        10054, 10056, 10086, 10088, 10089, 10090, 10136, 10266, 10276, 10277, 10278, 10455, 10456, 10781, 10782, 10877,
+        10879, 11017, 11026, 11028, 11029, 11031, 11041, 11042, 11044, 11046, 11047, 11048, 11049, 11050, 11051, 11065,
+        11066, 11067, 11068, 11069, 11070, 11071, 11081, 11083, 11084, 11096, 11397, 11401, 11406, 11700, 11709, 11827,
+        11828, 11833, 11835, 11865, 11866, 11867, 11868, 11869, 11870, 11916, 12776, 12807, 12996, 13084, 13283, 13417,
+        13444, 14183, 14450, 14451, 14480, 14481, 14497, 14498, 14722, 14723, 14724, 14725, 14726, 14727, 14728, 14729,
+        15116, 15119, 16007, 16009, 16013, 16070, 16076,
+    };
+
+    bool IsLoveNpc(uint32 entry)
+    {
+        static std::unordered_set<uint32> const npcs(std::begin(Npcs), std::end(Npcs));
+        return npcs.contains(entry);
+    }
+
+    void StartOn(Creature* creature)
+    {
+        if (!creature->IsAlive() || creature->HasAura(SPELL_AMOROUS_TIMER_STANDARD) || !IsLoveNpc(creature->GetEntry()))
+            return;
+
+        if (Aura* aura = creature->AddAura(SPELL_AMOROUS_TIMER_STANDARD, creature))
+        {
+            aura->SetMaxDuration(-1);
+            aura->SetDuration(-1);
+        }
+    }
+
+    void StopOn(Creature* creature)
+    {
+        creature->RemoveAurasDueToSpell(SPELL_AMOROUS_TIMER_TEST);
+        creature->RemoveAurasDueToSpell(SPELL_AMOROUS_TIMER_STANDARD);
+        creature->RemoveAurasDueToSpell(SPELL_AMOROUS);
+        creature->RemoveAurasDueToSpell(SPELL_LOVE_IS_IN_THE_AIR_TEST);
+        creature->RemoveAurasDueToSpell(SPELL_LOVE_IS_IN_THE_AIR);
+    }
+
+    // Perfume for male NPCs, cologne for female ones (VMaNGOS conditions 466-470).
+    bool WearsMatchingScent(Player const* player, Unit const* npc)
+    {
+        return npc->GetGender() == GENDER_FEMALE ? player->HasAura(SPELL_COLOGNE) : player->HasAura(SPELL_PERFUME);
+    }
+
+    uint64 BaseNpcFlags(Creature const* creature)
+    {
+        if (CreatureData const* data = creature->GetCreatureData())
+            if (data->npcflag)
+                return *data->npcflag;
+        return creature->GetCreatureTemplate()->npcflag;
+    }
+}
+
+// 27742 - Amorous Timer, Standard: every 90 s the NPC becomes Amorous again (after a token took it); in between it looks every
+// 3 s for a player in sight with the matching scent and shows its hearts (VMaNGOS creature_ai_events, line of sight).
+class classic_spell_love_is_in_the_air_amorous_timer : public AuraScript
+{
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
+    {
+        isPeriodic = true;
+        amplitude = ClassicLoveIsInTheAir::HEARTS_SCAN_MS;
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        Creature* npc = GetTarget()->ToCreature();
+        if (!npc || !npc->IsAlive())
+            return;
+
+        if (!sGameEventMgr->IsActiveEvent(ClassicLoveIsInTheAir::GAME_EVENT_LOVE_IS_IN_THE_AIR))
+        {
+            npc->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_AMOROUS);
+            npc->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_LOVE_IS_IN_THE_AIR);
+            Remove();
+            return;
+        }
+
+        if (aurEff->GetTickNumber() % ClassicLoveIsInTheAir::AMOROUS_EVERY_TICKS == 0 && !npc->HasAura(ClassicLoveIsInTheAir::SPELL_AMOROUS))
+            npc->CastSpell(npc, ClassicLoveIsInTheAir::SPELL_AMOROUS, true);
+
+        if (npc->IsEngaged() || !npc->HasAura(ClassicLoveIsInTheAir::SPELL_AMOROUS) || npc->HasAura(ClassicLoveIsInTheAir::SPELL_LOVE_IS_IN_THE_AIR))
+            return;
+
+        std::list<Player*> players;
+        npc->GetPlayerListInGrid(players, ClassicLoveIsInTheAir::HEARTS_RANGE);
+        for (Player* player : players)
+        {
+            if (!player->IsGameMaster() && ClassicLoveIsInTheAir::WearsMatchingScent(player, npc) && npc->IsWithinLOSInMap(player))
+            {
+                npc->CastSpell(npc, ClassicLoveIsInTheAir::SPELL_LOVE_IS_IN_THE_AIR, true);
+                break;
+            }
+        }
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(classic_spell_love_is_in_the_air_amorous_timer::CalcPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        OnEffectPeriodic += AuraEffectPeriodicFn(classic_spell_love_is_in_the_air_amorous_timer::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// Event start and stop reach the NPCs already in the world; the rest get the timer when they appear (grid load, respawn).
+class classic_love_is_in_the_air_event : public WorldScript
+{
+public:
+    classic_love_is_in_the_air_event() : WorldScript("classic_love_is_in_the_air_event") { }
+
+    void OnGameEventStart(uint16 eventId) override { ForAll(eventId, true); }
+    void OnGameEventStop(uint16 eventId) override { ForAll(eventId, false); }
+
+private:
+    static void ForAll(uint16 eventId, bool start)
+    {
+        if (eventId != ClassicLoveIsInTheAir::GAME_EVENT_LOVE_IS_IN_THE_AIR)
+            return;
+
+        sMapMgr->DoForAllMaps([start](Map* map)
+        {
+            for (auto const& [spawnId, creature] : map->GetCreatureBySpawnIdStore())
+            {
+                if (!ClassicLoveIsInTheAir::IsLoveNpc(creature->GetEntry()))
+                    continue;
+                if (start)
+                    ClassicLoveIsInTheAir::StartOn(creature);
+                else
+                    ClassicLoveIsInTheAir::StopOn(creature);
+            }
+        });
+    }
+};
+
+class classic_love_is_in_the_air_npcs : public AllCreatureScript
+{
+public:
+    classic_love_is_in_the_air_npcs() : AllCreatureScript("classic_love_is_in_the_air_npcs") { }
+
+    void OnCreatureAppear(Creature* creature) override
+    {
+        if (sGameEventMgr->IsActiveEvent(ClassicLoveIsInTheAir::GAME_EVENT_LOVE_IS_IN_THE_AIR))
+            ClassicLoveIsInTheAir::StartOn(creature);
+    }
+};
+
+// 26869 - Amorous: the NPC takes gossip while it lasts (Player::PrepareGossipMenu adds the love text and token option).
+class classic_spell_love_is_in_the_air_amorous : public AuraScript
+{
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Creature* creature = GetTarget()->ToCreature())
+            creature->SetNpcFlag(UNIT_NPC_FLAG_GOSSIP);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Creature* creature = GetTarget()->ToCreature();
+        if (!creature)
+            return;
+
+        creature->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_LOVE_IS_IN_THE_AIR);
+        if (!(ClassicLoveIsInTheAir::BaseNpcFlags(creature) & UNIT_NPC_FLAG_GOSSIP))
+            creature->RemoveNpcFlag(UNIT_NPC_FLAG_GOSSIP);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(classic_spell_love_is_in_the_air_amorous::HandleApply, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(classic_spell_love_is_in_the_air_amorous::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 26870 - Amorous Timer, Standard Test / 27654 - Love is in the Air Test: the NPC gets its aura at once.
+class classic_spell_love_is_in_the_air_test : public SpellScript
+{
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Unit* target = GetHitUnit();
+        if (!target || target->GetTypeId() == TYPEID_PLAYER)
+            return;
+
+        if (Creature* creature = target->ToCreature())
+        {
+            creature->SetNpcFlag(UNIT_NPC_FLAG_GOSSIP);
+            if (creature->HasNpcFlag(UNIT_NPC_FLAG_INNKEEPER))
+                creature->SetNpcFlag(UNIT_NPC_FLAG_VENDOR);
+        }
+
+        target->CastSpell(target, GetSpellInfo()->Id == ClassicLoveIsInTheAir::SPELL_AMOROUS_TIMER_TEST
+            ? ClassicLoveIsInTheAir::SPELL_AMOROUS : ClassicLoveIsInTheAir::SPELL_LOVE_IS_IN_THE_AIR, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_love_is_in_the_air_test::HandleScript, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 27657 - Valentine End Check (triggered by Amorous and Love is in the Air): everything comes off once the event is over.
+class classic_spell_love_is_in_the_air_end_check : public SpellScript
+{
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster() ? GetCaster()->ToUnit() : nullptr;
+        if (!caster || sGameEventMgr->IsActiveEvent(ClassicLoveIsInTheAir::GAME_EVENT_LOVE_IS_IN_THE_AIR))
+            return;
+
+        caster->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_AMOROUS_TIMER_TEST);
+        caster->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_AMOROUS_TIMER_STANDARD);
+        caster->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_AMOROUS);
+        caster->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_LOVE_IS_IN_THE_AIR_TEST);
+        caster->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_LOVE_IS_IN_THE_AIR);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_love_is_in_the_air_end_check::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 26923 - Valentine (Guards) / 26663 - Valentine (Citizens): the player hands over a Love Token (the Adored and Heartbroken
+// spells take it as their reagent). One in six leaves the player Heartbroken; otherwise the player becomes Adored and gets the
+// city's Pledge (guards) or Gift (citizens): of Adoration when not Adored before, of Friendship when already Adored.
+class classic_spell_love_is_in_the_air_valentine : public SpellScript
+{
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetHitUnit() ? GetHitUnit()->ToPlayer() : nullptr;
+        Unit* npc = GetCaster() ? GetCaster()->ToUnit() : nullptr;
+        if (!player || !npc)
+            return;
+
+        if (player->HasAura(ClassicLoveIsInTheAir::SPELL_HEARTBROKEN) || !player->HasItemCount(ClassicLoveIsInTheAir::ITEM_LOVE_TOKEN, 1, false))
+            return;
+
+        ClassicLoveIsInTheAir::CityPledges const* city = ClassicLoveIsInTheAir::FindCity(npc);
+        if (!city)
+            return;
+
+        bool const guard = GetSpellInfo()->Id == 26923;
+        uint32 pledge = guard ? city->guardFriendship : city->citizenFriendship;
+        uint32 adoredOrBroken = ClassicLoveIsInTheAir::SPELL_ADORED;
+        if (!urand(0, 5))
+            adoredOrBroken = ClassicLoveIsInTheAir::SPELL_HEARTBROKEN;
+        else if (!player->HasAura(ClassicLoveIsInTheAir::SPELL_ADORED))
+            pledge = guard ? city->guardAdoration : city->citizenAdoration;
+
+        if (player->CastSpell(player, adoredOrBroken, false) != SPELL_CAST_OK)
+            return;
+
+        if (adoredOrBroken == ClassicLoveIsInTheAir::SPELL_HEARTBROKEN)
+            return;
+
+        player->CastSpell(player, pledge, true);
+        npc->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_AMOROUS);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_love_is_in_the_air_valentine::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 26899 - Friendship Bracelet: a Heartbroken friend gets better and a bracelet; the giver gets The Power of Friendship.
+class classic_spell_love_is_in_the_air_friendship_bracelet : public SpellScript
+{
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* target = GetHitUnit();
+        Unit* caster = GetCaster() ? GetCaster()->ToUnit() : nullptr;
+        if (!target || !caster || !target->HasAura(ClassicLoveIsInTheAir::SPELL_HEARTBROKEN))
+            return;
+
+        target->RemoveAurasDueToSpell(ClassicLoveIsInTheAir::SPELL_HEARTBROKEN);
+        target->CastSpell(target, ClassicLoveIsInTheAir::SPELL_CREATE_BRACELET, true);
+        caster->CastSpell(caster, ClassicLoveIsInTheAir::SPELL_POWER_OF_FRIENDSHIP, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_love_is_in_the_air_friendship_bracelet::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_classic_spell_scripts()
 {
+    RegisterSpellScript(classic_spell_love_is_in_the_air_amorous_timer);
+    RegisterSpellScript(classic_spell_love_is_in_the_air_amorous);
+    new classic_love_is_in_the_air_event();
+    new classic_love_is_in_the_air_npcs();
+    RegisterSpellScript(classic_spell_love_is_in_the_air_test);
+    RegisterSpellScript(classic_spell_love_is_in_the_air_end_check);
+    RegisterSpellScript(classic_spell_love_is_in_the_air_valentine);
+    RegisterSpellScript(classic_spell_love_is_in_the_air_friendship_bracelet);
+    RegisterSpellScript(classic_spell_cthun_rotate_trigger);
+    RegisterSpellScript(classic_aura_cthun_rotate);
+    RegisterSpellScript(classic_spell_stinger_charge_primer);
+    RegisterSpellScript(classic_spell_random_aggro);
+    RegisterSpellScript(classic_spell_curse_of_the_eye);
+    RegisterSpellScript(classic_aura_hyjal_curse_of_the_mountain);
+    RegisterSpellScript(classic_spell_tdc_embrine);
+    RegisterSpellScript(classic_aura_tdc_embrine_bubble);
+    RegisterCreatureAI(classic_npc_tdc_abyssal_bubble);
+    RegisterSpellScript(classic_spell_azuregos_arcane_vacuum);
+    RegisterSpellScript(classic_spell_azuregos_mark_of_frost);
+    RegisterSpellScript(classic_spell_azuregos_aura_of_frost);
+    RegisterSpellScript(classic_spell_kazzak_mark_of_kazzak);
     RegisterSpellScript(classic_spell_item_restore_mathystral_amulet);
     RegisterSpellScript(classic_spell_item_claymore_of_two_moons);
     RegisterSpellScript(classic_spell_sha_windfury_weapon);
@@ -3339,6 +4328,8 @@ void AddSC_classic_spell_scripts()
     RegisterSpellScript(classic_spell_item_moonshadow_stave);
     RegisterSpellScript(classic_spell_item_prism_of_duality);
     RegisterSpellScript(classic_spell_item_argent_defender);
+    RegisterSpellScriptWithArgs((classic_spell_item_area_doubled_proc<AREA_GROUP_STRONGHOLDS_CITIES>), "classic_spell_item_stronghold_doubled_proc");
+    RegisterSpellScriptWithArgs((classic_spell_item_area_doubled_proc<AREA_GROUP_WASTELAND, AREA_GROUP_HAUNTED>), "classic_spell_item_haunted_doubled_proc");
     RegisterSpellScript(classic_spell_item_fatal_wound);
     RegisterSpellScript(classic_spell_item_versus_bonus);
     RegisterSpellScript(classic_spell_item_toofbreak);
@@ -3378,13 +4369,15 @@ void AddSC_classic_spell_scripts()
     RegisterSpellScript(classic_spell_hun_taming_rod);
     RegisterSpellScript(classic_spell_hun_tame_beast_channel);
     RegisterSpellScript(classic_spell_pal_holy_shock);
-    RegisterSpellScript(classic_spell_pal_judgement_of_the_crusader_refresh);
+    RegisterSpellScript(classic_spell_pal_judgement_refresh);
     RegisterSpellScript(classic_spell_pal_seal_of_righteousness);
     RegisterSpellScript(classic_spell_pal_judgement);
     RegisterSpellScript(classic_spell_pal_judgement_of_command);
     RegisterSpellScript(classic_spell_pal_judgement_intermediate);
     RegisterSpellScript(classic_spell_profession_book);
     RegisterSpellScript(classic_spell_ground_area_damage);
+    RegisterSpellScript(classic_spell_mage_flamestrike_ground);
+    RegisterSpellScript(classic_spell_hun_volley_wave);
     RegisterSpellScript(classic_spell_heal_injured_druid);
     RegisterSpellScript(classic_spell_item_savory_deviate_delight);
     RegisterSpellScript(classic_spell_item_mind_control_cap);

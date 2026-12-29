@@ -23,6 +23,7 @@
 #include "Log.h"
 #include "Player.h"
 #include "Util.h"
+#include <mutex>
 
 // the channel as it must stay: no join/leave announcements, no owner (nobody can kick, ban or set a password)
 Channel* DiscordChannel::GetOrCreate(ChannelMgr* mgr)
@@ -85,13 +86,24 @@ void DiscordChannel::OnLoadingScreenDone(Player* player)
         if (!player->IsInWorld())
             return;
 
+        ChannelMgr* mgr = ChannelMgr::ForTeam(player->GetTeam());
+        if (!mgr)
+            return;
+
+        // this runs in the player's map update, and maps update at the same time with MapUpdate.Threads above 1: two players on
+        // different maps must not change the channel's member list together
+        static std::mutex joinLock;
+        std::scoped_lock lock(joinLock);
+
+        // a member stays one through every later loading screen: only those who are not in it cost a database query
+        Channel* channel = GetOrCreate(mgr);
+        if (!channel || channel->HasMember(player->GetGUID()))
+            return;
+
         if (CharacterDatabase.PQuery("SELECT 1 FROM character_discord_optout WHERE guid = {}", player->GetGUID().GetCounter()))
             return;
 
-        if (ChannelMgr* mgr = ChannelMgr::ForTeam(player->GetTeam()))
-            if (Channel* channel = GetOrCreate(mgr))
-                if (!channel->HasMember(player->GetGUID()))
-                    channel->JoinChannel(player);
+        channel->JoinChannel(player);
     }, 2s);
 }
 

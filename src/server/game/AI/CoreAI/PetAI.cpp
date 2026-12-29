@@ -45,7 +45,9 @@ int32 PetAI::Permissible(Creature const* creature)
     return PERMIT_BASE_NO;
 }
 
-PetAI::PetAI(Creature* creature, uint32 scriptId) : CreatureAI(creature, scriptId), _tracker(TIME_INTERVAL_LOOK)
+static constexpr Milliseconds HUNTER_PET_AUTOCAST_STEP = 800ms;
+
+PetAI::PetAI(Creature* creature, uint32 scriptId) : CreatureAI(creature, scriptId), _tracker(TIME_INTERVAL_LOOK), _autocastTracker(0ms)
 {
     if (!me->GetCharmInfo())
         throw InvalidAIException("Creature doesn't have a valid charm info");
@@ -103,8 +105,19 @@ void PetAI::UpdateAI(uint32 diff)
             HandleReturnMovement();
     }
 
+    // WoW Forever: a tamed pet picks its next autocast every 0.8 sec: with the 1.5 sec global cooldown, 86 to 88 of 100 casts follow the last after
+    // 1.6 sec and the next most after 2.4 (wowsims/forever, MIT, docs/evidence EV-0187). Demons were not measured.
+    bool autocastStep = true;
+    if (me->IsHunterPet())
+    {
+        _autocastTracker.Update(diff);
+        autocastStep = _autocastTracker.Passed();
+        if (autocastStep)
+            _autocastTracker.Reset(HUNTER_PET_AUTOCAST_STEP);
+    }
+
     // Autocast (cast only in combat or persistent spells in any state)
-    if (!me->HasUnitState(UNIT_STATE_CASTING))
+    if (autocastStep && !me->HasUnitState(UNIT_STATE_CASTING))
     {
         TargetSpellList targetSpellStore;
 

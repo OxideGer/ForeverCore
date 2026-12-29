@@ -364,6 +364,16 @@ namespace WorldPackets
             ObjectGuid PlayerGUID;
         };
 
+        // live 1.60.1 sends it (empty) after PRE_RESSURECT on releasing the spirit and when the player comes back to life:
+        // the client closes a pending "X wants to resurrect you" dialog
+        class ClearResurrect final : public ServerPacket
+        {
+        public:
+            explicit ClearResurrect() : ServerPacket(SMSG_CLEAR_RESURRECT, 0) { }
+
+            WorldPacket const* Write() override { return &_worldPacket; }
+        };
+
         class ReclaimCorpse final : public ClientPacket
         {
         public:

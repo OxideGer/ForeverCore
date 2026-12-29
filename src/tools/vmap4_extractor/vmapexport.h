@@ -55,6 +55,7 @@ struct ExtractedModelData
     };
 
     std::atomic<ExtractionState> State;
+    bool IsWmo = false;
     std::unique_ptr<WMODoodadData> Doodads;
 
     void Wait()
@@ -77,7 +78,7 @@ struct ExtractedModelData
     bool HasCollision() const { return State.load(std::memory_order::relaxed) == Ok; }
 };
 
-std::pair<ExtractedModelData*, bool> BeginModelExtraction(std::string const& outputName);
+std::pair<ExtractedModelData*, bool> BeginModelExtraction(std::string const& outputName, bool isWmo);
 
 ExtractedModelData const* ExtractSingleWmo(std::string& fname);
 ExtractedModelData const* ExtractSingleModel(std::string& fname);

@@ -680,6 +680,15 @@
     { 0x3F00EB, 0x3E00E8 }, // CMSG_CONVERSATION_LINE_STARTED (region 0x3F00E0-0x3F00F0 = retail - 3, manual)
     { 0x3F00EC, 0x3E00E9 }, // CMSG_CONVERSATION_CINEMATIC_READY (region 0x3F00E0-0x3F00F0 = retail - 3, manual)
     { 0x3F012C, 0x3E0128 }, // CMSG_BUY_ACCOUNT_BANK_TAB (Classic buys character bank tabs with it: banker guid + bank type 0, official sniff 70170)
+    // ---- 2026-12-25: pings and the bank clean-up sit 4 above retail here (the 1.60.1 69876 opcode list and live 71139-71427
+    // agree). Without these lines a unit ping went to ACCOUNT_BANK_WITHDRAW_MONEY (dropped), a world-point ping to
+    // SORT_ACCOUNT_BANK_BAGS, and the bank's second clean-up message was unknown, so group members never saw a ping.
+    { 0x3E02E1, 0x3D02DD }, // CMSG_SEND_PING_UNIT (sender + target guid, type, pin frame, duration, health, mana: 39 bytes on the wire)
+    { 0x3E02E2, 0x3D02DE }, // CMSG_SEND_PING_WORLD_POINT (sender guid, map, x/y/z, type, pin frame, transport, duration: 36 bytes)
+    { 0x3E02E3, 0x3D02DF }, // CMSG_SEND_PING_COOLDOWN (opcode list; not seen on live)
+    { 0x3E02E6, 0x3D02E2 }, // CMSG_SORT_ACCOUNT_BANK_BAGS (empty; always right after SORT_BANK_BAGS, live answers BAG_CLEANUP_FINISHED)
+    { 0x3E0302, 0x3D02FE }, // CMSG_AUTO_DEPOSIT_CHARACTER_BANK (the bank's deposit-reagents button: banker guid, 12 bytes on the wire;
+                            // 1.60.1 69876 opcode list; live 71346 2026-12-09)
     { 0x3E00CD, 0x3D00CC }, // CMSG_LOOT_MONEY (loot block 0x3E00CC-0x3E00D3 = retail - 1, manual)
     { 0x3E00CE, 0x3D00CD }, // CMSG_LOOT_ITEM (loot block 0x3E00CC-0x3E00D3 = retail - 1, manual)
     { 0x3E00CF, 0x3D00CE }, // CMSG_MASTER_LOOT_ITEM (loot block 0x3E00CC-0x3E00D3 = retail - 1, manual)

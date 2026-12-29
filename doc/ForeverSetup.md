@@ -2,11 +2,12 @@
 
 How to build, configure and host the core for the WoW Forever client. Back to the [README](../README.md).
 
-Branch `forever` runs TrinityCore master against the **WoW Forever client 1.60.1** (`_forever_\Wow.exe`, Battle.net
+Branch `forever` runs TrinityCore master against the **WoW Forever client 1.60.1.71619** (also 71542, 71427 and 71346;
+`_forever_\Wow.exe`, Battle.net
 product `wowf`) with a vanilla world (converted from VMaNGOS) and the Skyborne / Zephras Isle content.
 
-**Just want to play?** Use the Windows repack from the releases: extract, run `Setup.bat`, start the servers in the
-Forever Launcher, press Play. No MySQL or compiling needed.
+**Just want to play?** Use the Windows repack from the releases: extract it, open `WoWForeverLauncher.exe`, press Install,
+then PLAY NOW. No MySQL or compiling needed.
 
 **Letting other people play on your server?** See [Hosting for other players](#hosting-for-other-players). A full
 Linux (Ubuntu 24.04) setup, tested on a fresh cloud server, is in [LinuxServerSetup.md](LinuxServerSetup.md).
@@ -16,7 +17,7 @@ Linux (Ubuntu 24.04) setup, tested on a fresh cloud server, is in [LinuxServerSe
 Build the core as usual (TrinityCore's [install guide](https://trinitycore.info/install) lists the tools and libraries for Windows, Linux and macOS), then:
 
 **1. Databases.** Download the Forever database release
-[forever-tdb-2026-10-14](https://github.com/Karrz1/TrinityCore/releases/tag/forever-tdb-2026-10-14), unpack it and
+[forever-tdb-2026-10-14](https://github.com/Karrz1/ForeverCore/releases/tag/forever-tdb-2026-10-14), unpack it and
 put `TDB_full_world_forever_2026_10_14.sql` and `TDB_full_hotfixes_forever_2026_10_14.sql` in the worldserver folder
 (the folder you start worldserver from). On the first start worldserver's auto-setup imports them and then applies
 only the `sql/custom` files added after the release (`Updates.EnableDatabases = 15`); nothing else is needed. The
@@ -70,18 +71,16 @@ Then move `dbc`, `gt`, `maps`, `vmaps` and `mmaps` into the worldserver's `DataD
 - hosts file: `127.0.0.1 trinity.actual.battle.net` (or your server's IP)
 - a certificate for `trinity.actual.battle.net` signed by a root CA that the client PC trusts. Create your **own** CA
   (restrict it with `nameConstraints = critical,permitted;DNS:actual.battle.net`) and never share its private key.
-  The repack's `setup\Setup.ps1` shows the exact openssl commands.
+  The repack's `repack\make-certs.ps1` shows the exact openssl commands.
 - start the client with the repack's `Play-WoWForever.ps1` (in the repack download), which sets the portal and writes the server's public key into the running client.
 
 ## Hosting for other players
 
 Out of the box everything only works on the server PC itself. For other PCs:
 
-**Windows repack:** run `setup\host-for-others.bat` on the server PC. It opens the servers to the network, sets the
-realm addresses, adds a Windows Firewall rule and makes `ForeverFriendKit.zip`. Each player unzips the kit and runs
-`join-server.bat` (trusts your server certificate, sets their hosts line, checks the ports); `leave-server.bat` undoes
-it. For internet play, forward TCP 1119, 8081, 8085, 8095, 8105, 8115 in your router to the server PC.
-`host-for-others.bat -Undo` makes the server local-only again.
+**Windows repack:** in the launcher, Settings > **Host for friends**, turn it on and send the join code; friends use
+Server > **Join a friend**. `Host-For-Others.cmd` in the main folder does it by hand. Both are explained in
+`repack\JOIN-A-FRIEND.md`. For internet play by hand, forward TCP 1119, 8081 and 8085 in your router to the server PC.
 
 **Built from source,** check all of these (each one alone stops remote players):
 
@@ -91,7 +90,7 @@ it. For internet play, forward TCP 1119, 8081, 8085, 8095, 8105, 8115 in your ro
 | 2 | `auth.realmlist.address` = your public IP (or LAN IP), `localAddress` = the server's LAN IP | the default `127.0.0.1` sends players to their own PC after login |
 | 3 | server PC: hosts entry `<server ip> trinity.actual.battle.net` | bnetserver must resolve the LoginREST names to start |
 | 4 | every player: hosts entry `<server ip> trinity.actual.battle.net` | the client logs in to that name |
-| 5 | every player trusts the root CA that signed your server certificate (give them the CA **certificate**, never its key) | the client checks the certificate; a repack's Setup.bat makes a different CA on every PC |
+| 5 | every player trusts the root CA that signed your server certificate (give them the CA **certificate**, never its key) | the client checks the certificate; every repack install makes its own CA |
 | 6 | firewall / router: TCP 1119 (bnet), 8081 (LoginREST.Port) and every realm's WorldServerPort | the client needs all three kinds |
 | 7 | `LoginREST.ExternalAddress` stays `trinity.actual.battle.net`, not the IP | the certificate is only valid for that name |
 

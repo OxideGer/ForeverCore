@@ -17,10 +17,10 @@
 
 #include "wdtfile.h"
 #include "adtfile.h"
-#include "Errors.h"
 #include "Memory.h"
 #include "model.h"
 #include "StringFormat.h"
+#include "ToolStatus.h"
 #include "Util.h"
 #include "vmapexport.h"
 #include "wmo.h"
@@ -46,35 +46,38 @@ bool WDTFile::init(uint32 mapId)
     uint32 size;
 
     std::string dirname = Trinity::StringFormat("{}/dir_bin/{:04}", szWorkDirWmo, mapId);
-    auto dirfile = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(dirname.c_str(), "ab"));
-    if (!dirfile)
+    Trinity::ToolStatus::OutputFile dirfile(dirname, "ab");
+    Trinity::ToolStatus::CurrentFile currentFile(_file.getName());
+
+    while (_file.readChunkHeader(fourcc, size))
     {
-        printf("Can't open dirfile!'%s'\n", dirname.c_str());
-        return false;
-    }
-
-    while (!_file.isEof())
-    {
-        _file.read(fourcc,4);
-        _file.read(&size, 4);
-
-        std::ranges::reverse(fourcc);
-
         size_t nextpos = _file.getPos() + size;
 
         if (!memcmp(fourcc, "MPHD", 4))
         {
-            ASSERT(size == sizeof(WDT::MPHD));
+            if (size != sizeof(WDT::MPHD))
+            {
+                Trinity::ToolStatus::SkipFile(_file.getName(), "its MPHD chunk has the wrong size, the map is left out");
+                return false;
+            }
             _file.read(&_header, sizeof(WDT::MPHD));
         }
         else if (!memcmp(fourcc, "MAIN", 4))
         {
-            ASSERT(size == sizeof(WDT::MAIN));
+            if (size != sizeof(WDT::MAIN))
+            {
+                Trinity::ToolStatus::SkipFile(_file.getName(), "its MAIN chunk has the wrong size, the map is left out");
+                return false;
+            }
             _file.read(&_adtInfo, sizeof(WDT::MAIN));
         }
         else if (!memcmp(fourcc, "MAID", 4))
         {
-            ASSERT(size == sizeof(WDT::MAID));
+            if (size != sizeof(WDT::MAID))
+            {
+                Trinity::ToolStatus::SkipFile(_file.getName(), "its MAID chunk has the wrong size, the map is left out");
+                return false;
+            }
             _adtFileDataIds = std::make_unique<WDT::MAID>();
             _file.read(_adtFileDataIds.get(), sizeof(WDT::MAID));
         }
@@ -109,8 +112,13 @@ bool WDTFile::init(uint32 mapId)
                     std::string fileName;
                     if (mapObjDef.Flags & 0x8)
                         fileName = Trinity::StringFormat("FILE{:08X}.xxx", mapObjDef.Id);
-                    else
+                    else if (mapObjDef.Id < _wmoNames.size())
                         fileName = _wmoNames[mapObjDef.Id];
+                    else
+                    {
+                        Trinity::ToolStatus::SkipFile(_file.getName(), "it places a building that is not in its list");
+                        continue;
+                    }
 
                     if (ExtractedModelData const* extracted = ExtractSingleWmo(fileName))
                     {
@@ -123,10 +131,17 @@ bool WDTFile::init(uint32 mapId)
                 }
             }
         }
-        _file.seek((int)nextpos);
+        _file.seek(nextpos);
     }
 
     _file.close();
+
+    if (_header.Flags & 0x200 && !_adtFileDataIds)
+    {
+        Trinity::ToolStatus::SkipFile(_file.getName(), "the list of its map tiles is missing, the map is left out");
+        return false;
+    }
+
     return true;
 }
 

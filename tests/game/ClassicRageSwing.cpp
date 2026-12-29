@@ -67,6 +67,19 @@ TEST_CASE("Classic.ForeverRage: a swing gives rage from its weapon speed as on l
     CHECK(ForeverSwingRage(2.0f, 3.5f, false, true, 50.0f) == Catch::Approx(5.25f));
 }
 
+TEST_CASE("Classic.ForeverRage: rage from damage taken follows the attacker's level, not the defender's armor", "[ClassicRageSwing]")
+{
+    // logs: k = 1.956 up to attacker level 38, 1.72 at 44, 1.55 at 50; twice that for spells, ticks and special attacks
+    CHECK(ForeverDamageTakenRage(Conversion(30.0f), 30.0f, true, false) == Catch::Approx(1.955f));
+    CHECK(ForeverDamageTakenRage(Conversion(44.0f), 44.0f, true, false) == Catch::Approx(1.725f));
+    CHECK(ForeverDamageTakenRage(Conversion(50.0f), 50.0f, true, false) == Catch::Approx(1.55f));
+    CHECK(ForeverDamageTakenRage(Conversion(43.0f), 43.0f, true, false) == Catch::Approx(1.814f).margin(0.001f));
+    CHECK(ForeverDamageTakenRage(Conversion(63.0f), 63.0f, true, false) == Catch::Approx(1.5f));
+    CHECK(ForeverDamageTakenRage(Conversion(70.0f), 70.0f, true, false) == Catch::Approx(1.5f));
+    CHECK(ForeverDamageTakenRage(Conversion(30.0f), 30.0f, false, false) == Catch::Approx(3.91f));
+    CHECK(ForeverDamageTakenRage(Conversion(30.0f), 30.0f, true, true) == Catch::Approx(0.9775f));
+}
+
 TEST_CASE("Classic.ForeverRage: bear form gives a flat rage a hit from the form's 2.5 s swing at the two-hand rate", "[ClassicRageSwing]")
 {
     // live RageGained (tenths) from bears at levels 14-60, any weapon, hasted or not: 112/113 a hit, 224/225 on a crit

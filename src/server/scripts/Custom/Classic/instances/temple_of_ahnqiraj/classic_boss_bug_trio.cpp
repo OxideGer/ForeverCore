@@ -91,6 +91,7 @@ struct classic_aq40_bug_trio_baseAI : public ScriptedAI
     void EnterEvadeMode(EvadeReason why) override
     {
         // If somehow a raid wipes during devour phase, restore normal speed/behavior
+        m_bIsEating = false;
         me->UpdateSpeed(MOVE_RUN);
         me->SetCanMelee(true);
         ScriptedAI::EnterEvadeMode(why);
@@ -98,7 +99,6 @@ struct classic_aq40_bug_trio_baseAI : public ScriptedAI
 
     void JustEngagedWith(Unit* /*pWho*/) override
     {
-        // Reset the slain bug count on pull
         if (m_pInstance)
             m_pInstance->SetData(TYPE_BUG_TRIO, IN_PROGRESS);
     }

@@ -43,18 +43,16 @@ enum Belnistrasz
 
     SAY_BELNISTRASZ_READY     = 4493,
     SAY_BELNISTRASZ_START_RIT = 4501,
-    SAY_BELNISTRASZ_AGGRO_1   = 9008,
-    SAY_BELNISTRASZ_AGGRO_2   = 9007,
+    SAY_BELNISTRASZ_AGGRO_1   = 9005,
+    SAY_BELNISTRASZ_AGGRO_2   = 9006,
+    SAY_BELNISTRASZ_AGGRO_3   = 9007,
+    SAY_BELNISTRASZ_AGGRO_4   = 9008,
     SAY_BELNISTRASZ_3_MIN     = 4504,
     SAY_BELNISTRASZ_2_MIN     = 4505,
     SAY_BELNISTRASZ_1_MIN     = 4506,
     SAY_BELNISTRASZ_FINISH    = 4507,
 
     NPC_IDOL_ROOM_SPAWNER = 8611,
-    NPC_WITHERED_BATTLE_BOAR = 7333,
-    NPC_WITHERED_QUILGUARD = 7329,
-    NPC_DEATHS_HEAD_GEOMANCER = 7335,
-    NPC_PLAGUEMAW_THE_ROTTING = 7356,
 
     GO_BELNISTRASZ_BRAZIER = 152097,
     GO_IDOL_OVEN_FIRE = 151951,
@@ -63,12 +61,14 @@ enum Belnistrasz
     SPELL_ARCANE_INTELLECT = 13326, // use this somewhere (he has it as default)
     SPELL_FIREBALL = 9053,
     SPELL_FROST_NOVA = 11831,
-    SPELL_IDOL_SHUTDOWN = 12774,
+    SPELL_IDOL_SHUTDOWN = 12774,    // channel on the Idol Oven Fire Target (8662)
+    SPELL_IDOL_ROOM_SHAKE = 12816,
 
-    // summon spells only exist in 1.x
-    //SPELL_SUMMON_1 = 12694, // NPC_WITHERED_BATTLE_BOAR
-    //SPELL_SUMMON_2 = 14802, // NPC_DEATHS_HEAD_GEOMANCER
-    //SPELL_SUMMON_3 = 14801, // NPC_WITHERED_QUILGUARD
+    // cast by the Idol Room Spawner
+    SPELL_IDOL_ROOM_SPAWN_A = 12694,        // Withered Battle Boars, triggers 14802 (Death's Head Geomancer) and 14801 (Withered Quilguard)
+    SPELL_IDOL_ROOM_SPAWN_END_BOSS = 12949, // Plaguemaw the Rotting
+
+    MAX_IDOL_ROOM_WAVES = 7
 };
 
 namespace
@@ -124,7 +124,8 @@ struct classic_npc_belnistrasz : public EscortAI
         _instance = creature->GetInstanceScript();
         _ritualPhase = 0;
         _ritualTimer = 1000;
-        _aggro = false;
+        _waveCount = 0;
+        _waveTimer = 0;
         _fireballTimer = 1000;
         _frostNovaTimer = 6000;
     }
@@ -139,21 +140,17 @@ struct classic_npc_belnistrasz : public EscortAI
     {
         _ritualPhase = 0;
         _ritualTimer = 1000;
-        _aggro = false;
+        _waveCount = 0;
+        _waveTimer = 0;
+        SetCombatMovement(true);
         EscortAI::JustDied(killer);
     }
 
-    // VMaNGOS AttackedBy(): aggro text once while the ritual pauses the escort
+    // cMaNGOS 654911e (Dec 2026): one of his four lines each time combat starts, on the way to the idol too
     void JustEngagedWith(Unit* who) override
     {
-        if (HasEscortState(STATE_ESCORT_PAUSED))
-        {
-            if (!_aggro)
-            {
-                ClassicScriptText(urand(0, 1) ? SAY_BELNISTRASZ_AGGRO_1 : SAY_BELNISTRASZ_AGGRO_2, me, who);
-                _aggro = true;
-            }
-        }
+        static uint32 const aggroTexts[] = { SAY_BELNISTRASZ_AGGRO_1, SAY_BELNISTRASZ_AGGRO_2, SAY_BELNISTRASZ_AGGRO_3, SAY_BELNISTRASZ_AGGRO_4 };
+        ClassicScriptText(aggroTexts[urand(0, 3)], me, who);
     }
 
     void AttackStart(Unit* who) override
@@ -164,48 +161,30 @@ struct classic_npc_belnistrasz : public EscortAI
         EscortAI::AttackStart(who);
     }
 
-    void SpawnerSummon(Creature* summoner)
-    {
-        if (_ritualPhase > 7)
-        {
-            summoner->SummonCreature(NPC_PLAGUEMAW_THE_ROTTING, summoner->GetPositionX(), summoner->GetPositionY(), summoner->GetPositionZ(), summoner->GetOrientation(), TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 60s);
-            return;
-        }
-
-        for (int i = 0; i < 4; ++i)
-        {
-            uint32 entry = 0;
-            // ref TARGET_RANDOM_CIRCUMFERENCE_POINT
-            float angle = 2.0f * float(M_PI) * float(rand_norm());
-            float x, y, z;
-            summoner->GetClosePoint(x, y, z, 0.0f, 2.0f, angle);
-            switch (i)
-            {
-                case 0:
-                case 1:
-                    entry = NPC_WITHERED_BATTLE_BOAR;
-                    break;
-                case 2:
-                    entry = NPC_WITHERED_QUILGUARD;
-                    break;
-                case 3:
-                    entry = NPC_DEATHS_HEAD_GEOMANCER;
-                    break;
-            }
-            summoner->SummonCreature(entry, x, y, z, 0.0f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 60s);
-        }
-    }
-
+    // cMaNGOS 5beef69 (Dec 2026): the Idol Room Spawner puts each wave down with its spells
     void JustSummoned(Creature* summoned) override
     {
-        SpawnerSummon(summoned);
+        if (summoned->GetEntry() != NPC_IDOL_ROOM_SPAWNER)
+            return;
+
+        summoned->CastSpell(summoned, _waveCount > MAX_IDOL_ROOM_WAVES ? SPELL_IDOL_ROOM_SPAWN_END_BOSS : SPELL_IDOL_ROOM_SPAWN_A, true);
     }
 
-    void DoSummonRandom()
+    // cMaNGOS 124bfea (Dec 2026): a wave about every 36 seconds, seven in all, then Plaguemaw the Rotting 11 seconds after the last
+    void DoSummonSpawner()
     {
-        uint32 type = urand(0, 2);
+        ++_waveCount;
+        uint32 const index = urand(0, 2);
         // VMaNGOS TEMPSUMMON_TIMED_COMBAT_OR_DEAD_DESPAWN (not in TC); the spawner never fights
-        me->SummonCreature(NPC_IDOL_ROOM_SPAWNER, RFDSpawnerCoord[type][0], RFDSpawnerCoord[type][1], RFDSpawnerCoord[type][2], RFDSpawnerCoord[type][3], TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 10s);
+        me->SummonCreature(NPC_IDOL_ROOM_SPAWNER, RFDSpawnerCoord[index][0], RFDSpawnerCoord[index][1], RFDSpawnerCoord[index][2], RFDSpawnerCoord[index][3],
+            TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 10s);
+
+        if (_waveCount < MAX_IDOL_ROOM_WAVES)
+            _waveTimer = 36000;
+        else if (_waveCount == MAX_IDOL_ROOM_WAVES)
+            _waveTimer = 11000;
+        else
+            _waveTimer = 0;
     }
 
     void OnQuestAccept(Player* player, Quest const* quest) override
@@ -226,67 +205,58 @@ struct classic_npc_belnistrasz : public EscortAI
     void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
     {
         if (waypointId == 24)
-        {
-            ClassicScriptText(SAY_BELNISTRASZ_START_RIT, me);
             SetEscortPaused(true);
-        }
     }
 
     void UpdateEscortAI(uint32 diff) override
     {
         if (HasEscortState(STATE_ESCORT_PAUSED))
         {
+            if (_waveTimer)
+            {
+                if (_waveTimer <= diff)
+                    DoSummonSpawner();
+                else
+                    _waveTimer -= diff;
+            }
+
             if (_ritualTimer < diff)
             {
+                // cMaNGOS 124bfea: the first wave comes with the start text and the channel; the yells come 60, 122, 184 and
+                // 245 seconds after the start, the end of the ritual 3 seconds later
                 switch (_ritualPhase)
                 {
                     case 0:
+                        ClassicScriptText(SAY_BELNISTRASZ_START_RIT, me);
                         SetCombatMovement(false);
                         DoCastSelf(SPELL_IDOL_SHUTDOWN);
-                        _ritualTimer = 1000;
+                        DoSummonSpawner();
+                        _ritualTimer = 60000;
                         break;
                     case 1:
-                        DoSummonRandom();
-                        _ritualTimer = 39000;
+                        ClassicScriptText(SAY_BELNISTRASZ_3_MIN, me, me);
+                        _ritualTimer = 62000;
                         break;
                     case 2:
-                        DoSummonRandom();
-                        _ritualTimer = 20000;
+                        ClassicScriptText(SAY_BELNISTRASZ_2_MIN, me, me);
+                        _ritualTimer = 62000;
                         break;
                     case 3:
-                        ClassicScriptText(SAY_BELNISTRASZ_3_MIN, me, me);
-                        _ritualTimer = 20000;
+                        ClassicScriptText(SAY_BELNISTRASZ_1_MIN, me, me);
+                        _ritualTimer = 61000;
                         break;
                     case 4:
-                        DoSummonRandom();
-                        _ritualTimer = 40000;
-                        break;
-                    case 5:
-                        DoSummonRandom();
-                        ClassicScriptText(SAY_BELNISTRASZ_2_MIN, me, me);
-                        _ritualTimer = 40000;
-                        break;
-                    case 6:
-                        DoSummonRandom();
-                        _ritualTimer = 20000;
-                        break;
-                    case 7:
-                        ClassicScriptText(SAY_BELNISTRASZ_1_MIN, me, me);
-                        _ritualTimer = 40000;
-                        break;
-                    case 8:
-                        DoSummonRandom();
-                        _ritualTimer = 20000;
-                        break;
-                    case 9:
                         ClassicScriptText(SAY_BELNISTRASZ_FINISH, me, me);
                         _ritualTimer = 3000;
                         break;
-                    case 10:
+                    case 5:
                     {
                         if (Player* player = GetPlayerForEscort())
                             player->GroupEventHappens(QUEST_EXTINGUISHING_THE_IDOL, me);
-                        me->RemoveAurasDueToSpell(SPELL_IDOL_SHUTDOWN);
+                        // cMaNGOS 4bf4095: the channel's aura is on the Idol Oven Fire Target, so removing it from himself did
+                        // nothing; the room shake ends the channel
+                        me->InterruptNonMeleeSpells(false);
+                        DoCastSelf(SPELL_IDOL_ROOM_SHAKE, true);
                         me->SummonGameObject(GO_BELNISTRASZ_BRAZIER, 2577.196f, 947.0781f, 53.16757f, 2.356195f, QuaternionData(0.0f, 0.0f, 0.9238796f, 0.3826832f), 3600s, GO_SUMMON_TIMED_DESPAWN);
                         if (GameObject* ovenFire = me->FindNearestGameObject(GO_IDOL_OVEN_FIRE, 50.0f))
                             ovenFire->SetLootState(GO_JUST_DEACTIVATED);
@@ -331,7 +301,8 @@ private:
     InstanceScript* _instance;
     uint8 _ritualPhase;
     uint32 _ritualTimer;
-    bool _aggro;
+    uint8 _waveCount;
+    uint32 _waveTimer;
     uint32 _fireballTimer;
     uint32 _frostNovaTimer;
 };

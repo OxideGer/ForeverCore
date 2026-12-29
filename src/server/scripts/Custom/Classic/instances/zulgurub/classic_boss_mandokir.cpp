@@ -244,7 +244,10 @@ struct classic_boss_mandokir : public ScriptedAI
         DoCastSelf(SPELL_MANDOKIR_MOUNT);
         DespawnRaptor();
         if (m_pInstance)
+        {
             m_pInstance->SetData(CLASSIC_ZG_TYPE_OHGAN, NOT_STARTED);
+            m_pInstance->SetBossState(CLASSIC_ZG_BOSS_MANDOKIR, NOT_STARTED);   // refused once he is DONE
+        }
 
         DespawnSpirits();
 
@@ -283,9 +286,18 @@ struct classic_boss_mandokir : public ScriptedAI
     {
         ClassicScriptText(SAY_MANDOKIR_AGGRO, me);
 
+        if (m_pInstance)
+            m_pInstance->SetBossState(CLASSIC_ZG_BOSS_MANDOKIR, IN_PROGRESS);
+
         DoZoneInCombat();
 
         SpawnSpirits();
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (m_pInstance)
+            m_pInstance->SetBossState(CLASSIC_ZG_BOSS_MANDOKIR, DONE);
     }
 
     void CheckRaptor()
@@ -338,7 +350,11 @@ struct classic_boss_mandokir : public ScriptedAI
 
         Unit* pWatchTarget = ObjectAccessor::GetUnit(*me, m_uiWatchTarget);
         if (!pWatchTarget || !pWatchTarget->IsAlive())
+        {
+            // dead or gone: he looks for somebody else (his Charge and Whirlwind wait for the watch to end as well)
+            m_uiWatchTarget.Clear();
             return;
+        }
 
         // During the debuff
         if (pWatchTarget->HasAura(SPELL_MANDOKIR_WATCH))
@@ -494,8 +510,8 @@ struct classic_boss_mandokir : public ScriptedAI
                     }
                     if (spirit && spiritAI)
                     {
-                        // TODO(classic): hardcoded VMaNGOS whisper text (no broadcast text id)
-                        spirit->Whisper("I am released through you! Avenge me!", LANG_UNIVERSAL, killedPlayer);
+                        // Blizzard text 10579 "I am released through you! Avenge me!" (translated in every client language)
+                        spirit->Whisper(10579, killedPlayer);
                         spiritAI->StartRez(killedPlayer);
                     }
                 }
@@ -544,36 +560,36 @@ struct classic_boss_mandokir : public ScriptedAI
         {
             if (m_uiGlobalCooldown == 0)
             {
-                if (Unit* pTargetToKill = ObjectAccessor::GetUnit(*me, m_uiTargetToKill))
+                Unit* pTargetToKill = ObjectAccessor::GetUnit(*me, m_uiTargetToKill);
+                if (!pTargetToKill || !pTargetToKill->IsAlive())
+                    m_uiTargetToKill.Clear();
+                else
                 {
-                    if (pTargetToKill->IsAlive())
+                    bool bTargetKilled = false;
+                    float addAggro = 0;
+                    if (Unit* victim = me->GetVictim())
                     {
-                        bool bTargetKilled = false;
-                        float addAggro = 0;
-                        if (Unit* victim = me->GetVictim())
+                        if (float agro = GetThreat(victim))
                         {
-                            if (float agro = GetThreat(victim))
-                            {
-                                ModifyThreatByPercent(pTargetToKill, -100);
-                                addAggro = agro;
-                            }
+                            ModifyThreatByPercent(pTargetToKill, -100);
+                            addAggro = agro;
                         }
-                        me->GetThreatManager().AddThreat(pTargetToKill, addAggro + 2000);
-                        // VMaNGOS SelectHostileTarget(): TC re-evaluates the victim on the next UpdateVictim()
-
-                        if (me->GetDistance(pTargetToKill) <= 40.0f)
-                        {
-                            if (DoCast(pTargetToKill, SPELL_MANDOKIR_DECAPITATE) == SPELL_CAST_OK)
-                                bTargetKilled = true;
-                            // TODO: Mandokir should also cast a sound explosion, after charging the player
-                        }
-                        if (!bTargetKilled)
-                            Unit::Kill(me, pTargetToKill);
-                        if (pTargetToKill->IsAlive())
-                            Unit::Kill(me, pTargetToKill);
-                        m_uiGlobalCooldown = 1000;
-                        m_uiTargetToKill.Clear();
                     }
+                    me->GetThreatManager().AddThreat(pTargetToKill, addAggro + 2000);
+                    // VMaNGOS SelectHostileTarget(): TC re-evaluates the victim on the next UpdateVictim()
+
+                    if (me->GetDistance(pTargetToKill) <= 40.0f)
+                    {
+                        if (DoCast(pTargetToKill, SPELL_MANDOKIR_DECAPITATE) == SPELL_CAST_OK)
+                            bTargetKilled = true;
+                        // TODO: Mandokir should also cast a sound explosion, after charging the player
+                    }
+                    if (!bTargetKilled)
+                        Unit::Kill(me, pTargetToKill);
+                    if (pTargetToKill->IsAlive())
+                        Unit::Kill(me, pTargetToKill);
+                    m_uiGlobalCooldown = 1000;
+                    m_uiTargetToKill.Clear();
                 }
             }
         }

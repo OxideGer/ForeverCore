@@ -16,7 +16,7 @@
  */
 
 // Classic 1.60 port of VMaNGOS src/scripts/kalimdor/moonglade/moonglade.cpp (ScriptDev2 lineage, GPL-2)
-// Ported: npc_keeper_remulos (8736 Nightmare Manifests, 8447 Waking Legends)
+// Ported: npc_keeper_remulos (8736 Nightmare Manifests, 8447 Waking Legends), boss_eranikus (8736)
 
 #include "ScriptMgr.h"
 #include "MotionMaster.h"
@@ -26,8 +26,11 @@
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "SpellInfo.h"
+#include "ThreatManager.h"
 #include "TemporarySummon.h"
 #include "classic_script_text.h"
+#include <unordered_map>
+#include <vector>
 
 namespace
 {
@@ -166,7 +169,7 @@ enum KeeperRemulosData
     MAX_SHADOWS      = 4, // the max shadows summoned per turn
     MAX_SUMMON_TURNS = 10, // There are about 10 summoned shade waves
 
-    // Called by a (future) boss_eranikus port when Eranikus is redeemed (VMaNGOS npc_keeper_remulosAI::DoHandleOutro)
+    // Called by classic_boss_eranikus when Eranikus is redeemed (VMaNGOS npc_keeper_remulosAI::DoHandleOutro)
     ACTION_REMULOS_OUTRO = 1
 };
 
@@ -207,8 +210,8 @@ static EventLocations const ShadowsLocations[] =
     { 7963.00f, -2492.03f, 487.84f, 0.0f }  // Alita, actually yes.
 };
 
-// TODO(classic): boss_eranikus (15491) is a separate VMaNGOS script and not part of this port. It drives the second half of
-// the Nightmare Manifests event (Tyrande, priestesses, redemption) and calls DoHandleOutro() -> here DoAction(ACTION_REMULOS_OUTRO).
+// boss_eranikus (15491, classic_boss_eranikus below) drives the second half of the Nightmare Manifests event (Tyrande,
+// priestesses, redemption) and calls DoHandleOutro() -> here DoAction(ACTION_REMULOS_OUTRO), which gives the quest credit.
 // VMaNGOS SummonedMovementInform (Eranikus reaching his flight/combat points) has no TC hook: it is emulated by polling the
 // summoned Eranikus' movement in UpdateEscortAI().
 struct classic_npc_keeper_remulos : public EscortAI
@@ -1027,7 +1030,510 @@ private:
     bool _isFirstWave;
 };
 
+/*######
+ ## boss_eranikus
+ ######*/
+
+enum EranikusData
+{
+    SPELL_ACID_BREATH       = 24839,
+    SPELL_NOXIOUS_BREATH    = 24818,
+    SPELL_SHADOWBOLT_VOLLEY = 25586,
+    SPELL_ARCANE_CHANNELING = 23017, // used by Tyrande - not sure if it's the right id
+
+    FACTION_ERANIKUS_FRIENDLY = 35,
+    FACTION_PRIESTESS_ESCORT  = 495, // Alita: 495 is an escort faction
+    MAX_PRIESTESS             = 7,
+
+    POINT_ID_TYRANDE_HEAL       = 5,
+    POINT_ID_TYRANDE_ABSOLUTION = 6,
+
+    SAY_ERANIKUS_KILL      = 11027,
+    SAY_TYRANDE_APPEAR     = 11309, // Tyrande appears
+    SAY_TYRANDE_HEAL       = 11317, // yelled by tyrande when healing is needed
+    SAY_TYRANDE_FORGIVEN_1 = 11310,
+    SAY_TYRANDE_FORGIVEN_2 = 11311,
+    SAY_TYRANDE_FORGIVEN_3 = 11312,
+    SAY_ERANIKUS_DEFEAT_1  = 11314,
+    SAY_ERANIKUS_DEFEAT_2  = 11315,
+    SAY_ERANIKUS_DEFEAT_3  = 11316,
+    EMOTE_ERANIKUS_REDEEM  = 11313, // Eranikus, Tyrant of the Dream, is wholly consumed by the Light of Elune. Tranquility sets in over the Moonglade.
+    EMOTE_TYRANDE_KNEEL    = 11319,
+    SAY_TYRANDE_REDEEMED   = 11320,
+    SAY_REDEEMED_1         = 11323, // eranikus redeemed
+    SAY_REDEEMED_2         = 11324,
+    SAY_REDEEMED_3         = 11326,
+    SAY_REDEEMED_4         = 11327,
+};
+
+static EventLocations const TyrandeLocations[] =
+{
+    { 7955.826172f, -2369.380856f, 486.537537f, 4.812577f }, // tyrande spawn far away
+    { 7972.298828f, -2519.744873f, 487.863190f, 0.0f },      // point on the 2nd bridge before the pathfinding issue
+    { 7972.312500f, -2521.717773f, 488.041565f, 0.0f },      // point on the 2nd bridge after the pathfinding issue
+    { 7976.151367f, -2549.361084f, 490.079834f, 0.0f },      // point to avoid running on the bridge railing
+    { 7939.48352f, -2577.439941f, 488.615326f, 0.0f },       // point before the last bridge to position correctly
+    { 7888.32f, -2566.25f, 487.02f, 0.0f },                  // tyrande heal loc
+    { 7901.83f, -2565.24f, 488.04f, 0.0f },                  // tyrande eranikus loc
+};
+
+// Eranikus is summoned by Remulos (SPELL_CONJURE_RIFT) when the Nightmare Manifests escort reaches the Moonglade shrine; Remulos
+// moves him and starts the fight (see classic_npc_keeper_remulos). This script runs the fight: Tyrande and the priestesses of the
+// moon arrive, and at 20% health Eranikus is redeemed instead of dying; the redemption ends with Remulos' outro and quest credit.
+struct classic_boss_eranikus : public ScriptedAI
+{
+    classic_boss_eranikus(Creature* creature) : ScriptedAI(creature)
+    {
+        Initialize();
+    }
+
+    void Initialize()
+    {
+        _acidBreathTimer = 10000;
+        _noxiousBreathTimer = 3000;
+        _shadowboltVolleyTimer = 5000;
+        _tyrandeMoveTimer = 0;
+
+        // _remulosGUID is kept: IsSummonedBy sets it once
+        _tyrandeGUID.Clear();
+        _priestessGUIDs.clear();
+        _pendingMoves.clear();
+
+        _healthCheck = 85;
+        _eventPhase = 0;
+        _eventTimer = 0;
+        _redeemed = false;
+    }
+
+    void Reset() override
+    {
+        Initialize();
+
+        // For some reason the boss doesn't move in combat
+        SetCombatMovement(false);
+    }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        if (summoner && summoner->GetEntry() == NPC_REMULOS)
+            _remulosGUID = summoner->GetGUID();
+    }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override
+    {
+        // Redeemed: out of combat on purpose, the redemption timeline runs in UpdateAI
+        if (_redeemed)
+            return;
+
+        // If the creature evades while the event is in progress then we despawn all the summoned, including himself
+        DoDespawnSummoned();
+        if (Creature* tyrande = ObjectAccessor::GetCreature(*me, _tyrandeGUID))
+            tyrande->DespawnOrUnsummon();
+        me->DespawnOrUnsummon();
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->GetTypeId() != TYPEID_PLAYER)
+            return;
+
+        ClassicScriptText(SAY_ERANIKUS_KILL, me);
+    }
+
+    // Eranikus never dies: the fight ends at 20% health (VMaNGOS health check). A big last hit must not skip the redemption.
+    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
+    {
+        if (_redeemed)
+        {
+            damage = 0;
+            return;
+        }
+
+        if (damage >= me->GetHealth())
+        {
+            damage = me->GetHealth() - 1;
+            Redeem();
+        }
+    }
+
+    void DoSummonHealers()
+    {
+        for (uint8 i = 0; i < MAX_PRIESTESS; ++i)
+        {
+            Position pos = me->GetRandomPoint(Position(TyrandeLocations[0].m_fX, TyrandeLocations[0].m_fY, TyrandeLocations[0].m_fZ), 10.0f);
+            me->SummonCreature(NPC_ELUNE_PRIESTESS, pos, TEMPSUMMON_CORPSE_DESPAWN);
+        }
+    }
+
+    // VMaNGOS SummonedMovementInform has no TC hook: arrivals are polled in UpdateAI (as classic_npc_keeper_remulos does for Eranikus)
+    void MoveSummon(Creature* summoned, uint32 pointId, Position const& pos, bool run)
+    {
+        summoned->SetWalk(!run);
+        summoned->GetMotionMaster()->MovePoint(pointId, pos);
+        _pendingMoves[summoned->GetGUID()] = { pointId, pos };
+    }
+
+    void MoveSummon(Creature* summoned, uint32 pointId, EventLocations const& loc, bool run)
+    {
+        MoveSummon(summoned, pointId, Position(loc.m_fX, loc.m_fY, loc.m_fZ), run);
+    }
+
+    void JustSummoned(Creature* summoned) override
+    {
+        switch (summoned->GetEntry())
+        {
+            case NPC_TYRANDE_WHISPERWIND:
+                _tyrandeGUID = summoned->GetGUID();
+                MoveSummon(summoned, 1, TyrandeLocations[1], true);
+                break;
+            case NPC_ELUNE_PRIESTESS:
+            {
+                _priestessGUIDs.push_back(summoned->GetGUID());
+                Position pos = me->GetRandomPoint(Position(TyrandeLocations[1].m_fX, TyrandeLocations[1].m_fY, TyrandeLocations[1].m_fZ), 10.0f);
+                MoveSummon(summoned, 1, pos, true);
+                summoned->SetFaction(FACTION_PRIESTESS_ESCORT);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    void DoDespawnSummoned()
+    {
+        for (ObjectGuid const& guid : _priestessGUIDs)
+            if (Creature* priestess = ObjectAccessor::GetCreature(*me, guid))
+                priestess->DespawnOrUnsummon();
+        _priestessGUIDs.clear();
+    }
+
+    void SummonedMovementInform(Creature* summoned, uint32 pointId)
+    {
+        bool const isTyrande = summoned->GetEntry() == NPC_TYRANDE_WHISPERWIND;
+        bool const isPriestess = summoned->GetEntry() == NPC_ELUNE_PRIESTESS;
+        if (!isTyrande && !isPriestess)
+            return;
+
+        switch (pointId)
+        {
+            case 1:
+                MoveSummon(summoned, 3, TyrandeLocations[3], false);
+                break;
+            case 2:
+            case 3:
+                MoveSummon(summoned, pointId + 1, TyrandeLocations[pointId + 1], true);
+                break;
+            case 4:
+                if (isTyrande)
+                    MoveSummon(summoned, POINT_ID_TYRANDE_HEAL, TyrandeLocations[5], true);
+                else
+                {
+                    summoned->Dismount();
+                    Position pos = me->GetRandomPoint(Position(TyrandeLocations[5].m_fX, TyrandeLocations[5].m_fY, TyrandeLocations[5].m_fZ), 5.0f);
+                    MoveSummon(summoned, POINT_ID_TYRANDE_HEAL, pos, false);
+                }
+                break;
+            case POINT_ID_TYRANDE_HEAL:
+                summoned->Dismount();
+                if (isTyrande)
+                {
+                    // Unmount, yell and prepare to channel the spell on Eranikus
+                    ClassicScriptText(SAY_TYRANDE_HEAL, summoned);
+                    _tyrandeMoveTimer = 5000;
+                }
+                else if (!_redeemed && me->GetHealthPct() > 20.0f)
+                    summoned->AI()->AttackStart(me); // unk what is their exact purpose (maybe healer)
+                break;
+            case POINT_ID_TYRANDE_ABSOLUTION:
+                if (isTyrande)
+                {
+                    summoned->CastSpell(summoned, SPELL_ARCANE_CHANNELING, false);
+                    ClassicScriptText(SAY_TYRANDE_FORGIVEN_1, summoned);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    void PollSummonMovements()
+    {
+        for (auto itr = _pendingMoves.begin(); itr != _pendingMoves.end();)
+        {
+            Creature* summoned = ObjectAccessor::GetCreature(*me, itr->first);
+            if (!summoned || !summoned->IsAlive())
+            {
+                itr = _pendingMoves.erase(itr);
+                continue;
+            }
+
+            if (summoned->GetExactDist(&itr->second.Pos) < 2.0f || summoned->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+            {
+                uint32 pointId = itr->second.PointId;
+                itr = _pendingMoves.erase(itr);
+                SummonedMovementInform(summoned, pointId); // may queue a new move for the same summon (already erased here)
+                continue;
+            }
+            ++itr;
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != POINT_MOTION_TYPE || pointId != POINT_ID_ERANIKUS_REDEEMED)
+            return;
+
+        ClassicScriptText(SAY_REDEEMED_1, me);
+        _eventTimer = 11000;
+    }
+
+    Creature* GetRemulos() const
+    {
+        if (Creature* remulos = ObjectAccessor::GetCreature(*me, _remulosGUID))
+            return remulos;
+        return me->FindNearestCreature(NPC_REMULOS, 50.0f);
+    }
+
+    // VMaNGOS EnterEvadeMode below 20% health: Eranikus stops fighting and is redeemed
+    void Redeem()
+    {
+        if (_redeemed)
+            return;
+
+        _redeemed = true;
+        _healthCheck = 0;
+
+        me->RemoveAllAuras();
+        me->CombatStop(true);
+        me->GetThreatManager().ClearAllThreat();
+        me->LoadCreaturesAddon();
+
+        // Make Remulos stop fighting the last shades
+        if (Creature* remulos = GetRemulos())
+        {
+            _remulosGUID = remulos->GetGUID();
+            remulos->RemoveAllAuras();
+            remulos->CombatStop(true);
+            remulos->GetThreatManager().ClearAllThreat();
+        }
+
+        // Despawn the priestess
+        DoDespawnSummoned();
+
+        // redeem eranikus
+        _eventTimer = 5000;
+        me->SetFaction(FACTION_ERANIKUS_FRIENDLY);
+        me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_PACIFIED);
+        me->SetImmuneToAll(true);
+    }
+
+    void UpdateEventTimeline(uint32 diff)
+    {
+        if (!_eventTimer)
+            return;
+
+        if (_eventTimer > diff)
+        {
+            _eventTimer -= diff;
+            return;
+        }
+
+        _eventTimer = 0;
+        switch (_eventPhase)
+        {
+            case 0:
+                // Eranikus is redeemed - make Tyrande kneel and stop casting
+                if (Creature* tyrande = ObjectAccessor::GetCreature(*me, _tyrandeGUID))
+                {
+                    tyrande->InterruptNonMeleeSpells(false);
+                    tyrande->SetStandState(UNIT_STAND_STATE_KNEEL);
+                    ClassicScriptText(EMOTE_TYRANDE_KNEEL, tyrande);
+                }
+                // VMaNGOS sends this one to the whole world (as before WotLK); the event belongs to the Moonglade, so its zone hears it
+                ClassicScriptZoneEmote(EMOTE_ERANIKUS_REDEEM, me);
+                me->SetStandState(UNIT_STAND_STATE_DEAD);
+                _eventTimer = 5000;
+                break;
+            case 1:
+                if (Creature* tyrande = ObjectAccessor::GetCreature(*me, _tyrandeGUID))
+                    ClassicScriptText(SAY_TYRANDE_REDEEMED, tyrande);
+                _eventTimer = 6000;
+                break;
+            case 2:
+                // Transform Eranikus into elf
+                DoCastSelf(SPELL_ERANIKUS_REDEEMED, true);
+                _eventTimer = 5000;
+                break;
+            case 3:
+                // Move Eranikus in front of Tyrande; MovementInform starts the next step
+                me->SetStandState(UNIT_STAND_STATE_STAND);
+                me->GetMotionMaster()->MovePoint(POINT_ID_ERANIKUS_REDEEMED, EranikusLocations[3].m_fX, EranikusLocations[3].m_fY, EranikusLocations[3].m_fZ);
+                break;
+            case 4:
+                ClassicScriptText(SAY_REDEEMED_2, me);
+                _eventTimer = 11000;
+                break;
+            case 5:
+                ClassicScriptText(SAY_REDEEMED_3, me);
+                _eventTimer = 13000;
+                break;
+            case 6:
+                ClassicScriptText(SAY_REDEEMED_4, me);
+                _eventTimer = 7000;
+                break;
+            case 7:
+                // Complete Quest and end event
+                if (Creature* tyrande = ObjectAccessor::GetCreature(*me, _tyrandeGUID))
+                {
+                    tyrande->SetStandState(UNIT_STAND_STATE_STAND);
+                    tyrande->DespawnOrUnsummon(9s);
+                }
+                if (Creature* remulos = GetRemulos())
+                    remulos->AI()->DoAction(ACTION_REMULOS_OUTRO);
+                me->HandleEmoteCommand(EMOTE_ONESHOT_BOW);
+                me->DespawnOrUnsummon(2s);
+                break;
+            default:
+                break;
+        }
+        ++_eventPhase;
+    }
+
+    void UpdateHealthChecks()
+    {
+        // Not sure if this should be handled by health percent, but this is the only reasonable way
+        if (!_healthCheck || me->GetHealthPct() >= float(_healthCheck))
+            return;
+
+        switch (_healthCheck)
+        {
+            case 85:
+                ClassicScriptText(SAY_ERANIKUS_ATTACK_3, me);
+                me->SummonCreature(NPC_TYRANDE_WHISPERWIND, TyrandeLocations[0].m_fX, TyrandeLocations[0].m_fY, TyrandeLocations[0].m_fZ, 0.0f, TEMPSUMMON_CORPSE_DESPAWN);
+                if (Creature* tyrande = ObjectAccessor::GetCreature(*me, _tyrandeGUID))
+                    ClassicScriptText(SAY_TYRANDE_APPEAR, tyrande);
+                _healthCheck = 83; // priestess' should arrive a moment after Tyrande
+                break;
+            case 83:
+                DoSummonHealers();
+                _healthCheck = 75;
+                break;
+            case 75:
+                ClassicScriptText(SAY_ERANIKUS_ATTACK_3, me);
+                _healthCheck = 35;
+                break;
+            case 35:
+                ClassicScriptText(SAY_ERANIKUS_DEFEAT_1, me);
+                _healthCheck = 31;
+                break;
+            case 31:
+                if (Creature* tyrande = ObjectAccessor::GetCreature(*me, _tyrandeGUID))
+                    ClassicScriptText(SAY_TYRANDE_FORGIVEN_2, tyrande);
+                _healthCheck = 27;
+                break;
+            case 27:
+                if (Creature* tyrande = ObjectAccessor::GetCreature(*me, _tyrandeGUID))
+                    ClassicScriptText(SAY_TYRANDE_FORGIVEN_3, tyrande);
+                _healthCheck = 25;
+                break;
+            case 25:
+                ClassicScriptText(SAY_ERANIKUS_DEFEAT_2, me);
+                _healthCheck = 20;
+                break;
+            case 20:
+                // Eranikus is redeemed - stop the fight
+                ClassicScriptText(SAY_ERANIKUS_DEFEAT_3, me);
+                Redeem();
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        PollSummonMovements();
+        UpdateEventTimeline(diff);
+
+        // Move Tyrande on to Eranikus 5 s after she reached her heal spot (VMaNGOS: only while the fight goes on)
+        if (_tyrandeMoveTimer && !_redeemed)
+        {
+            if (_tyrandeMoveTimer <= diff)
+            {
+                if (Creature* tyrande = ObjectAccessor::GetCreature(*me, _tyrandeGUID))
+                    MoveSummon(tyrande, POINT_ID_TYRANDE_ABSOLUTION, TyrandeLocations[6], false);
+                _tyrandeMoveTimer = 0;
+            }
+            else
+                _tyrandeMoveTimer -= diff;
+        }
+
+        if (_redeemed || !UpdateVictim())
+            return;
+
+        // Alita: make sure he prefers targets he can hit (he has no combat movement)
+        if (!me->IsWithinMeleeRange(me->GetVictim()))
+        {
+            for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
+                if (Unit* attacker = ref->GetVictim())
+                    if (me->IsWithinMeleeRange(attacker))
+                        me->GetThreatManager().ModifyThreatByPercent(attacker, 5);
+        }
+
+        UpdateHealthChecks();
+        if (_redeemed)
+            return;
+
+        if (_acidBreathTimer <= diff)
+        {
+            if (DoCastVictim(SPELL_ACID_BREATH) == SPELL_CAST_OK)
+                _acidBreathTimer = 15000;
+        }
+        else
+            _acidBreathTimer -= diff;
+
+        if (_noxiousBreathTimer <= diff)
+        {
+            if (DoCastVictim(SPELL_NOXIOUS_BREATH) == SPELL_CAST_OK)
+                _noxiousBreathTimer = 30000;
+        }
+        else
+            _noxiousBreathTimer -= diff;
+
+        if (_shadowboltVolleyTimer <= diff)
+        {
+            if (DoCastSelf(SPELL_SHADOWBOLT_VOLLEY) == SPELL_CAST_OK)
+                _shadowboltVolleyTimer = 25000;
+        }
+        else
+            _shadowboltVolleyTimer -= diff;
+    }
+
+private:
+    struct PendingMove
+    {
+        uint32 PointId;
+        Position Pos;
+    };
+
+    uint32 _acidBreathTimer;
+    uint32 _noxiousBreathTimer;
+    uint32 _shadowboltVolleyTimer;
+    uint32 _eventTimer;
+    uint32 _tyrandeMoveTimer;
+
+    uint8 _eventPhase;
+    uint8 _healthCheck;
+    bool _redeemed;
+
+    ObjectGuid _remulosGUID;
+    ObjectGuid _tyrandeGUID;
+    std::vector<ObjectGuid> _priestessGUIDs;
+    std::unordered_map<ObjectGuid, PendingMove> _pendingMoves;
+};
+
 void AddSC_classic_moonglade()
 {
     RegisterCreatureAI(classic_npc_keeper_remulos);
+    RegisterCreatureAI(classic_boss_eranikus);
 }

@@ -299,7 +299,7 @@ void CombatManager::EndCombatBeyondRange(float range, bool includingPvP)
     }
 }
 
-void CombatManager::SuppressPvPCombat(UnitFilter* unitFilter /*= nullptr*/)
+void CombatManager::SuppressPvPCombat(UnitFilter const& unitFilter /*= nullptr*/)
 {
     for (auto const& [guid, combatRef] : _pvpRefs)
         if (!unitFilter || unitFilter(combatRef->GetOther(_owner)))
@@ -310,7 +310,7 @@ void CombatManager::SuppressPvPCombat(UnitFilter* unitFilter /*= nullptr*/)
             ownerAI->JustExitedCombat();
 }
 
-void CombatManager::EndAllPvECombat(UnitFilter* unitFilter /*= nullptr*/)
+void CombatManager::EndAllPvECombat(UnitFilter const& unitFilter /*= nullptr*/)
 {
     // cannot have threat without combat
     _owner->GetThreatManager().RemoveMeFromThreatLists(unitFilter);
@@ -355,7 +355,7 @@ void CombatManager::RevalidateCombat()
     }
 }
 
-void CombatManager::EndAllPvPCombat(UnitFilter* unitFilter /*= nullptr*/)
+void CombatManager::EndAllPvPCombat(UnitFilter const& unitFilter /*= nullptr*/)
 {
     std::vector<CombatReference*> combatReferencesToRemove;
     combatReferencesToRemove.reserve(_pvpRefs.size());
@@ -419,7 +419,12 @@ bool CombatManager::UpdateOwnerCombatState() const
         if (_owner->GetTypeId() != TYPEID_UNIT)
             _owner->AtDisengage();
 
-        // UNIT_FLAG_PET_IN_COMBAT will be cleared if controlled summons are not in combat anymore
+        // UNIT_FLAG_PET_IN_COMBAT will be cleared if controlled summons are not in combat anymore. It was set on this unit itself
+        // when its combat began (above), so it is cleared here too: a unit with no summons kept it for good after its first fight
+        // (TrinityCore PR 32140, not merged yet)
+        if (!_owner->IsPet())
+            _owner->UpdatePetCombatState();
+
         if (Unit* master = _owner->GetCharmerOrOwner())
             master->UpdatePetCombatState();
     }

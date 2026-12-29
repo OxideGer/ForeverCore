@@ -140,6 +140,7 @@ private:
     /// sends and logs network.opcode without accessing WorldSession
     void SendPacketAndLogOpcode(WorldPacket const& packet);
     void WritePacketToBuffer(EncryptablePacket const& packet, MessageBuffer& buffer);
+    uint32 CompressedPacketBound(uint32 size);
     uint32 CompressPacket(uint8* buffer, WorldPacket const& packet);
 
     ReadDataHandlerResult HandleAuthSession(WorldPacket&& packet);
@@ -167,8 +168,11 @@ private:
 
     std::mutex _worldSessionLock;
     WorldSession* _worldSession;
+    bool _authStarted;              // an auth message was received: a connection logs in once
     std::atomic<bool> _authed;      // also set from the world thread (SetWorldSession), read by Update for the login timeout
     std::atomic<uint8> _encryptAckState;  // 0 = not expected, 1 = SMSG_ENTER_ENCRYPTED_MODE sent, 2 = acknowledged (one ack, only after auth)
+    uint32 _packetsBeforeAck;
+    uint32 _unknownOpcodes;
     bool _canRequestHotfixes;
     std::atomic<uint32> _clientBuild;   // the client's build once known (auth or SetWorldSession): picks its message numbers
 

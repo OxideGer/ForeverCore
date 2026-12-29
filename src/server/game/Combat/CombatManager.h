@@ -20,6 +20,7 @@
 
 #include "Common.h"
 #include "ObjectGuid.h"
+#include <functional>
 #include <unordered_map>
 
 class Unit;
@@ -121,14 +122,14 @@ class TC_GAME_API CombatManager
         void InheritCombatStatesFrom(Unit const* who);
         void EndCombatBeyondRange(float range, bool includingPvP = false);
 
-        using UnitFilter = bool(Unit const* otherUnit);
+        using UnitFilter = std::function<bool(Unit const* otherUnit)>;
 
         // flags any pvp refs for suppression on owner's side - these refs will not generate combat until refreshed
-        void SuppressPvPCombat(UnitFilter* unitFilter = nullptr);
-        void EndAllPvECombat(UnitFilter* unitFilter = nullptr);
+        void SuppressPvPCombat(UnitFilter const& unitFilter = nullptr);
+        void EndAllPvECombat(UnitFilter const& unitFilter = nullptr);
         void RevalidateCombat();
-        void EndAllPvPCombat(UnitFilter* unitFilter = nullptr);
-        void EndAllCombat(UnitFilter* unitFilter = nullptr) { EndAllPvECombat(unitFilter); EndAllPvPCombat(unitFilter); }
+        void EndAllPvPCombat(UnitFilter const& unitFilter = nullptr);
+        void EndAllCombat(UnitFilter const& unitFilter = nullptr) { EndAllPvECombat(unitFilter); EndAllPvPCombat(unitFilter); }
 
         CombatManager(CombatManager const&) = delete;
         CombatManager& operator=(CombatManager const&) = delete;

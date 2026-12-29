@@ -356,6 +356,88 @@ class classic_spell_campfire_rest : public AuraScript
 };
 
 /*######
+## classic_spell_camp_buff / classic_spell_camp_buff_similar
+######*/
+
+// Blizzard hotfix notes 2026-12-18: a camping buff is no longer lost to a similar buff; its value drops to 0 while a non-camping buff of
+// the kind is active, even a weaker one ("any rank of Blessing of Wisdom even if it is weaker than the currently active Mana Well
+// buff"), and comes back once that buff ends. Each camping buff and its similar buffs share a spell group without a stack rule
+// (sql 2026_12_25_34); Leader of the Pack and Moonkin Aura both count for the Camp Chair (notes 2026-12-17).
+struct CampBuffGroup { uint32 CampBuff; uint32 Group; };
+
+static constexpr CampBuffGroup CampBuffGroups[] =
+{
+    { SPELL_BOOSTED_ATTACK_POWER, 1400900 }, // Blessing of Might
+    { SPELL_BOOSTED_STATS_PCT,    1400901 }, // Blessing of Kings
+    { SPELL_BOOSTED_STAMINA,      1400902 }, // Power Word: Fortitude
+    { SPELL_BOOSTED_SPIRIT,       1400903 }, // Divine Spirit
+    { SPELL_BOOSTED_INTELLECT,    1400904 }, // Arcane Intellect
+    { SPELL_BOOSTED_STATS_LUTE,   1400905 }, // Mark of the Wild
+    { SPELL_BOOSTED_CRIT,         1400906 }, // Moonkin Aura, Leader of the Pack
+    { SPELL_BOOSTED_MANA_REGEN,   1400907 }, // Blessing of Wisdom
+    { SPELL_EXTRA_STRENGTH,       1400908 }, // Strength of Earth Totem (Sharpening Wheel 1307392: "mutually exclusive with")
+};
+
+static bool HasSimilarBuff(Unit const* target, uint32 campBuff)
+{
+    auto itr = std::ranges::find(CampBuffGroups, campBuff, &CampBuffGroup::CampBuff);
+    if (itr == std::ranges::end(CampBuffGroups))
+        return false;
+
+    return std::ranges::any_of(target->GetAppliedAuras(), [&](std::pair<uint32 const, AuraApplication*> const& applied)
+    {
+        return applied.first != campBuff && !applied.second->GetRemoveMode() && sSpellMgr->IsSpellMemberOfSpellGroup(applied.first, SpellGroup(itr->Group));
+    });
+}
+
+// the camping buffs themselves
+class classic_spell_camp_buff : public AuraScript
+{
+    void CalcAmount(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = true;
+        Unit const* owner = GetUnitOwner();
+        if (owner && HasSimilarBuff(owner, GetId()))
+            amount = 0;
+    }
+
+    // a buff saved at 0 comes back from the database with that amount, also when the similar buff (a party aura) is gone by then
+    void AfterApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (AuraEffect* effect = GetEffect(aurEff->GetEffIndex()))
+            effect->RecalculateAmount();
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(classic_spell_camp_buff::CalcAmount, EFFECT_ALL, SPELL_AURA_ANY);
+        AfterEffectApply += AuraEffectApplyFn(classic_spell_camp_buff::AfterApply, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// the similar class buffs: a camping buff of the same group is set to 0 or gets its value back
+class classic_spell_camp_buff_similar : public AuraScript
+{
+    void HandleChange(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        for (CampBuffGroup const& group : CampBuffGroups)
+            if (sSpellMgr->IsSpellMemberOfSpellGroup(GetId(), SpellGroup(group.Group)))
+                if (Aura* campBuff = target->GetAura(group.CampBuff))
+                    for (AuraEffect* effect : campBuff->GetAuraEffects())
+                        effect->RecalculateAmount();
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(classic_spell_camp_buff_similar::HandleChange, EFFECT_FIRST_FOUND, SPELL_AURA_ANY,
+            AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(classic_spell_camp_buff_similar::HandleChange, EFFECT_FIRST_FOUND, SPELL_AURA_ANY,
+            AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+/*######
 ## classic_spell_camp_feature_placement (the camp feature spells, "Requires a Campfire nearby")
 ######*/
 
@@ -705,5 +787,7 @@ void AddSC_classic_go_scripts()
     RegisterGameObjectAI(classic_go_field_repair_bot_74A);
     RegisterSpellScript(classic_spell_campfire_rest);
     RegisterSpellScript(classic_spell_boosted_rest);
+    RegisterSpellScript(classic_spell_camp_buff);
+    RegisterSpellScript(classic_spell_camp_buff_similar);
     RegisterSpellScript(classic_spell_camp_feature_placement);
 }

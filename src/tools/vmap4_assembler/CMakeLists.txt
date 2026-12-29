@@ -18,7 +18,7 @@ target_link_libraries(vmap4assembler
   PRIVATE
     trinity-core-interface
   PUBLIC
-    common)
+    extractor_common)
 
 set_target_properties(vmap4assembler
   PROPERTIES

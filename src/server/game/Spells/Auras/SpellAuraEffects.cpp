@@ -16,6 +16,7 @@
  */
 
 #include "SpellAuraEffects.h"
+#include "ClassicCrowdControlBreak.h"
 #include "ClassicRounding.h"
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
@@ -23,6 +24,7 @@
 #include "BattlegroundPackets.h"
 #include "CellImpl.h"
 #include "CharmInfo.h"
+#include "CombatPackets.h"
 #include "Common.h"
 #include "Containers.h"
 #include "DB2Stores.h"
@@ -387,7 +389,7 @@ NonDefaultConstructible<pAuraEffectHandler> AuraEffectHandler[TOTAL_AURAS]=
     &AuraEffect::HandlePreventResurrection,                       //314 SPELL_AURA_PREVENT_RESURRECTION todo
     &AuraEffect::HandleNoImmediateEffect,                         //315 SPELL_AURA_UNDERWATER_WALKING todo
     &AuraEffect::HandleNoImmediateEffect,                         //316 SPELL_AURA_SCHOOL_ABSORB_OVERKILL implemented in Unit::DealDamage()
-    &AuraEffect::HandleNULL,                                      //317 SPELL_AURA_MOD_SPELL_POWER_PCT
+    &AuraEffect::HandleModSpellDamagePercentFromStat,             //317 SPELL_AURA_MOD_SPELL_POWER_PCT  implemented in Unit::SpellBaseDamageBonusDone
     &AuraEffect::HandleMastery,                                   //318 SPELL_AURA_MASTERY
     &AuraEffect::HandleModMeleeSpeedPct,                          //319 SPELL_AURA_MOD_MELEE_HASTE_3
     &AuraEffect::HandleNULL,                                      //320 SPELL_AURA_320
@@ -795,10 +797,7 @@ SpellEffectValue AuraEffect::CalculateAmount(Unit* caster)
         case SPELL_AURA_MOD_ROOT:
         case SPELL_AURA_TRANSFORM:
         case SPELL_AURA_MOD_ROOT_2:
-            m_canBeRecalculated = false;
-            if (!m_spellInfo->ProcFlags)
-                break;
-            amount = int32(unitOwner->CountPctFromMaxHealth(10));
+            m_canBeRecalculated = false;                // damage breaks these by chance, see HandleBreakableCCAuraProc
             break;
         case SPELL_AURA_SCHOOL_ABSORB:
             m_canBeRecalculated = false;
@@ -2418,10 +2417,32 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
 
     if (apply)
     {
-        auto isAffectedByFeignDeath = [](Unit const* attacker)
+        // Classic 1.60: every creature on whose threat list a player is rolls the player's spell hit against Feign Death. One that resists keeps
+        // the player on its threat list and goes on attacking, the others drop him; the player lies down either way and the client is told
+        // with SMSG_FEIGN_DEATH_RESISTED ahead of the aura. Creatures owned by a player do not resist (patch 1.7.0, VMaNGOS
+        // Aura::HandleFeignDeath). Live realms: 15 of 102 casts with a threat list were resisted, as 4% per creature gives; in 13 of them 39
+        // of 63 creatures dropped the hunter and 18 kept him.
+        GuidUnorderedSet resisters;
+        if (target->IsPlayer())
+        {
+            for (auto const& [guid, ref] : target->GetThreatManager().GetThreatenedByMeList())
+            {
+                Creature* attacker = ref->GetOwner()->ToCreature();
+                if (attacker && !attacker->IsControlledByPlayer() && !attacker->IsIgnoringFeignDeath()
+                    && target->MagicSpellHitResult(attacker, GetSpellInfo()) != SPELL_MISS_NONE)
+                    resisters.insert(attacker->GetGUID());
+            }
+
+            if (!resisters.empty())
+                target->ToPlayer()->SendDirectMessage(WorldPackets::Combat::FeignDeathResisted().Write());
+        }
+
+        target->SetFeignDeathResisters(std::move(resisters));
+
+        auto isAffectedByFeignDeath = [target](Unit const* attacker)
         {
             Creature const* attackerCreature = attacker->ToCreature();
-            return !attackerCreature || !attackerCreature->IsIgnoringFeignDeath();
+            return !attackerCreature || (!attackerCreature->IsIgnoringFeignDeath() && !target->IsFeignDeathResistedBy(attackerCreature));
         };
 
         std::vector<Unit*> targets;
@@ -2478,6 +2499,7 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
         target->RemoveUnitFlag2(UNIT_FLAG2_FEIGN_DEATH);
         target->RemoveUnitFlag3(UNIT_FLAG3_FAKE_DEAD);
         target->ClearUnitState(UNIT_STATE_DIED);
+        target->SetFeignDeathResisters({});
 
         if (Creature* creature = target->ToCreature())
             creature->InitializeReactState();
@@ -4170,14 +4192,19 @@ void AuraEffect::HandleAuraModIncreaseHealth(AuraApplication const* aurApp, uint
 
     Unit* target = aurApp->GetTarget();
 
-    int32 const amt = apply ? GetAmountAsInt() : -GetAmountAsInt();
-    if (amt < 0)
-        target->ModifyHealth(std::max<int32>(1 - target->GetHealth(), amt));
+    // Classic 1.60 (WoW Forever): current health moves by the whole change of the maximum, which a percent bonus such as a Tauren's
+    // Endurance scales (Last Stand: 31.5% for a Tauren), and drops by it again on the fade, down to 1 at the lowest (wowsims/forever, MIT,
+    // docs/evidence EV-0235 and EV-0254)
+    int64 const oldHealth = int64(target->GetHealth());
+    int64 const oldMaxHealth = int64(target->GetMaxHealth());
 
     target->HandleStatFlatModifier(UNIT_MOD_HEALTH, TOTAL_VALUE, GetAmountAsInt(), apply);
 
-    if (amt > 0)
-        target->ModifyHealth(amt);
+    int64 const change = int64(target->GetMaxHealth()) - oldMaxHealth;
+    if (change > 0)
+        target->ModifyHealth(change);
+    else if (change < 0 && oldHealth > 0) // the lower maximum may already have cut the current health
+        target->ModifyHealth(std::max<int64>(oldHealth + change, 1) - int64(target->GetHealth()));
 }
 
 void AuraEffect::HandleAuraModIncreaseMaxHealth(AuraApplication const* aurApp, uint8 mode, bool apply) const
@@ -4484,6 +4511,9 @@ void AuraEffect::HandleAuraModWeaponCritPercent(AuraApplication const* aurApp, u
     if (!(mode & (AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK | AURA_EFFECT_HANDLE_STAT)))
         return;
 
+    if (Pet* pet = aurApp->GetTarget()->ToPet())
+        pet->UpdateOwnerSheetFields();
+
     Player* target = aurApp->GetTarget()->ToPlayer();
     if (!target)
         return;
@@ -4503,6 +4533,8 @@ void AuraEffect::HandleModHitChance(AuraApplication const* aurApp, uint8 mode, b
         player->UpdateMeleeHitChances();
         player->UpdateRangedHitChances();
     }
+    else if (Pet* pet = aurApp->GetTarget()->ToPet())
+        pet->UpdateOwnerSheetFields();
 }
 
 void AuraEffect::HandleModSpellHitChance(AuraApplication const* aurApp, uint8 mode, bool apply) const
@@ -4518,7 +4550,7 @@ void AuraEffect::HandleModSpellHitChance(AuraApplication const* aurApp, uint8 mo
         target->m_modSpellHitChance += (apply) ? GetAmount() : (-GetAmount());
 }
 
-void AuraEffect::HandleModSpellCritChance(AuraApplication const* aurApp, uint8 mode, bool apply) const
+void AuraEffect::HandleModSpellCritChance(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
 {
     if (!(mode & (AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK | AURA_EFFECT_HANDLE_STAT)))
         return;
@@ -4528,10 +4560,14 @@ void AuraEffect::HandleModSpellCritChance(AuraApplication const* aurApp, uint8 m
     if (target->GetTypeId() == TYPEID_PLAYER)
         target->ToPlayer()->UpdateSpellCritChance();
     else
-        target->m_baseSpellCritChance += apply ? GetAmount() : -GetAmount();
+    {
+        target->UpdateBaseSpellCritChance();
+        if (Pet* pet = target->ToPet())
+            pet->UpdateOwnerSheetFields();
+    }
 }
 
-void AuraEffect::HandleAuraModCritPct(AuraApplication const* aurApp, uint8 mode, bool apply) const
+void AuraEffect::HandleAuraModCritPct(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
 {
     if (!(mode & (AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK | AURA_EFFECT_HANDLE_STAT)))
         return;
@@ -4540,7 +4576,9 @@ void AuraEffect::HandleAuraModCritPct(AuraApplication const* aurApp, uint8 mode,
 
     if (target->GetTypeId() != TYPEID_PLAYER)
     {
-        target->m_baseSpellCritChance += apply ? GetAmount() : -GetAmount();
+        target->UpdateBaseSpellCritChance();
+        if (Pet* pet = target->ToPet())
+            pet->UpdateOwnerSheetFields();
         return;
     }
 
@@ -4807,6 +4845,8 @@ void AuraEffect::HandleModDamageDone(AuraApplication const* aurApp, uint8 mode, 
         if (Guardian* pet = playerTarget->GetGuardianPet())
             pet->UpdateAttackPowerAndDamage();
     }
+    else if (Pet* pet = target->ToPet())
+        pet->UpdateOwnerSheetFields();
 }
 
 void AuraEffect::HandleModDamagePercentDone(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
@@ -5341,13 +5381,23 @@ void AuraEffect::HandleAuraModFaction(AuraApplication const* aurApp, uint8 mode,
     {
         target->SetFaction(GetMiscValue());
         if (target->GetTypeId() == TYPEID_PLAYER)
+        {
             target->RemoveUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+            // A faction disguise (e.g. 1297705 Syndicate Uniform, quest 96784 Master of Disguise) has to win over the player's
+            // own standing with the faction: creatures with a reputation faction judge a player by reputation first, so the
+            // Syndicate stayed hostile to a disguised player and nobody inside Stromgarde Keep could be spoken to.
+            target->SetUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION);
+        }
     }
     else
     {
         target->RestoreFaction();
         if (target->GetTypeId() == TYPEID_PLAYER)
+        {
             target->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+            if (!target->HasAuraType(SPELL_AURA_MOD_FACTION))
+                target->RemoveUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION);
+        }
     }
 }
 
@@ -5852,6 +5902,10 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
 
     SpellPeriodicAuraLogInfo pInfo(this, damage, dmg, overkill, absorb, resist, 0.0f, crit);
 
+    cleanDamage.absorbed_damage = absorb;
+    cleanDamage.resistedDamage = resist;
+    if (crit)
+        cleanDamage.hitOutCome = MELEE_HIT_CRIT;
     Unit::DealDamage(caster, target, damage, &cleanDamage, DOT, GetSpellInfo()->GetSchoolMask(), GetSpellInfo(), true);
 
     Unit::ProcSkillsAndAuras(caster, target, procAttacker, procVictim, PROC_SPELL_TYPE_DAMAGE, PROC_SPELL_PHASE_HIT, hitMask, nullptr, &damageInfo, nullptr);
@@ -5939,6 +5993,10 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
         procVictim |= PROC_FLAG_TAKE_ANY_DAMAGE;
     }
 
+    cleanDamage.absorbed_damage = absorb;
+    cleanDamage.resistedDamage = resist;
+    if (crit)
+        cleanDamage.hitOutCome = MELEE_HIT_CRIT;
     int32 new_damage = Unit::DealDamage(caster, target, damage, &cleanDamage, DOT, GetSpellInfo()->GetSchoolMask(), GetSpellInfo(), false);
     Unit::ProcSkillsAndAuras(caster, target, procAttacker, procVictim, PROC_SPELL_TYPE_DAMAGE, PROC_SPELL_PHASE_HIT, hitMask, nullptr, &damageInfo, nullptr);
 
@@ -6240,12 +6298,9 @@ float AuraEffect::CalcPeriodicCritChance(Unit const* caster) const
 
 void AuraEffect::HandleBreakableCCAuraProc(AuraApplication* aurApp, ProcEventInfo& eventInfo)
 {
-    SpellEffectValue const damageLeft = GetAmount() - static_cast<int32>(eventInfo.GetDamageInfo()->GetDamage());
-
-    if (damageLeft <= 0)
+    // Classic 1.60: every hit has its own chance to break the effect (ClassicCrowdControlBreak.h)
+    if (roll_chance(ClassicCrowdControlBreak::Chance(aurApp->GetTarget()->GetLevel(), eventInfo.GetDamageInfo()->GetDamage())))
         aurApp->GetTarget()->RemoveAura(aurApp);
-    else
-        ChangeAmount(damageLeft);
 }
 
 void AuraEffect::HandleProcTriggerSpellAuraProc(AuraApplication* aurApp, ProcEventInfo& eventInfo)
@@ -6258,7 +6313,9 @@ void AuraEffect::HandleProcTriggerSpellAuraProc(AuraApplication* aurApp, ProcEve
     uint32 triggerSpellId = GetSpellEffectInfo().TriggerSpell;
     if (triggerSpellId == 0)
     {
-        TC_LOG_WARN("spells.aura.effect.nospell", "AuraEffect::HandleProcTriggerSpellAuraProc: Spell {} [EffectIndex: {}] does not have triggered spell.", GetId(), GetEffIndex());
+        // a dummy effect that only holds a number is no data error (Defensive State 5302, Maelstrom Weapon 408498)
+        if (GetAuraType() != SPELL_AURA_DUMMY)
+            TC_LOG_WARN("spells.aura.effect.nospell", "AuraEffect::HandleProcTriggerSpellAuraProc: Spell {} [EffectIndex: {}] does not have triggered spell.", GetId(), GetEffIndex());
         return;
     }
 

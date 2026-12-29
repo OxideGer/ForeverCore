@@ -156,6 +156,7 @@ void WorldSession::HandleTransmogrifyItems(WorldPackets::Transmogrification::Tra
         if (!player->HasEnoughMoney(cost))
             return;
         player->ModifyMoney(-cost);
+        player->SaveSoon();
     }
 
     // Everything is fine, proceed
@@ -372,6 +373,7 @@ void WorldSession::HandleTransmogOutfitNew(WorldPackets::Transmogrification::Tra
     GetCollectionMgr()->AddTransmogOutfit(transmogOutfitEntry->ID);
     _player->CreateTransmogOutfit(transmogOutfitEntry->ID, transmogOutfitNew.Info);
     _player->ModifyMoney(-int64(transmogOutfitEntry->Cost));
+    _player->SaveSoon();
 
     WorldPackets::Transmogrification::TransmogOutfitNewEntryAdded transmogOutfitNewEntryAdded;
     transmogOutfitNewEntryAdded.TransmogOutfitID = transmogOutfitEntry->ID;
@@ -604,6 +606,7 @@ void WorldSession::HandleTransmogOutfitUpdateSlots(WorldPackets::Transmogrificat
     }
 
     _player->ModifyMoney(-int64(cost));
+    _player->SaveSoon();
 
     _player->UpdateTransmogOutfitSlots(transmogOutfitUpdateSlots.OutfitID, transmogOutfitUpdateSlots.Slots);
 

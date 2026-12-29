@@ -16,7 +16,7 @@
  */
 
 #include "vmapexport.h"
-#include "Errors.h"
+#include "ToolStatus.h"
 #include "model.h"
 #include "StringFormat.h"
 #include "wmo.h"
@@ -48,6 +48,12 @@ bool Model::open()
 
     _unload();
 
+    if (f.getSize() < sizeof(ModelHeader))
+    {
+        Trinity::ToolStatus::SkipFile(filename, "too small for a model");
+        return false;
+    }
+
     uint32 m2start = 0;
     char const* ptr = f.getBuffer();
     while (m2start + 4 < f.getSize() && memcmp(ptr, "MD20", 4) != 0)
@@ -60,8 +66,17 @@ bool Model::open()
 
     memcpy(&header, f.getBuffer() + m2start, sizeof(ModelHeader));
     bounds = header.collisionBox;
+    header.nBoundingTriangles -= header.nBoundingTriangles % 3; // the number of indices, three for each triangle
     if (header.nBoundingTriangles > 0)
     {
+        uint64 const dataSize = f.getSize() - m2start;
+        if (uint64(header.ofsBoundingVertices) + uint64(header.nBoundingVertices) * sizeof(Vec3D) > dataSize
+            || uint64(header.ofsBoundingTriangles) + uint64(header.nBoundingTriangles) * sizeof(uint16) > dataSize)
+        {
+            Trinity::ToolStatus::SkipFile(filename, "its collision mesh is outside the file");
+            return false;
+        }
+
         f.seek(m2start);
         f.seekRelative(header.ofsBoundingVertices);
         vertices = new Vec3D[header.nBoundingVertices];
@@ -74,6 +89,11 @@ bool Model::open()
         std::unique_ptr<uint16[]> tempindices = std::make_unique<uint16[]>(header.nBoundingTriangles);
         f.read(tempindices.get(), header.nBoundingTriangles * 2);
         std::copy_n(tempindices.get(), header.nBoundingTriangles, indices);
+        if (std::any_of(indices, indices + header.nBoundingTriangles, [&](uint32 index) { return index >= header.nBoundingVertices; }))
+        {
+            Trinity::ToolStatus::SkipFile(filename, "its collision mesh is not valid");
+            return false;
+        }
         f.close();
     }
     else
@@ -88,12 +108,8 @@ bool Model::open()
 bool Model::ConvertToVMAPModel(const char * outfilename)
 {
     int N[12] = { };
-    FILE* output = fopen(outfilename, "wb");
-    if (!output)
-    {
-        printf("Can't create the output file '%s'\n", outfilename);
-        return false;
-    }
+    Trinity::ToolStatus::OutputFile outputFile(outfilename);
+    FILE* output = outputFile.get();
     fwrite(VMAP::RAW_VMAP_MAGIC, 8, 1, output);
     uint32 nVertices = header.nBoundingVertices;
     fwrite(&nVertices, sizeof(int), 1, output);
@@ -146,8 +162,6 @@ bool Model::ConvertToVMAPModel(const char * outfilename)
 
         fwrite(vertices, sizeof(float) * 3, nVertices, output);
     }
-
-    fclose(output);
 
     return true;
 }
@@ -229,22 +243,27 @@ void Doodad::ExtractSet(WMODoodadData const& doodadData, ADT::MODF const& wmo, b
                 doodadIndex >= doodadSetData.StartIndex + doodadSetData.Count)
                 continue;
 
+            if (doodadIndex >= doodadData.Spawns.size())
+                continue;
+
             WMO::MODD const& doodad = doodadData.Spawns[doodadIndex];
 
             std::string ModelInstName;
-            if (doodadData.Paths)
+            if (doodad.NameIndex < doodadData.PathsSize)
                 ModelInstName = &doodadData.Paths[doodad.NameIndex];
-            else if (doodadData.FileDataIds)
+            else if (doodad.NameIndex < doodadData.FileDataIdsCount)
                 ModelInstName = Trinity::StringFormat("FILE{:08X}.xxx", doodadData.FileDataIds[doodad.NameIndex]);
             else
-                ASSERT(false);
+                continue;
 
             if (!ExtractSingleModel(ModelInstName))
                 continue;
 
             uint32 nlen = ModelInstName.length();
 
-            ASSERT(doodadId < std::numeric_limits<uint16>::max());
+            if (doodadId == std::numeric_limits<uint16>::max())
+                return;
+
             ++doodadId;
 
             G3D::Vector3 position = wmoPosition + (wmoRotation * G3D::Vector3(doodad.Position.x, doodad.Position.y, doodad.Position.z));

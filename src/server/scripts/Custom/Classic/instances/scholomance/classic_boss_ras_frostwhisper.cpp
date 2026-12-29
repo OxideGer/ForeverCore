@@ -17,6 +17,8 @@
 
 // Classic 1.60 port of VMaNGOS src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_ras_frostwhisper.cpp
 // (ScriptDev2 lineage, GPL-2)
+// Live (EG Link combat logs, CC BY 4.0, 11 kills): Frostbolt Volley, Fear 12096, Chill Nova, Frost Armor and Freeze, no Frostbolt;
+// Fear came about twice a kill (first cast and gap INFERRED).
 // NOTE: VMaNGOS registers this script as "boss_boss_ras_frostwhisper" (double "boss_"); the name is kept as is.
 
 #include "ScriptMgr.h"
@@ -27,10 +29,9 @@ namespace
 {
     enum ClassicRasSpells : uint32
     {
-        SPELL_FROSTBOLT         = 21369,
         SPELL_ICEARMOR          = 18100,                    // This is actually a buff he gives himself
         SPELL_FREEZE            = 18763,
-        SPELL_FEAR              = 26070,
+        SPELL_FEAR              = 12096,
         SPELL_CHILLNOVA         = 18099,
         SPELL_FROSTVOLLEY       = 8398
     };
@@ -46,11 +47,10 @@ struct classic_boss_boss_ras_frostwhisper : public ScriptedAI
     void Initialize()
     {
         _iceArmorTimer = 2000;
-        _frostboltTimer = 8000;
         _chillNovaTimer = 12000;
         _freezeTimer = 18000;
         _frostVolleyTimer = 24000;
-        _fearTimer = 45000;
+        _fearTimer = 12000;
     }
 
     void Reset() override
@@ -72,16 +72,6 @@ struct classic_boss_boss_ras_frostwhisper : public ScriptedAI
         else
             _iceArmorTimer -= diff;
 
-        if (_frostboltTimer < diff)
-        {
-            if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
-                DoCast(target, SPELL_FROSTBOLT);
-
-            _frostboltTimer = 8000;
-        }
-        else
-            _frostboltTimer -= diff;
-
         if (_freezeTimer < diff)
         {
             DoCastVictim(SPELL_FREEZE);
@@ -93,7 +83,7 @@ struct classic_boss_boss_ras_frostwhisper : public ScriptedAI
         if (_fearTimer < diff)
         {
             DoCastVictim(SPELL_FEAR);
-            _fearTimer = 30000;
+            _fearTimer = 15000;
         }
         else
             _fearTimer -= diff;
@@ -117,7 +107,6 @@ struct classic_boss_boss_ras_frostwhisper : public ScriptedAI
 
 private:
     uint32 _iceArmorTimer;
-    uint32 _frostboltTimer;
     uint32 _freezeTimer;
     uint32 _fearTimer;
     uint32 _chillNovaTimer;

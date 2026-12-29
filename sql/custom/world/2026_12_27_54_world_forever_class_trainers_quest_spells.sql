@@ -1,0 +1,13 @@
+-- Class trainers no longer sell two spells that come from a quest, as on live.
+-- Compared on 25 Dec 2026 with 75 live class trainers (Efficient Games trainer records up to 1.60.1.71619, https://efficient.games,
+-- CC BY 4.0; changed: only the spell lists, levels and prices are used here) and with the captured trainer lists (124 hunter and 184
+-- druid spells). Every other spell, level and price is the same.
+--
+-- Call Pet (883), added by 2026_10_31_51: Taming the Beast (6082, 6085, 6088, 6102, 94013, 94864) teaches Tame Beast, Call Pet and
+-- Dismiss Pet through its reward spell 1579. The six quests cover all hunter races of the character screen.
+-- Teleport: Moonglade (18960), added by 2026_12_21_90: Moonglade (5921 Night Elf, 5922 Tauren, 94913 and 94914 Skyborne) teaches it
+-- the moment the quest is taken, through its accept spell 19027.
+-- Not touched, although no Efficient Games record has them: Holy Light rank 1 (Undead paladins must buy it), Judgement 10321 (the
+-- captured list has this id, it teaches 20271) and Mutilate rank 1 (in the captured list, needs the talent).
+-- Characters who know the spells keep them. Safe to run again.
+DELETE FROM `trainer_spell` WHERE `SpellId` IN (883, 18960);

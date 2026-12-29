@@ -41,6 +41,12 @@ void Totem::Update(uint32 diff)
 
     if (m_duration <= Milliseconds(diff))
     {
+        // Classic 1.60 (WoW Forever), live combat logs (wowsims/forever, MIT, docs/evidence EV-0181): a totem that stands its full duration
+        // also pulses at the moment it ends (a 20 sec Magma Totem pulses 10 times)
+        Creature::Update(uint32(m_duration.count()));
+        if (!IsInWorld())
+            return;
+
         UnSummon();                                         // remove self
         return;
     }

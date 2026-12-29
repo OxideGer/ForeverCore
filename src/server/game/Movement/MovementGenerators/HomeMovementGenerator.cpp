@@ -24,6 +24,7 @@
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Vehicle.h"
+#include "World.h"
 
 template<class T>
 HomeMovementGenerator<T>::HomeMovementGenerator()
@@ -76,6 +77,10 @@ void HomeMovementGenerator<Creature>::SetTargetLocation(Creature* owner)
     init.MoveTo(PositionToVector3(destination), true, true);
     init.SetFacing(destination.GetOrientation());
     init.SetWalk(false);
+    // an evading creature runs home faster than it chases (live: 1.25 times its run speed; Rate.Creature.EvadeSpeed)
+    if (owner->HasUnitState(UNIT_STATE_EVADE))
+        if (float const rate = sWorld->getRate(RATE_CREATURE_EVADE_SPEED); rate > 1.0f)
+            init.SetVelocity(owner->GetSpeed(MOVE_RUN) * rate);
     init.Launch();
 }
 

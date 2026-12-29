@@ -46,11 +46,9 @@ public:
             { "timer",      HandleBattlefieldTimer,  rbac::RBAC_PERM_COMMAND_BF_TIMER,  Console::No },
             { "enable",     HandleBattlefieldEnable, rbac::RBAC_PERM_COMMAND_BF_ENABLE, Console::No },
         };
-        static ChatCommandTable commandTable =
-        {
-            { "bf", battlefieldcommandTable },
-        };
-        return commandTable;
+        // Classic 1.60: no battlefield (Wintergrasp, Tol Barad and Ashran maps are not in this client), so ".bf" is not offered
+        (void)battlefieldcommandTable;
+        return {};
     }
 
     static bool HandleBattlefieldStart(ChatHandler* handler, uint32 battleId)

@@ -109,7 +109,7 @@ enum GuildRankRights
     GR_RIGHT_OFFCHATSPEAK               = 0x00000008,
     GR_RIGHT_INVITE                     = 0x00000010,
     GR_RIGHT_REMOVE                     = 0x00000020,
-    GR_RIGHT_ROSTER                     = 0x00000040,
+    GR_RIGHT_LEAVE                      = 0x00000040,                   // TrinityCore's name; on live every rank but the guild master has it
     GR_RIGHT_PROMOTE                    = 0x00000080,
     GR_RIGHT_DEMOTE                     = 0x00000100,
     GR_RIGHT_UNK_200                    = 0x00000200,
@@ -124,7 +124,10 @@ enum GuildRankRights
     GR_RIGHT_WITHDRAW_REPAIR            = 0x00040000,                   // withdraw for repair
     GR_RIGHT_WITHDRAW_GOLD              = 0x00080000,                   // withdraw gold
     GR_RIGHT_CREATE_GUILD_EVENT         = 0x00100000,                   // wotlk
-    GR_RIGHT_ALL                        = 0x00DDFFBF
+    // Classic 1.60 live: the guild master rank has 0x03DDFFBF (no leave right: hand the guild on first) and every other rank 0x40
+    // (live SMSG_GUILD_RANKS of two guilds, 17 ranks, December 2026); what 0x01000000 and 0x02000000 open is not known
+    GR_RIGHT_ALL                        = 0x03DDFFBF,
+    GR_RIGHT_OFFICER_DEFAULT            = 0x00DDFFBF | GR_RIGHT_LEAVE
 };
 
 enum GuildCommandType
@@ -779,6 +782,8 @@ class TC_GAME_API Guild
         void HandleBuyBankTab(WorldSession* session, uint8 tabId);
         void HandleInviteMember(WorldSession* session, std::string_view name);
         void HandleAcceptMember(WorldSession* session);
+        // the invitee turned the invitation down: live tells the inviter ("X declines your invitation to join the guild")
+        void HandleDeclineInvitation(Player* invitee, bool autoDecline);
         void HandleLeaveMember(WorldSession* session);
         void HandleRemoveMember(WorldSession* session, ObjectGuid guid);
         void HandleUpdateMemberRank(WorldSession* session, ObjectGuid guid, bool demote);
@@ -902,6 +907,7 @@ class TC_GAME_API Guild
 
         // These are actually ordered lists. The first element is the oldest entry.
         LogHolder<EventLogEntry> m_eventLog;
+        std::unordered_map<ObjectGuid, ObjectGuid> m_pendingInviters;   // invitee -> who invited them (not saved)
         std::array<LogHolder<BankEventLogEntry>, GUILD_BANK_MAX_TABS + 1> m_bankEventLog = {};
         LogHolder<NewsLogEntry> m_newsLog;
         std::unique_ptr<GuildAchievementMgr> m_achievementMgr;

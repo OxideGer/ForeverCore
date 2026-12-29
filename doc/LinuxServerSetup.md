@@ -297,10 +297,10 @@ the Windows dev setup.
    factions, items etc. that the Classic client data does not have; the server skips them).
    `configure_server.sh` sets `Logger.sql.sql = 5,DBErrors` (file only), like the dev and repack
    configs.
-10. **Every repack has its own certificate authority.** The repack's Setup.bat creates a root CA
+10. **Every repack has its own certificate authority.** The repack's install creates a root CA
    for that one PC (and deletes its key), so a friend's PC does not trust the host's login
    certificate unless the host's `server\forever_root_ca.crt` is imported there. This test only
    worked without that step because the client PC already trusted the CA that signed the server
-   certificate. The repack's `setup\host-for-others.bat` now builds a friend kit that does it.
+   certificate. The launcher's Host for friends and Join a friend do that step now.
 11. **Certificate paths are relative to the working directory.** `CertificatesFile = "./forever.cert.pem"`
    means bnetserver must be started from `/root/server/bin`.

@@ -24,7 +24,7 @@ void DB2HotfixGeneratorBase::LogMissingRecord(std::string const& storageName, ui
     TC_LOG_ERROR("db2.hotfix", "Hotfix specified for {} row id {} which does not exist", storageName, recordId);
 }
 
-void DB2HotfixGeneratorBase::AddClientHotfix(uint32 tableHash, uint32 recordId)
+void DB2HotfixGeneratorBase::AddClientHotfix(uint32 tableHash, uint32 recordId, uint32 availableLocalesMask)
 {
-    sDB2Manager.InsertNewHotfix(tableHash, recordId);
+    sDB2Manager.InsertNewHotfix(tableHash, recordId, availableLocalesMask);
 }

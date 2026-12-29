@@ -403,7 +403,8 @@ void WorldSession::HandleAuctionPlaceBid(WorldPackets::AuctionHouse::AuctionPlac
         return;
     }
 
-    uint64 minBid = auction->BidAmount ? auction->BidAmount + auction->CalculateMinIncrement() : auction->MinBid;
+    // the first bid is the seller's starting bid itself, BidAmount holds it until someone has bid
+    uint64 minBid = !auction->Bidder.IsEmpty() ? auction->BidAmount + auction->CalculateMinIncrement() : auction->MinBid;
     if (canBid && placeBid.BidAmount < minBid)
     {
         SendAuctionCommandResult(placeBid.AuctionID, AuctionCommand::PlaceBid, AuctionResult::HigherBid, throttle.DelayUntilNext);
@@ -415,21 +416,19 @@ void WorldSession::HandleAuctionPlaceBid(WorldPackets::AuctionHouse::AuctionPlac
     // a stack bought by its price per item pays the total
     uint64 const bidAmount = stack && placeBid.BidAmount == auction->BuyoutOrUnitPrice ? buyoutPrice : uint64(placeBid.BidAmount);
     uint64 priceToPay = bidAmount;
-    if (!auction->Bidder.IsEmpty())
-    {
-        // return money to previous bidder
-        if (auction->Bidder != player->GetGUID())
-            auctionHouse->SendAuctionOutbid(auction, player->GetGUID(), bidAmount, trans);
-        else
-            priceToPay = bidAmount - auction->BidAmount;
-    }
+    if (auction->Bidder == player->GetGUID())
+        priceToPay = bidAmount - auction->BidAmount;
 
-    // check money
+    // check money, before the previous bidder is paid back: an online player's mail is there at once, also when the bid is refused
     if (!player->HasEnoughMoney(priceToPay))
     {
         SendAuctionCommandResult(placeBid.AuctionID, AuctionCommand::PlaceBid, AuctionResult::NotEnoughMoney, throttle.DelayUntilNext);
         return;
     }
+
+    // return money to previous bidder
+    if (!auction->Bidder.IsEmpty() && auction->Bidder != player->GetGUID())
+        auctionHouse->SendAuctionOutbid(auction, player->GetGUID(), bidAmount, trans);
 
     player->ModifyMoney(-int64(priceToPay));
     auction->Bidder = player->GetGUID();
@@ -657,7 +656,7 @@ void WorldSession::HandleAuctionSellCommodity(WorldPackets::AuctionHouse::Auctio
     for (WorldPackets::AuctionHouse::AuctionItemForSale const& itemForSale : sellCommodity.Items)
     {
         Item* item = _player->GetItemByGuid(itemForSale.Guid);
-        if (!item)
+        if (!item || (Player::IsBankPos(item->GetPos()) && !CanUseBank()))
         {
             SendAuctionCommandResult(0, AuctionCommand::SellItem, AuctionResult::ItemNotFound, throttle.DelayUntilNext);
             return;
@@ -869,7 +868,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
         GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
 
     Item* item = _player->GetItemByGuid(sellItem.Items[0].Guid);
-    if (!item)
+    if (!item || (Player::IsBankPos(item->GetPos()) && !CanUseBank()))
     {
         SendAuctionCommandResult(0, AuctionCommand::SellItem, AuctionResult::ItemNotFound, throttle.DelayUntilNext);
         return;

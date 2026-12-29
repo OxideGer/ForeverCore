@@ -111,6 +111,26 @@ void classic_instance_gnomeregan_InstanceScript::OnUnitDeath(Unit* unit)
     _encounterTracker.OnUnitDeath(unit);
 }
 
+// The last player left the instance (released after a wipe, logged out, went out) while Emi's event runs. Her escort script fails the
+// event when her players are gone, but nobody is left to keep her part of the map updated, so that check never ran and she
+// stood in the middle of the event when the group came back, offering nothing. Send her away the way her escort script does when
+// her players are out of reach; her despawn fails the event (classic_npc_blastmaster_emi_shortfuse::OnDespawn).
+void classic_instance_gnomeregan_InstanceScript::OnPlayerLeave(Player* player)
+{
+    InstanceScript::OnPlayerLeave(player);
+
+    if (GetData(TYPE_GRUBBIS) != IN_PROGRESS)
+        return;
+
+    for (MapReference const& ref : instance->GetPlayers())
+        if (Player const* other = ref.GetSource())
+            if (other != player)
+                return;
+
+    if (Creature* emi = instance->GetCreature(_blastmasterShortfuseGUID))
+        emi->DespawnOrUnsummon();
+}
+
 void classic_instance_gnomeregan_InstanceScript::Update(uint32 diff)
 {
     _encounterTracker.Update(diff);

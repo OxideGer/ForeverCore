@@ -33,6 +33,7 @@
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
 #include "StringConvert.h"
+#include "Timezone.h"
 #include "World.h"
 #include "WorldStateMgr.h"
 #include "WowTime.h"
@@ -41,6 +42,40 @@ GameEventMgr* GameEventMgr::instance()
 {
     static GameEventMgr instance;
     return &instance;
+}
+
+namespace
+{
+time_t ZoneOffsetAt(time_t t)
+{
+    return time_t(std::chrono::duration_cast<Seconds>(
+        Trinity::Timezone::GetSystemZoneOffsetAt(std::chrono::system_clock::from_time_t(t))).count());
+}
+
+// A repeating event keeps the hour of the realm clock it started at, as the live calendar shows it, also across a change to or
+// from summer time. Counting its period in real seconds from a start in summer moved it an hour in winter: the Call to Arms
+// weeks (first start 21 April 08:00) began at 07:00 from November on, and the Stranglethorn contest, the fishing cycles and the
+// night events moved an hour on the day the clocks went forward. So the period is counted on the wall clock: the local date and
+// time read as if it were UTC.
+time_t ToWallClock(time_t t)
+{
+    return t + ZoneOffsetAt(t);
+}
+
+time_t FromWallClock(time_t wallClock)
+{
+    time_t const guess = wallClock - ZoneOffsetAt(wallClock);
+    return wallClock - ZoneOffsetAt(guess);
+}
+
+// seconds since the start of the event's current period, on the wall clock
+time_t WallClockPhase(time_t now, time_t start, uint32 occurenceMinutes)
+{
+    time_t const elapsed = ToWallClock(now) - ToWallClock(start);
+    if (!occurenceMinutes)
+        return elapsed;
+    return elapsed % (time_t(occurenceMinutes) * MINUTE);
+}
 }
 
 bool GameEventMgr::CheckOneGameEvent(uint16 entry) const
@@ -54,7 +89,7 @@ bool GameEventMgr::CheckOneGameEvent(uint16 entry) const
             // Get the event information
             return mGameEvent[entry].start < currenttime
                 && currenttime < mGameEvent[entry].end
-                && (currenttime - mGameEvent[entry].start) % (mGameEvent[entry].occurence * MINUTE) < mGameEvent[entry].length * MINUTE;
+                && WallClockPhase(currenttime, mGameEvent[entry].start, mGameEvent[entry].occurence) < time_t(mGameEvent[entry].length) * MINUTE;
         }
         // if the state is conditions or nextphase, then the event should be active
         case GAMEEVENT_WORLD_CONDITIONS:
@@ -107,12 +142,15 @@ uint32 GameEventMgr::NextCheck(uint16 entry) const
         return uint32(mGameEvent[entry].start - currenttime);
 
     uint32 delay;
-    // in event, we return the end of it
-    if ((((currenttime - mGameEvent[entry].start) % (mGameEvent[entry].occurence * 60)) < (mGameEvent[entry].length * 60)))
-        // we return the delay before it ends
-        delay = (mGameEvent[entry].length * MINUTE) - ((currenttime - mGameEvent[entry].start) % (mGameEvent[entry].occurence * MINUTE));
-    else                                                    // not in window, we return the delay before next start
-        delay = (mGameEvent[entry].occurence * MINUTE) - ((currenttime - mGameEvent[entry].start) % (mGameEvent[entry].occurence * MINUTE));
+    time_t const phase = WallClockPhase(currenttime, mGameEvent[entry].start, mGameEvent[entry].occurence);
+    time_t const lengthSecs = time_t(mGameEvent[entry].length) * MINUTE;
+    // the next end (in the event) or the next start (outside it), on the wall clock, then back to real time
+    time_t const wallTarget = ToWallClock(currenttime) - phase + (phase < lengthSecs ? lengthSecs : time_t(mGameEvent[entry].occurence) * MINUTE);
+    time_t const target = FromWallClock(wallTarget);
+    // an event with no repeat that is over has no next start: check it at the normal slow pace, not every second
+    if (target <= currenttime && !mGameEvent[entry].occurence)
+        return max_ge_check_delay;
+    delay = target > currenttime ? uint32(target - currenttime) : 1;
     // In case the end is before next check
     if (mGameEvent[entry].end  < time_t(currenttime + delay))
         return uint32(mGameEvent[entry].end - currenttime);
@@ -265,6 +303,13 @@ void GameEventMgr::LoadFromDB()
             pGameEvent.state        = (GameEventState)(fields[9].GetUInt8());
             pGameEvent.announce     = fields[10].GetUInt8();
             pGameEvent.nextstart    = 0;
+
+            // The carnies put the Darkmoon Faire up in the days before it opens. The client's Darkmoon holidays (263, 264) only hold
+            // the faire's own week, so the building events (23, 24) keep the length of their row and end when the faire opens.
+            // Before, they started together with the faire and ran its whole week: "Coming Soon!" signs, wagons and building
+            // carnies stood among the open faire.
+            if ((event_id == 23 || event_id == 24) && pGameEvent.holidayStage)
+                pGameEvent.leadIn = pGameEvent.length;
 
             ++count;
 
@@ -1712,6 +1757,19 @@ void GameEventMgr::RunSmartAIScripts(uint16 event_id, bool activate)
     });
 }
 
+// The client's holiday dates are realm time, the time of the server's own clock (curTime above is that local time too), the
+// same time the calendar shows them in. Reading them as UTC moved every holiday by the server's offset from UTC: an hour late
+// in British summer time, three hours late in Moscow, five hours early in New York.
+static time_t HolidayDateToUnixTime(WowTime const& localDate)
+{
+    time_t const asUtc = localDate.GetUnixTimeFromUtcTime();
+    auto offsetAt = [](time_t t) { return time_t(std::chrono::duration_cast<Seconds>(
+        Trinity::Timezone::GetSystemZoneOffsetAt(std::chrono::system_clock::from_time_t(t))).count()); };
+    // the offset of the moment itself, not of the same digits read as UTC (they differ on the day the clocks change)
+    time_t const guess = asUtc - offsetAt(asUtc);
+    return asUtc - offsetAt(guess);
+}
+
 void GameEventMgr::SetHolidayEventTime(GameEventData& event)
 {
     if (!event.holidayStage) // Ignore holiday
@@ -1727,7 +1785,10 @@ void GameEventMgr::SetHolidayEventTime(GameEventData& event)
     uint8 stageIndex = event.holidayStage - 1;
     // The client's duration for this stage wins. Some holidays have dates but no durations at all (the Forever client's
     // Noblegarden, 181): those keep the length of their game_event row instead of dropping the client's dates.
-    if (holiday->Duration[stageIndex])
+    // A lead-in event (see leadIn) keeps its own length.
+    if (event.leadIn)
+        event.length = event.leadIn;
+    else if (holiday->Duration[stageIndex])
         event.length = holiday->Duration[stageIndex] * HOUR / MINUTE;
     else if (!event.length)
     {
@@ -1736,9 +1797,11 @@ void GameEventMgr::SetHolidayEventTime(GameEventData& event)
         return;
     }
 
-    Hours stageOffset = 0h;
+    Minutes stageOffset = 0min;
     for (uint8 i = 0; i < stageIndex; ++i)
         stageOffset += Hours(holiday->Duration[i]);
+    if (event.leadIn)
+        stageOffset -= Minutes(event.leadIn);
 
     switch (static_cast<std::make_signed_t<decltype(holiday->CalendarFilterType)>>(holiday->CalendarFilterType))
     {
@@ -1770,16 +1833,16 @@ void GameEventMgr::SetHolidayEventTime(GameEventData& event)
         if (singleDate)
             date.SetYear(GameTime::GetWowTime()->GetYear() - 1); // First try last year (event active through New Year)
 
-        // try to get next start time (skip past dates)
-        if (curTime < date + Minutes(event.length))
+        // try to get next start time (skip past dates); a run is over once its own stage is over
+        if (curTime < date + stageOffset + Minutes(event.length))
         {
-            event.start = (date + stageOffset).GetUnixTimeFromUtcTime();
+            event.start = HolidayDateToUnixTime(date + stageOffset);
             break;
         }
         else if (singleDate)
         {
             date.SetYear(date.GetYear() + 1); // This year
-            event.start = (date + stageOffset).GetUnixTimeFromUtcTime();
+            event.start = HolidayDateToUnixTime(date + stageOffset);
             break;
         }
         else
@@ -1798,11 +1861,11 @@ time_t GameEventMgr::GetLastStartTime(uint16 event_id) const
     if (mGameEvent[event_id].state != GAMEEVENT_NORMAL)
         return 0;
 
-    SystemTimePoint now = GameTime::GetSystemTime();
-    SystemTimePoint eventInitialStart = std::chrono::system_clock::from_time_t(mGameEvent[event_id].start);
-    Minutes occurence(mGameEvent[event_id].occurence);
-    SystemTimePoint::duration durationSinceLastStart = (now - eventInitialStart) % occurence;
-    return std::chrono::system_clock::to_time_t(now - durationSinceLastStart);
+    time_t const now = GameTime::GetGameTime();
+    if (!mGameEvent[event_id].occurence || now < mGameEvent[event_id].start)
+        return mGameEvent[event_id].start;
+
+    return FromWallClock(ToWallClock(now) - WallClockPhase(now, mGameEvent[event_id].start, mGameEvent[event_id].occurence));
 }
 
 bool IsHolidayActive(HolidayIds id)

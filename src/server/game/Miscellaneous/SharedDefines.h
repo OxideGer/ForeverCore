@@ -5247,6 +5247,9 @@ enum HolidayIds
     HOLIDAY_WOW_10TH_ANNIVERSARY                        = 514,
     HOLIDAY_CALL_TO_ARMS_DG                             = 515,
     HOLIDAY_CALL_TO_ARMS_DG_OLD                         = 516,
+    HOLIDAY_CALL_TO_ARMS_DI_CLASSIC                     = 1840, // Classic 1.60: Call to Arms rotation (Darkspear Islands, AB, WSG)
+    HOLIDAY_CALL_TO_ARMS_AB_CLASSIC                     = 1841,
+    HOLIDAY_CALL_TO_ARMS_WG_CLASSIC                     = 1842,
     HOLIDAY_TIMEWALKING_DUNGEON_EVENT_BC_DEFAULT        = 559,
     HOLIDAY_APEXIS_BONUS_EVENT_DEFAULT                  = 560,
     HOLIDAY_ARENA_SKIRMISH_BONUS_EVENT                  = 561,

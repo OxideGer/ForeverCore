@@ -32,6 +32,9 @@
 // each boss casts each spell once or twice a pull and Mugg leaps 4 times, so the repeats are set so a fight of the boss's
 // live health (about 350 damage a second from a level 43 group, INFERRED) does about that. Mugg's Cleave was ours, not
 // live (no Cleave in the pull, 4 Crushing Slams), so it is gone.
+//
+// 25 Dec: twelve live runs captured 5-8 Dec replace most of the above: the layout, patrols and gates (2026_12_28_15/_18),
+// the boss lines (2026_12_28_16) and the spell timings below now follow those pulls.
 
 #include "ScriptMgr.h"
 #include "Creature.h"
@@ -98,7 +101,32 @@ enum ClassicKroldokSpells : uint32
     SPELL_KDS_MUGGS_FURY = 1282386,
     SPELL_KDS_SET_OF_MACES = 1282393,
     SPELL_KDS_SET_OF_MAULS = 1282394,
-    SPELL_KDS_ENRAGE = 1284435
+    SPELL_KDS_ENRAGE = 1284435          // not cast on live; only cleared on reset from older fights
+};
+
+// creature_text groups (2026_12_28_16): the lines live says, in the order of the 5-8 Dec captures
+enum ClassicKroldokTexts : uint8
+{
+    SAY_KDS_AGGRO = 0,
+    SAY_KDS_ZARMOK_ENRAGE = 1,          // emote with Enrage
+    SAY_KDS_TOOF_DEATH = 1,
+    SAY_KDS_MUGG_MACES = 1,
+    SAY_KDS_MUGG_MAULS = 2
+};
+
+// The two locked gates (2026_12_28_18) stand closed when the group comes in, as in every live capture. Live shows the Guard
+// Tower Portcullis open only after Zarmok's kill and the Krol'dok Gate shut up to Mugg's fight; what opens them on live is
+// not in the captures, so these kills are INFERRED. Neither is on the way to a boss.
+enum ClassicKroldokGates : uint32
+{
+    GO_KDS_GUARD_TOWER_PORTCULLIS = 701656,
+    GO_KDS_KROLDOK_GATE = 701671
+};
+
+constexpr DoorData ClassicKroldokDoors[] =
+{
+    { GO_KDS_GUARD_TOWER_PORTCULLIS, CKDS_ENC_ZARMOK, EncounterDoorBehavior::OpenWhenDone },
+    { GO_KDS_KROLDOK_GATE, CKDS_ENC_MUGG, EncounterDoorBehavior::OpenWhenDone }
 };
 
 constexpr ClassicDungeonBossEntry ClassicKroldokBossEntries[] =
@@ -188,6 +216,7 @@ public:
                 { CKDS_ENC_MUGG, {{ 3451 }} }
             };
             LoadDungeonEncounterData(encounters);
+            LoadDoorData(ClassicKroldokDoors);
         }
 
         ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicKroldokBossEntries };
@@ -222,20 +251,36 @@ public:
 };
 
 // Slavecrusher Grox (the Redridge Prisoners stand with him): Knockdown on the tank and Bloodlust.
+// Live (five pulls in the 5-7 Dec captures): he yells as he pulls, Knockdown 2-5 s in and again some 16 s later, Bloodlust
+// 12-19 s in. His second yell goes with Force Compliance (1280081/1280085, at the pull and 16 s later), a spell we do not
+// have yet. He walks his live patrol between the pens (waypoint path, 2026_12_28_15).
 struct classic_boss_kds_grox : public KdsTimedBossAI
 {
     classic_boss_kds_grox(Creature* creature) : KdsTimedBossAI(creature, {
-        { SPELL_KDS_KNOCKDOWN, true, 8s, 30s, 35s },
+        { SPELL_KDS_KNOCKDOWN, true, 3s, 16s, 17s },
         { SPELL_KDS_BLOODLUST, false, 15s, 45s, 50s } }) { }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        Talk(SAY_KDS_AGGRO);
+        KdsTimedBossAI::JustEngagedWith(who);
+    }
 };
 
 // Twilight Commander Zarmok: Strike on the tank, Rending Whirl (a charge, then damage and a bleed around him), and Enrage
 // when he gets low.
 struct classic_boss_kds_zarmok : public KdsTimedBossAI
 {
+    // live (six pulls): Strike from about 5 s and every 4-8 s, Rending Whirl 4-10 s in and every 12-14 s
     classic_boss_kds_zarmok(Creature* creature) : KdsTimedBossAI(creature, {
-        { SPELL_KDS_STRIKE, true, 6s, 30s, 35s },
-        { SPELL_KDS_RENDING_WHIRL, true, 15s, 35s, 40s } }) { }
+        { SPELL_KDS_STRIKE, true, 5s, 4s, 8s },
+        { SPELL_KDS_RENDING_WHIRL, true, 6s, 12s, 14s } }) { }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        Talk(SAY_KDS_AGGRO);
+        KdsTimedBossAI::JustEngagedWith(who);
+    }
 
     void Reset() override
     {
@@ -249,6 +294,7 @@ struct classic_boss_kds_zarmok : public KdsTimedBossAI
         {
             _enraged = true;
             DoCastSelf(SPELL_KDS_ZARMOK_ENRAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+            Talk(SAY_KDS_ZARMOK_ENRAGE);
         }
     }
 
@@ -268,11 +314,14 @@ struct classic_boss_kds_ashka : public ScriptedAI
 
     void JustEngagedWith(Unit* who) override
     {
+        Talk(SAY_KDS_AGGRO);
         KdsCallGuards(me, NPC_KDS_SNARLFANG, 25.0f, who);
         KdsCallGuards(me, NPC_KDS_TERRORHOWL, 25.0f, who);
-        _events.ScheduleEvent(EV_SHOUT, 1s);            // INFERRED timers
-        _events.ScheduleEvent(EV_STRIKE, 4s);
-        _events.ScheduleEvent(EV_COMMAND, 12s);         // live a pull: 2 Strike, 1 Battle Shout, 1 Command: Kill!
+        // live (three pulls): Battle Shout with her yell about 1 s in, Strike from about 5 s and every 4-8 s, Command: Kill!
+        // about 10 s in and again some 27 s later
+        _events.ScheduleEvent(EV_SHOUT, 1s);
+        _events.ScheduleEvent(EV_STRIKE, 5s);
+        _events.ScheduleEvent(EV_COMMAND, 10s);
     }
 
     void UpdateAI(uint32 diff) override
@@ -287,7 +336,7 @@ struct classic_boss_kds_ashka : public ScriptedAI
         {
             switch (ev)
             {
-                case EV_STRIKE: DoCastVictim(SPELL_KDS_STRIKE); _events.Repeat(14s, 16s); break;
+                case EV_STRIKE: DoCastVictim(SPELL_KDS_STRIKE); _events.Repeat(4s, 8s); break;
                 case EV_SHOUT: DoCastSelf(SPELL_KDS_BATTLE_SHOUT); _events.Repeat(60s); break;
                 case EV_COMMAND:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
@@ -301,7 +350,7 @@ struct classic_boss_kds_ashka : public ScriptedAI
                                     wolf->AI()->AttackStart(target);
                                 }
                     }
-                    _events.Repeat(25s, 30s);
+                    _events.Repeat(26s, 28s);
                     break;
                 default: break;
             }
@@ -319,12 +368,18 @@ struct classic_boss_kds_nargurk : public ScriptedAI
 
     enum : uint32 { EV_CONVERT = 1, EV_VOLLEY };
 
-    void Reset() override { _events.Reset(); }
+    void Reset() override
+    {
+        _events.Reset();
+        _secondVolley = false;
+    }
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        _events.ScheduleEvent(EV_VOLLEY, 10s);          // INFERRED timers: live a pull has 1 volley and 1 Convert
-        _events.ScheduleEvent(EV_CONVERT, 18s);
+        Talk(SAY_KDS_AGGRO);
+        // live (three pulls): Shadow Bolt Volley twice, 3 s apart, from 2-3 s and again some 17 s later; Convert 11-15 s in
+        _events.ScheduleEvent(EV_VOLLEY, 2s);
+        _events.ScheduleEvent(EV_CONVERT, 12s);
     }
 
     void UpdateAI(uint32 diff) override
@@ -339,7 +394,14 @@ struct classic_boss_kds_nargurk : public ScriptedAI
         {
             switch (ev)
             {
-                case EV_VOLLEY: DoCastSelf(SPELL_KDS_SHADOW_BOLT_VOLLEY); _events.Repeat(30s, 35s); break;
+                case EV_VOLLEY:
+                    DoCastSelf(SPELL_KDS_SHADOW_BOLT_VOLLEY);
+                    _secondVolley = !_secondVolley;
+                    if (_secondVolley)
+                        _events.Repeat(3s);
+                    else
+                        _events.Repeat(14s, 15s);
+                    break;
                 case EV_CONVERT:
                     // Convert carries the charm itself (SpellEffect: MOD_CHARM on the target); only with someone else left
                     // to fight, never the tank
@@ -354,38 +416,53 @@ struct classic_boss_kds_nargurk : public ScriptedAI
 
 private:
     EventMap _events;
+    bool _secondVolley = false;
 };
 
 // Bossman Toof (on the way to Mugg, no encounter of his own): Mortal Strike, Demoralizing Shout and Thunderclap (all three in the
 // live logs; Thunderclap timer INFERRED), and his shamans join him.
 struct classic_boss_kds_toof : public KdsTimedBossAI
 {
+    // live (three pulls): Mortal Strike about 4-8 s in, Demoralizing Shout 1-2 s after it, Thunderclap some 6 s after that;
+    // "To battle! Defend the bridge!" as he pulls and his dying words for Mugg
     classic_boss_kds_toof(Creature* creature) : KdsTimedBossAI(creature, {
         { SPELL_KDS_MORTAL_STRIKE, true, 5s, 15s, 20s },
-        { SPELL_KDS_DEMORALIZING_SHOUT, false, 2s, 25s, 30s },
-        { SPELL_KDS_THUNDERCLAP, false, 8s, 25s, 30s } }) { }
+        { SPELL_KDS_DEMORALIZING_SHOUT, false, 7s, 25s, 30s },
+        { SPELL_KDS_THUNDERCLAP, false, 13s, 25s, 30s } }) { }
 
     void JustEngagedWith(Unit* who) override
     {
+        Talk(SAY_KDS_AGGRO);
         KdsTimedBossAI::JustEngagedWith(who);
         KdsCallGuards(me, NPC_KDS_SHAMAN, 25.0f, who);
     }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        Talk(SAY_KDS_TOOF_DEATH);
+    }
 };
 
-// Overlord Mugg (top of the stronghold): fights with a set of maces, leaps onto a player (Crushing Slam: damage and a
-// knock back where he lands), and at half health takes up his mauls in Mugg's Fury. The two Krol'dok Centurions who stand
+// Overlord Mugg (top of the stronghold). Live (three pulls in the 5-6 Dec captures): Mugg's Fury with "fists" as he pulls,
+// three leaps onto players about 2 s apart (Crushing Slam: damage and a knock back where he lands) from about 6-9 s and
+// again some 22-25 s later, the set of maces about half way down ("sticks and stones") and the mauls near the end ("more
+// stones, more sticks"). Live never casts Enrage 1284435 in his fight. Health points INFERRED from the pull times. The two Krol'dok Centurions who stand
 // with him (the live kills put them 7-8 y from him) join his fight.
 struct classic_boss_kds_mugg : public ScriptedAI
 {
     classic_boss_kds_mugg(Creature* creature) : ScriptedAI(creature) { }
 
     enum : uint32 { EV_LEAP = 1 };
+    static constexpr uint8 LeapsPerBurst = 3;
     static constexpr uint32 PointLeap = 1;
 
     void Reset() override
     {
         _events.Reset();
-        _fury = false;
+        _maces = false;
+        _mauls = false;
+        _leapsLeft = 0;
+        me->RemoveAurasDueToSpell(SPELL_KDS_SET_OF_MACES);
         me->RemoveAurasDueToSpell(SPELL_KDS_SET_OF_MAULS);
         me->RemoveAurasDueToSpell(SPELL_KDS_MUGGS_FURY);
         me->RemoveAurasDueToSpell(SPELL_KDS_ENRAGE);
@@ -393,20 +470,27 @@ struct classic_boss_kds_mugg : public ScriptedAI
 
     void JustEngagedWith(Unit* who) override
     {
-        DoCastSelf(SPELL_KDS_SET_OF_MACES, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+        DoCastSelf(SPELL_KDS_MUGGS_FURY, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+        Talk(SAY_KDS_AGGRO);
         KdsCallGuards(me, NPC_KDS_CENTURION, 20.0f, who);
-        _events.ScheduleEvent(EV_LEAP, 10s);            // INFERRED timer: live 4 Crushing Slams a pull
+        _events.ScheduleEvent(EV_LEAP, 6s);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*type*/, SpellInfo const* /*spellInfo*/) override
     {
-        if (!_fury && me->HealthBelowPctDamaged(50, damage))
+        if (!_maces && me->HealthBelowPctDamaged(50, damage))
         {
-            _fury = true;
+            _maces = true;
+            me->RemoveAurasDueToSpell(SPELL_KDS_MUGGS_FURY);
+            DoCastSelf(SPELL_KDS_SET_OF_MACES, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+            Talk(SAY_KDS_MUGG_MACES);
+        }
+        else if (_maces && !_mauls && me->HealthBelowPctDamaged(25, damage))
+        {
+            _mauls = true;
             me->RemoveAurasDueToSpell(SPELL_KDS_SET_OF_MACES);
             DoCastSelf(SPELL_KDS_SET_OF_MAULS, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
-            DoCastSelf(SPELL_KDS_MUGGS_FURY, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
-            DoCastSelf(SPELL_KDS_ENRAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+            Talk(SAY_KDS_MUGG_MAULS);
         }
     }
 
@@ -432,9 +516,14 @@ struct classic_boss_kds_mugg : public ScriptedAI
             switch (ev)
             {
                 case EV_LEAP:
+                    if (!_leapsLeft)
+                        _leapsLeft = LeapsPerBurst;
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
                         me->GetMotionMaster()->MoveJump(PointLeap, target->GetPosition(), 25.0f, {}, 8.0f);
-                    _events.Repeat(15s, 18s);
+                    if (--_leapsLeft)
+                        _events.Repeat(2s);
+                    else
+                        _events.Repeat(20s, 23s);
                     break;
                 default: break;
             }
@@ -443,7 +532,9 @@ struct classic_boss_kds_mugg : public ScriptedAI
 
 private:
     EventMap _events;
-    bool _fury = false;
+    bool _maces = false;
+    bool _mauls = false;
+    uint8 _leapsLeft = 0;
 };
 
 // Marcus Tilwell (259253), a prisoner by Slavecrusher Grox: "Krol'dok No More!" (94969, Alliance) has the party walk him out

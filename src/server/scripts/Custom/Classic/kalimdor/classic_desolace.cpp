@@ -17,7 +17,7 @@
 
 // Classic 1.60 port of VMaNGOS src/scripts/kalimdor/desolace/desolace.cpp (ScriptDev2 lineage, GPL-2)
 // Ported: go_hand_of_iruxos_crystal (5381), npc_melizza_brimbuzzle (6132), npc_dalinda_malem (1440),
-//         npc_cork_gizelton (Gizelton Caravan, 5821 / 5943)
+//         npc_cork_gizelton (Gizelton Caravan, 5821 / 5943), go_ghost_magnet + npc_magrami_spectre (6134)
 
 #include "ScriptMgr.h"
 #include "GameObject.h"
@@ -28,6 +28,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "QuaternionData.h"
 #include "QuestDef.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
@@ -35,6 +36,8 @@
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "classic_script_text.h"
+#include <list>
+#include <vector>
 
 namespace
 {
@@ -777,6 +780,8 @@ struct classic_npc_cork_gizelton : public EscortAI
     void ResetCreature()
     {
         _caravanGuids.clear();
+        _followers.clear();
+        _regroupTimer = 1000;
         _riggerGuid.Clear();
         _playerGuid.Clear();
         _enemiesCount = 0;
@@ -807,6 +812,7 @@ struct classic_npc_cork_gizelton : public EscortAI
             if (TempSummon* summon = me->SummonCreature(member.coords.entry, member.coords.x, member.coords.y, member.coords.z, member.coords.o, TEMPSUMMON_DEAD_DESPAWN, 30s))
             {
                 summon->setActive(true);
+                _followers.emplace_back(summon->GetGUID(), member.form);
                 AddToFormation(summon, member.form);
             }
             else
@@ -821,6 +827,30 @@ struct classic_npc_cork_gizelton : public EscortAI
     void AddToFormation(Creature* who, GizeltonFormation const& form) const
     {
         who->GetMotionMaster()->MoveFollow(me, form.distance, form.angle);
+    }
+
+    // The members are summons with no owner, so after a fight their evade sends them back to the spot where they were
+    // summoned (the northern camp) and the follow is gone: the caravan broke up and left Cork walking on alone (Discord,
+    // dreamcye, 24 Dec). VMaNGOS keeps them in a creature group. Here their home follows Cork, and every member that is out
+    // of combat and back from its evade is put behind him again.
+    void KeepCaravanTogether()
+    {
+        for (auto const& [guid, form] : _followers)
+        {
+            Creature* member = ObjectAccessor::GetCreature(*me, guid);
+            if (!member || !member->IsAlive())
+                continue;
+
+            if (!member->IsInCombat())
+                member->SetHomePosition(me->GetPosition());
+
+            if (member->IsInCombat() || member->IsInEvadeMode())
+                continue;
+
+            MovementGeneratorType type = member->GetMotionMaster()->GetCurrentMovementGeneratorType();
+            if (type != FOLLOW_MOTION_TYPE && type != HOME_MOTION_TYPE)
+                AddToFormation(member, form);
+        }
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -1132,6 +1162,14 @@ struct classic_npc_cork_gizelton : public EscortAI
             return;
         }
 
+        if (_regroupTimer <= diff)
+        {
+            KeepCaravanTogether();
+            _regroupTimer = 1000;
+        }
+        else
+            _regroupTimer -= diff;
+
         // caravan is at camp point, vendor is available
         if (_camp)
         {
@@ -1191,6 +1229,7 @@ struct classic_npc_cork_gizelton : public EscortAI
 
 private:
     std::vector<ObjectGuid> _caravanGuids;
+    std::vector<std::pair<ObjectGuid, GizeltonFormation>> _followers;
     ObjectGuid _riggerGuid;
     ObjectGuid _playerGuid;
     uint8 _enemiesCount;
@@ -1199,6 +1238,7 @@ private:
     uint32 _campTimer;
     uint32 _announceTimer;
     uint32 _departTimer;
+    uint32 _regroupTimer;
     bool _init;
     bool _camp;
     bool _waitingForPlayer;
@@ -1290,6 +1330,195 @@ public:
     }
 };
 
+/*######
+## go_ghost_magnet 177746, npc_magrami_spectre 11560 (quest 6134, Ghost-o-plasm Round Up)
+######*/
+
+// A Ghost Magnet placed from the Crate of Ghost Magnets (spell 19588) at the Magram burial grounds calls 8 Magrami Spectres for
+// 2 minutes (one more 20 s after each death while it pulls). They drift to the magnet neutral (blue), and turn hostile (green)
+// there. Only one magnet pulls at a time: a magnet placed next to a working one (its aura object) stays quiet.
+
+enum GhostMagnet
+{
+    NPC_MAGRAMI_SPECTRE                 = 11560,
+    GO_GHOST_MAGNET                     = 177746,
+    GO_GHOST_MAGNET_AURA                = 177749,
+
+    SPELL_CURSE_OF_THE_FALLEN_MAGRAM    = 18159,
+    SPELL_CHILLING_TOUCH                = 12531,
+    SPELL_BLUE_AURA                     = 17327, // neutral, walks to the magnet
+    SPELL_GREEN_AURA                    = 18951, // at the magnet: hostile
+
+    FACTION_MAGRAMI_SPECTRE_HOSTILE     = 16,
+
+    POINT_GHOST_MAGNET                  = 2
+};
+
+struct classic_go_ghost_magnet : public GameObjectAI
+{
+    classic_go_ghost_magnet(GameObject* go) : GameObjectAI(go) { }
+
+    // VMaNGOS does this in the constructor; in TC the script is made before the object is in the map, so on the first update.
+    void Start()
+    {
+        std::list<GameObject*> auras;
+        me->GetGameObjectListWithEntryInGrid(auras, GO_GHOST_MAGNET_AURA, 30.0f);
+        for (GameObject* aura : auras)
+        {
+            if (aura->isSpawned())
+            {
+                _active = false;
+                return;
+            }
+        }
+
+        _active = true;
+        me->SummonGameObject(GO_GHOST_MAGNET_AURA, me->GetPosition(), QuaternionData::fromEulerAnglesZYX(me->GetOrientation(), 0.0f, 0.0f), 120s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_started)
+        {
+            _started = true;
+            Start();
+        }
+
+        if (!_active)
+            return;
+
+        if (_activeTimer <= diff)
+        {
+            _active = false;
+            return;
+        }
+        _activeTimer -= diff;
+
+        if (_toSpawn)
+        {
+            if (_spawnTimer < diff)
+            {
+                SpawnSpectre();
+                _spawnTimer = urand(3000, 8000);
+                --_toSpawn;
+            }
+            else
+                _spawnTimer -= diff;
+        }
+
+        for (auto itr = _replacementTimers.begin(); itr != _replacementTimers.end();)
+        {
+            if (*itr <= diff)
+            {
+                SpawnSpectre();
+                itr = _replacementTimers.erase(itr);
+            }
+            else
+            {
+                *itr -= diff;
+                ++itr;
+            }
+        }
+    }
+
+    void SpawnSpectre()
+    {
+        Position pos = me->GetRandomPoint(*me, 40.0f);
+        me->SummonCreature(NPC_MAGRAMI_SPECTRE, pos, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 2min);
+    }
+
+    // VMaNGOS waits for the corpse (20 s) before it calls the next one.
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+    {
+        if (_active && summon->GetEntry() == NPC_MAGRAMI_SPECTRE)
+            _replacementTimers.push_back(20000);
+    }
+
+private:
+    std::vector<uint32> _replacementTimers;
+    uint32 _activeTimer = 120000;
+    uint32 _spawnTimer = 5000;
+    uint8 _toSpawn = 8;
+    bool _started = false;
+    bool _active = false;
+};
+
+struct classic_npc_magrami_spectre : public ScriptedAI
+{
+    classic_npc_magrami_spectre(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _curseTimer = urand(5000, 9000);
+        _chillingTouchTimer = 0;
+        me->AddAura(_isGreen ? SPELL_GREEN_AURA : SPELL_BLUE_AURA, me);
+    }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        GameObject* magnet = summoner->ToGameObject();
+        if (!magnet || magnet->GetEntry() != GO_GHOST_MAGNET)
+            return;
+
+        float x, y, z;
+        magnet->GetContactPoint(me, x, y, z, 1.0f);
+        me->SetHomePosition(x, y, z, 0.0f);
+        me->GetMotionMaster()->MovePoint(POINT_GHOST_MAGNET, x, y, z);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (_isGreen || type != POINT_MOTION_TYPE || id != POINT_GHOST_MAGNET)
+            return;
+
+        TurnGreen();
+    }
+
+    void JustReachedHome() override
+    {
+        if (!_isGreen)
+            TurnGreen();
+    }
+
+    void TurnGreen()
+    {
+        me->RemoveAurasDueToSpell(SPELL_BLUE_AURA);
+        me->AddAura(SPELL_GREEN_AURA, me);
+        me->SetFaction(FACTION_MAGRAMI_SPECTRE_HOSTILE);
+        _isGreen = true;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        if (_curseTimer < diff)
+        {
+            if (me->GetVictim()->HasAura(SPELL_CURSE_OF_THE_FALLEN_MAGRAM))
+                _curseTimer = 5000;
+            else if (DoCastVictim(SPELL_CURSE_OF_THE_FALLEN_MAGRAM) == SPELL_CAST_OK)
+                _curseTimer = urand(15000, 21000);
+        }
+        else
+            _curseTimer -= diff;
+
+        // Not in the VMaNGOS script: kept from this creature's earlier SmartAI (within 30 yd, every 15-18 s).
+        if (_chillingTouchTimer < diff)
+        {
+            if (me->IsWithinDistInMap(me->GetVictim(), 30.0f) && DoCastVictim(SPELL_CHILLING_TOUCH) == SPELL_CAST_OK)
+                _chillingTouchTimer = urand(15000, 18000);
+        }
+        else
+            _chillingTouchTimer -= diff;
+    }
+
+private:
+    uint32 _curseTimer = 0;
+    uint32 _chillingTouchTimer = 0;
+    bool _isGreen = false;
+};
+
 void AddSC_classic_desolace()
 {
     RegisterSpellScript(classic_spell_hoof_shaped_foot_pedal);
@@ -1299,4 +1528,6 @@ void AddSC_classic_desolace()
     RegisterCreatureAI(classic_npc_dalinda_malem);
     RegisterCreatureAI(classic_npc_cork_gizelton);
     RegisterCreatureAI(classic_npc_rigger_gizelton);
+    RegisterGameObjectAI(classic_go_ghost_magnet);
+    RegisterCreatureAI(classic_npc_magrami_spectre);
 }

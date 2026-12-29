@@ -322,7 +322,7 @@ public:
     void SetDungeonProgressOwner(ObjectGuid const& playerGuid, uint32 mapId, uint32 instanceId);
     /// The instance ended (reset, or unloaded while the server runs): forget its state, owners and dead creatures.
     void DeleteDungeonProgress(uint32 mapId, uint32 instanceId);
-    /// A player resets instances: kept dungeons of theirs that are not loaded are dropped. Returns their map ids.
+    /// A player resets instances: kept dungeons of theirs are dropped, unless the copy is loaded and in use. Returns their map ids.
     std::vector<uint32> ForgetUnloadedDungeonProgress(ObjectGuid const& playerGuid);
 
 private:

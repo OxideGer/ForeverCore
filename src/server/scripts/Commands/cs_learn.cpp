@@ -53,8 +53,8 @@ public:
             { "default",    HandleLearnAllDefaultCommand,    LANG_COMMAND_LEARN_ALL_DEFAULT_HELP,   rbac::RBAC_PERM_COMMAND_LEARN_ALL_DEFAULT,   Console::No },
             { "languages",  HandleLearnAllLangCommand,       LANG_COMMAND_LEARN_ALL_LANGUAGES_HELP, rbac::RBAC_PERM_COMMAND_LEARN_ALL_LANG,      Console::No },
             { "recipes",    HandleLearnAllRecipesCommand,    LANG_COMMAND_LEARN_ALL_RECIPES_HELP,   rbac::RBAC_PERM_COMMAND_LEARN_ALL_RECIPES,   Console::No },
-            { "talents",    HandleLearnAllTalentsCommand,    LANG_COMMAND_LEARN_ALL_TALENTS_HELP,   rbac::RBAC_PERM_COMMAND_LEARN_ALL_TALENTS,   Console::No },
-            { "pettalents", HandleLearnAllPetTalentsCommand, LANG_COMMAND_LEARN_ALL_PETTALENT_HELP, rbac::RBAC_PERM_COMMAND_LEARN_MY_PETTALENTS, Console::No },
+            // Classic 1.60: talents are a trait tree bought in the talent window (Player::ResetTalents), and pets have no
+            // talents, so ".learn all talents" (old Talent store) and ".learn all pettalents" (empty) are left out of the table
         };
 
         static ChatCommandTable learnMyCommandTable =
@@ -331,13 +331,18 @@ public:
     static bool HandleLearnDebugSpellsCommand(ChatHandler* handler)
     {
         Player* const player = handler->GetPlayer();
-        player->LearnSpell(63364, false); /* 63364 - Saronite Barrier (reduces damage taken by 99%) */
-        player->LearnSpell(1908, false);  /*  1908 - Uber Heal Over Time (heals target to full constantly) */
-        player->LearnSpell(27680, false); /* 27680 - Berserk (+500% damage, +150% speed, 10m duration) */
-        player->LearnSpell(62555, false); /* 62555 - Berserk (+500% damage, +150% melee haste, 10m duration) */
-        player->LearnSpell(64238, false); /* 64238 - Berserk (+900% damage, +150% melee haste, 30m duration) */
-        player->LearnSpell(72525, false); /* 72525 - Berserk (+240% damage, +160% haste, infinite duration) */
-        player->LearnSpell(66776, false); /* 66776 - Rage (+300% damage, -95% damage taken, +100% speed, infinite duration) */
+        // Classic 1.60: only 1908 and 27680 are in this client's spell data; the Wrath ones are skipped instead of each
+        // logging an unknown spell
+        for (uint32 spellId : {
+            63364u, /* 63364 - Saronite Barrier (reduces damage taken by 99%) */
+            1908u,  /*  1908 - Uber Heal Over Time (heals target to full constantly) */
+            27680u, /* 27680 - Berserk (+500% damage, +150% speed, 10m duration) */
+            62555u, /* 62555 - Berserk (+500% damage, +150% melee haste, 10m duration) */
+            64238u, /* 64238 - Berserk (+900% damage, +150% melee haste, 30m duration) */
+            72525u, /* 72525 - Berserk (+240% damage, +160% haste, infinite duration) */
+            66776u  /* 66776 - Rage (+300% damage, -95% damage taken, +100% speed, infinite duration) */ })
+            if (sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+                player->LearnSpell(spellId, false);
         return true;
     }
 

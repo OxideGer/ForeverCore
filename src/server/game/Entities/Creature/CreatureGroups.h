@@ -29,6 +29,14 @@ enum GroupAIFlags
     FLAG_LEADER_ASSISTS_MEMBER = 0x00000002,                                                // The leader aggroes if the member aggroes
     FLAG_MEMBERS_ASSIST_MEMBER = (FLAG_MEMBERS_ASSIST_LEADER | FLAG_LEADER_ASSISTS_MEMBER), // every member will assist if any member is attacked
     FLAG_IDLE_IN_FORMATION     = 0x00000200,                                                // The member will follow the leader when pathing idly
+    // read from the leader's row: dead members come back when the leader (or any member) leaves combat alive, i.e. on a wipe
+    // or an evade (VMaNGOS creature_groups OPTION_RESPAWN_ALL_ON_MASTER_EVADE 0x10 / OPTION_RESPAWN_ALL_ON_ANY_EVADE 0x20)
+    FLAG_RESPAWN_ALL_ON_LEADER_EVADE = 0x00000400,
+    FLAG_RESPAWN_ALL_ON_ANY_EVADE    = 0x00000800,
+    // also read from the leader's row: when one member leaves combat alive, the others (and the leader) leave it too
+    // (VMaNGOS OPTION_EVADE_TOGETHER 0x04); when one member respawns, the dead others respawn with it (OPTION_RESPAWN_TOGETHER 0x08)
+    FLAG_EVADE_TOGETHER              = 0x00001000,
+    FLAG_RESPAWN_TOGETHER            = 0x00002000,
 };
 
 class Creature;
@@ -52,6 +60,7 @@ class TC_GAME_API FormationMgr
         ~FormationMgr();
 
         std::unordered_map<ObjectGuid::LowType /*spawnID*/, FormationInfo> _creatureGroupMap;
+        std::unordered_map<ObjectGuid::LowType /*leader spawnID*/, std::vector<ObjectGuid::LowType>> _groupMemberSpawnIds;
 
     public:
         FormationMgr(FormationMgr const&) = delete;
@@ -66,6 +75,7 @@ class TC_GAME_API FormationMgr
 
         void LoadCreatureFormations();
         FormationInfo* GetFormationInfo(ObjectGuid::LowType spawnId);
+        std::vector<ObjectGuid::LowType> const* GetGroupMemberSpawnIds(ObjectGuid::LowType leaderSpawnId) const;
 
         void AddFormationMember(ObjectGuid::LowType spawnId, float followAng, float followDist, ObjectGuid::LowType leaderSpawnId, uint32 groupAI);
 };
@@ -81,6 +91,10 @@ class TC_GAME_API CreatureGroup
         ObjectGuid::LowType _leaderSpawnId;
         bool _formed;
         bool _engaging;
+        bool _evading;
+        bool _respawning;
+
+        uint32 RespawnDeadMembers(Creature const* except, bool withRespawningMember);
 
     public:
         //Group cannot be created empty
@@ -96,6 +110,7 @@ class TC_GAME_API CreatureGroup
         bool IsEmpty() const { return _members.empty(); }
         bool IsFormed() const { return _formed; }
         bool IsLeader(Creature const* creature) const { return _leader == creature; }
+        bool IsLeaderPoolAlternate(Creature const* member) const;
 
         bool HasMember(Creature* member) const { return _members.contains(member); }
         void AddMember(Creature* member);
@@ -104,6 +119,8 @@ class TC_GAME_API CreatureGroup
 
         void LeaderStartedMoving();
         void MemberEngagingTarget(Creature* member, Unit* target);
+        void MemberDisengaged(Creature* member);
+        void MemberRespawned(Creature* member);
         bool CanLeaderStartMoving() const;
 
         bool HasAliveMembers() const;

@@ -373,51 +373,7 @@ LoginRESTService::RequestHandlerResult LoginRESTService::HandlePostLogin(std::sh
         if (!passwordCorrect)
         {
             if (!isBanned)
-            {
-                std::string ip_address = session->GetRemoteIpAddress().to_string();
-                uint32 maxWrongPassword = uint32(sConfigMgr->GetIntDefault("WrongPass.MaxCount", 0));
-
-                if (sConfigMgr->GetBoolDefault("WrongPass.Logging", false))
-                    TC_LOG_DEBUG("server.http.login", "[{}, Account {}, Id {}] Attempted to connect with wrong password!", ip_address, login, accountId);
-
-                if (maxWrongPassword)
-                {
-                    LoginDatabaseTransaction trans = LoginDatabase.BeginTransaction();
-                    LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_BNET_FAILED_LOGINS);
-                    stmt->setUInt32(0, accountId);
-                    trans->Append(stmt);
-
-                    ++failedLogins;
-
-                    TC_LOG_DEBUG("server.http.login", "MaxWrongPass : {}, failed_login : {}", maxWrongPassword, accountId);
-
-                    if (failedLogins >= maxWrongPassword)
-                    {
-                        BanMode banType = BanMode(sConfigMgr->GetIntDefault("WrongPass.BanType", uint16(BanMode::BAN_IP)));
-                        int32 banTime = sConfigMgr->GetIntDefault("WrongPass.BanTime", 600);
-
-                        if (banType == BanMode::BAN_ACCOUNT)
-                        {
-                            stmt = LoginDatabase.GetPreparedStatement(LOGIN_INS_BNET_ACCOUNT_AUTO_BANNED);
-                            stmt->setUInt32(0, accountId);
-                        }
-                        else
-                        {
-                            stmt = LoginDatabase.GetPreparedStatement(LOGIN_INS_IP_AUTO_BANNED);
-                            stmt->setString(0, ip_address);
-                        }
-
-                        stmt->setUInt32(1, banTime);
-                        trans->Append(stmt);
-
-                        stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_BNET_RESET_FAILED_LOGINS);
-                        stmt->setUInt32(0, accountId);
-                        trans->Append(stmt);
-                    }
-
-                    LoginDatabase.CommitTransaction(trans);
-                }
-            }
+                CountFailedLogin(*session, login, accountId, failedLogins);
 
             JSON::Login::LoginResult loginResult;
             loginResult.set_authentication_state(JSON::Login::DONE);
@@ -437,6 +393,7 @@ LoginRESTService::RequestHandlerResult LoginRESTService::HandlePostLogin(std::sh
             state->AuthenticatorSecret = fields[8].GetString();
             state->AuthenticatorServerM2 = serverM2.value_or("");
             state->AuthenticatorTries = 0;
+            state->AuthenticatorFailedLogins = failedLogins;
 
             JSON::Login::LoginResult loginResult;
             loginResult.set_authentication_state(JSON::Login::AUTHENTICATOR);
@@ -479,6 +436,7 @@ LoginRESTService::RequestHandlerResult LoginRESTService::HandlePostLogin(std::sh
 namespace
 {
     constexpr uint32 LauncherTokenDays = 30;
+    constexpr uint32 MaxLauncherTokens = 20;    // per account
 
     bool IsHex(std::string_view s, std::size_t length)
     {
@@ -536,6 +494,11 @@ LoginRESTService::RequestHandlerResult LoginRESTService::HandlePostLauncherRemem
     uint32 const expires = now + LauncherTokenDays * DAY;
     LoginDatabase.DirectPExecute("INSERT INTO battlenet_launcher_tokens (account_id, token_hash, created, last_used, expires, ip) VALUES ({}, '{}', {}, {}, {}, '{}')",
         accountId, hash, now, now, expires, session->GetRemoteIpAddress().to_string());
+
+    // one token per launcher that signed in: only the ones used last are kept, and none that ran out
+    LoginDatabase.DirectPExecute("DELETE FROM battlenet_launcher_tokens WHERE account_id = {} AND (expires <= {} OR id NOT IN (SELECT id FROM "
+        "(SELECT id FROM battlenet_launcher_tokens WHERE account_id = {} ORDER BY last_used DESC, id DESC LIMIT {}) newest))",
+        accountId, now, accountId, MaxLauncherTokens);
 
     TC_LOG_INFO("server.http.login", "[{}, Id {}] launcher auto-login token created", session->GetClientInfo(), accountId);
     SendJson(*session, context, Trinity::StringFormat(R"({{"token":"{}","expires":{}}})", token, expires));
@@ -612,6 +575,54 @@ LoginRESTService::RequestHandlerResult LoginRESTService::HandlePostLauncherForge
     return RequestHandlerResult::Handled;
 }
 
+// WrongPass.*: a wrong password, or a login that used up its tries for the authenticator code
+void LoginRESTService::CountFailedLogin(LoginHttpSession const& session, std::string_view login, uint32 accountId, uint32 failedLogins) const
+{
+    std::string ip_address = session.GetRemoteIpAddress().to_string();
+    uint32 maxWrongPassword = uint32(sConfigMgr->GetIntDefault("WrongPass.MaxCount", 0));
+
+    if (sConfigMgr->GetBoolDefault("WrongPass.Logging", false))
+        TC_LOG_DEBUG("server.http.login", "[{}, Account {}, Id {}] Attempted to connect with wrong password!", ip_address, login, accountId);
+
+    if (!maxWrongPassword)
+        return;
+
+    LoginDatabaseTransaction trans = LoginDatabase.BeginTransaction();
+    LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_BNET_FAILED_LOGINS);
+    stmt->setUInt32(0, accountId);
+    trans->Append(stmt);
+
+    ++failedLogins;
+
+    TC_LOG_DEBUG("server.http.login", "MaxWrongPass : {}, failed_login : {}", maxWrongPassword, accountId);
+
+    if (failedLogins >= maxWrongPassword)
+    {
+        BanMode banType = BanMode(sConfigMgr->GetIntDefault("WrongPass.BanType", uint16(BanMode::BAN_IP)));
+        int32 banTime = sConfigMgr->GetIntDefault("WrongPass.BanTime", 600);
+
+        if (banType == BanMode::BAN_ACCOUNT)
+        {
+            stmt = LoginDatabase.GetPreparedStatement(LOGIN_INS_BNET_ACCOUNT_AUTO_BANNED);
+            stmt->setUInt32(0, accountId);
+        }
+        else
+        {
+            stmt = LoginDatabase.GetPreparedStatement(LOGIN_INS_IP_AUTO_BANNED);
+            stmt->setString(0, ip_address);
+        }
+
+        stmt->setUInt32(1, banTime);
+        trans->Append(stmt);
+
+        stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_BNET_RESET_FAILED_LOGINS);
+        stmt->setUInt32(0, accountId);
+        trans->Append(stmt);
+    }
+
+    LoginDatabase.CommitTransaction(trans);
+}
+
 std::string LoginRESTService::GetAuthenticatorUrl(LoginHttpSession const& session) const
 {
     return Trinity::StringFormat("http{}://{}:{}/bnetserver/login/authenticator/", !SslContext::UsesDevWildcardCertificate() ? "s" : "",
@@ -653,6 +664,7 @@ LoginRESTService::RequestHandlerResult LoginRESTService::HandleAuthenticatorCode
         if (++state->AuthenticatorTries >= MaxAuthenticatorTries)
         {
             TC_LOG_DEBUG("server.http.login", "[{}, Id {}] Too many wrong authenticator codes", session->GetClientInfo(), state->AuthenticatorAccountId);
+            CountFailedLogin(*session, "", state->AuthenticatorAccountId, state->AuthenticatorFailedLogins);
             state->AuthenticatorAccountId = 0;
             state->AuthenticatorSecret.clear();
             loginResult.set_authentication_state(JSON::Login::DONE);

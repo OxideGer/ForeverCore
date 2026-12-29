@@ -56,6 +56,12 @@ enum ClassicStratholmeMobs : uint32
 
     SPELL_HAUNTING_PHANTOM          = 16336,
     SPELL_STRAT_SLAP                = 6754,
+    // live (EG Link combat logs, CC BY 4.0): the Spectral Citizen casts Debilitating Touch about three times a kill (14 kills),
+    // the Ghostly Citizen Veil of Shadow about once (8 kills); the gaps are INFERRED from a ~20 s fight
+    SPELL_DEBILITATING_TOUCH        = 16333,
+    SPELL_VEIL_OF_SHADOW            = 7068,
+    NPC_SPECTRAL_CITIZEN            = 10384,
+    NPC_GHOSTLY_CITIZEN             = 10385,
 
     NPC_THUZADIN_ACOLYTE            = 10399,
 
@@ -109,8 +115,8 @@ struct classic_go_stratholme_postbox : public GameObjectAI
 
     // VMaNGOS pGOOpen. The postboxes are locked buttons: TC's lock opening (Spell::EffectOpenLock) calls GameObject::Use,
     // which calls this hook.
-    // TODO(classic): GameObject::Use (and so this hook) is also reached by a plain CMSG_GAMEOBJ_USE; verify in game that
-    //                the postbox event only fires once per box.
+    // The box is a button that resets after use, so it can be opened again: only its first opening counts (the instance
+    // keeps the opened boxes, so a grid reload does not reset them).
     bool OnGossipHello(Player* player) override
     {
         InstanceScript* instance = me->GetInstanceScript();
@@ -118,6 +124,10 @@ struct classic_go_stratholme_postbox : public GameObjectAI
             return false;
 
         if (instance->GetData(TYPE_POSTMASTER) == DONE)
+            return false;
+
+        instance->SetGuidData(DATA_POSTBOX, me->GetGUID());
+        if (!instance->GetData(DATA_POSTBOX))
             return false;
 
         // When the data is Special, spawn the postmaster
@@ -240,6 +250,7 @@ struct classic_mobs_spectral_ghostly_citizen : public ScriptedAI
 
     uint32 Die_Timer;
     uint32 cast_Haunting;
+    uint32 cast_Own;
     bool Tagged;
     bool hasEvadedOnce;
 
@@ -247,6 +258,7 @@ struct classic_mobs_spectral_ghostly_citizen : public ScriptedAI
     {
         Die_Timer = 5000;
         cast_Haunting = 20000;
+        cast_Own = me->GetEntry() == NPC_SPECTRAL_CITIZEN ? 3000 : 5000;
         Tagged = false;
     }
 
@@ -297,6 +309,22 @@ struct classic_mobs_spectral_ghostly_citizen : public ScriptedAI
         }
         else
             cast_Haunting -= diff;
+
+        if (cast_Own < diff)
+        {
+            if (me->GetEntry() == NPC_SPECTRAL_CITIZEN)
+            {
+                DoCastVictim(SPELL_DEBILITATING_TOUCH);
+                cast_Own = urand(6000, 8000);
+            }
+            else
+            {
+                DoCastVictim(SPELL_VEIL_OF_SHADOW);
+                cast_Own = urand(14000, 18000);
+            }
+        }
+        else
+            cast_Own -= diff;
     }
 
     void ReceiveEmote(Player* player, uint32 emote) override

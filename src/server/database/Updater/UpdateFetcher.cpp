@@ -111,7 +111,11 @@ UpdateFetcher::DirectoryStorage UpdateFetcher::ReceiveIncludedDirectories() cons
 
         if (!is_directory(p))
         {
-            TC_LOG_WARN("sql.updates", "DBUpdater: Given update include directory \"{}\" does not exist, skipped!", p.generic_string());
+            // Classic 1.60 fork: the player packages leave out sql/old (the archived TrinityCore updates, 4 GB); that is expected there.
+            if (AppliedFileEntry::StateConvert(fields[1].GetStringView()) == ARCHIVED)
+                TC_LOG_DEBUG("sql.updates", "DBUpdater: Archived update include directory \"{}\" is not here, skipped.", p.generic_string());
+            else
+                TC_LOG_WARN("sql.updates", "DBUpdater: Given update include directory \"{}\" does not exist, skipped!", p.generic_string());
             continue;
         }
 
@@ -246,6 +250,45 @@ CommentOnlyEdit const CommentOnlyEdits[] =
     { "2026_12_17_83_world_forever_hyjal_summit_portal_between_torches.sql", "F5243DB024E65F10D494128DDB570A011416BA6E" },
     { "2026_12_19_40_world_classic_ruru_creature_names.sql", "913FA35221A5FF5F19167A36D77385ED02F177E1" },
     { "2026_12_19_81_world_forever_barrow_umbrinoth_slash_mark_fix.sql", "2B707624E1AB5129E746AFD40FE97396438A0569" },
+    // 0.1.45: the public and the repack copy of this file differ only in comment lines (the public one has the credit header);
+    // a server that ran either copy keeps it as done, so the spawns it restored are not put back twice.
+    { "2026_11_02_29_world_forever_spawns_restore_anocore.sql", "1BA15240A4566138F69FE7B3ACC137D263701BBA" },
+    { "2026_11_02_29_world_forever_spawns_restore_anocore.sql", "804342FCDB57687648F957F7A768CEE97D6FF3F9" },
+    // the same for the 70291 auth move: only its first comment line differs between the public and the repack copy.
+    { "2026_10_09_01_auth_forever_move_to_70291.sql", "961D0CF521D870EFBA6DEAAB6B5CCD87ED951712" },
+    { "2026_10_09_01_auth_forever_move_to_70291.sql", "42FB63A2B82375986B68C957EE862AD78A34B4A5" },
+    // sealed writ drops: source names taken out of the header after dev had run it.
+    { "2026_12_26_80_world_forever_sealed_writs_drop_as_live.sql", "43CFACB37D0D14CEB5D820FED5E67345B9992458" },
+    // 0.1.45: comments about how a value was found reworded; these hashes are the copies dev databases applied before that.
+    { "2026_12_13_53_world_forever_mapping_the_way_forward.sql", "95DE6104D26BBC6ED8737C5E8576D21EBC98BE10" },
+    { "2026_12_20_16_world_forever_player_quest_reports_alonso_rokalim_toxins.sql", "DC1514AF6CA8E2D0DC46F43D85D8E0DE0D817FF1" },
+    { "2026_12_20_19_world_forever_apprentice_riding_option_paladin_warlock.sql", "B1EE025CA2BF0AFFFC9A85D23B58BB5A17739FAD" },
+    { "2026_12_20_82_world_forever_hyjal_summit_way_in_client_swirl.sql", "8E5F13916CD4F518A2F8311DBA934059A706BE5F" },
+    { "2026_12_20_83_world_forever_safe_loc_facing_degrees.sql", "221653F05F92AE92704B2FD8A50CBEA27C73CD6B" },
+    { "2026_12_21_55_world_forever_teldrassil_lashers_rares_live_pins.sql", "4BF9F11443A1B5EA8ABFF85350F9F52DFDAB5B6B" },
+    { "2026_12_21_57_world_forever_escaping_banethil_escort.sql", "B2BA1FC581395171C3E322C26DE7135FA6A9C008" },
+    { "2026_12_21_70_world_forever_barkskin_burrow_live_spots.sql", "4B1374C03757D7791E5173A480F92F2009A1F71D" },
+    { "2026_12_21_71_world_forever_rathiril_sits_in_his_chair.sql", "6EA9D1A924B85A0C7674BCF37EE326E3343B63E1" },
+    { "2026_12_21_72_world_forever_stv_quest_map_points.sql", "EA894D4217FE8AD47CEC964331CD7C13843E1F34" },
+    { "2026_12_21_79_world_forever_quest_poi_keeshan_olgra_yelmak.sql", "9D5A69CD5F2031B96CDDE00CAA33CD56F607EE85" },
+    { "2026_12_21_90_world_forever_fork_quest_and_object_fixes.sql", "437D7DAD4480154FDBB691FA47544AF416515E56" },
+    { "2026_12_22_50_world_forever_kinweelay_chain_gelman_trainer.sql", "A216F0ED20E323D94AEF2207E28A32092A7176BA" },
+    { "2026_12_22_51_world_forever_image_of_archmage_modera_hologram.sql", "1789C99DE5DD070B82A932AB1D7CAF76E911B3F9" },
+    { "2026_12_22_52_world_forever_library_books_live_spots.sql", "0F748EA15608C064554499042EB202E0892E2875" },
+    { "2026_12_23_80_world_forever_dalaran_tele_and_ground_heights.sql", "1E1307C25D43955D3D0992026C1EC663D0B14D2E" },
+    { "2026_12_23_83_world_forever_city_of_dalaran_exit.sql", "E137DCC30B0E7D82D7A80174889321E4ABC6C8C3" },
+    { "2026_12_25_00_world_forever_tele_dalaran_on_the_city.sql", "3F98FB0DEADAE172DE1582E2DE11ED1B9692A7D1" },
+    { "2026_12_25_21_world_forever_open_world_npc_fixes_1225.sql", "7677ABE0B5ECCCD3D10DD1952DA8494F65DECD5B" },
+    { "2026_12_25_22_world_forever_open_world_repair_bot_vanilla_fixes.sql", "CE74A2E5DAE6F3D25C9D18EAB9CE7599361212F2" },
+    { "2026_12_25_23_world_forever_open_world_restore_doubles.sql", "4BAC968A9934E5909C3F5683D4E77F5887188CAD" },
+    { "2026_12_25_24_world_forever_open_world_combat_live_1225.sql", "55CAB20253CBF08E5F627053CEC5309FB9A4712C" },
+    { "2026_12_25_25_world_forever_open_world_combat_live_31_50.sql", "92C0C033FB5AFD665627CEAF82986EB58B462D47" },
+    { "2026_12_25_26_world_forever_open_world_combat_live_51_60.sql", "937B32A2F2D37F04B989E0B2DDA4D54A0B8212E5" },
+    { "2026_12_25_41_world_classic_alterac_valley_creature_health.sql", "0A32AF60FAC64BB34B2ED4286D23C35FB975F49C" },
+    { "2026_12_25_71_world_classic_dungeon_casts_live.sql", "4CC76A4566CE3246B8DF5B6E691DB6E55062A235" },
+    { "2026_12_26_17_world_forever_hyjal_summit_jereman_quests_1225.sql", "D0ED55D2E87ACE2F410CB3CED262801A6595790B" },
+    { "2026_12_26_32_world_forever_talking_npcs_live.sql", "439EC3967786D5EEBDF001FC95F11883AAA454E6" },
+    { "2026_12_26_62_world_classic_ghost_run_back.sql", "E901BD611248F351B3532A7392FE92449928FA19" },
 };
 
 bool IsCommentOnlyEdit(std::string const& fileName, std::string const& storedHash)
@@ -448,6 +491,34 @@ UpdateResult UpdateFetcher::Update(bool const redundancyChecks,
 
         if (mode == MODE_APPLY)
             ++importedUpdates;
+    }
+
+    // Classic 1.60 fork: without any archived include directory (the player packages leave out sql/old) every archived update the
+    // base dump recorded looked missing: about 10,000 warning lines and a "Cleanup is disabled" error at every start. Those entries
+    // are left as they are (never deleted, so a checkout with sql/old still knows them) and counted in one line.
+    {
+        bool anyArchivedDirectory = false;
+        for (DirectoryEntry const& directory : ReceiveIncludedDirectories())
+            if (directory.state == ARCHIVED)
+                anyArchivedDirectory = true;
+
+        if (!anyArchivedDirectory)
+        {
+            size_t notShipped = 0;
+            for (auto itr = applied.begin(); itr != applied.end();)
+            {
+                if (itr->second.state == ARCHIVED)
+                {
+                    itr = applied.erase(itr);
+                    ++notShipped;
+                }
+                else
+                    ++itr;
+            }
+            if (notShipped)
+                TC_LOG_INFO("sql.updates", ">> {} archived updates are recorded as applied; their folder (sql/old) is not part of this "
+                    "package, so they are left as they are.", notShipped);
+        }
     }
 
     // Cleanup up orphaned entries (if enabled)

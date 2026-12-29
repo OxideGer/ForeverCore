@@ -7,22 +7,17 @@
 
 -- 1. Nythus. Emerald Lightning, Unstable Dream and the brambles that can be killed are new; Crushing Brambles hit the tank only
 --    before, now up to five players. Dreamless Waking (row 22, a fixed 82 s) now follows from the end of Unstable Dream.
---    Not included, no time or trigger known: Rootbound Agony 1270257, Anguished Outburst 1271091.
--- 2. Stillwind. Multi-Shot twice and Howling Wind twice in each 92.3 s. Freezing Arrow 1288850 and Enrage 1288972 are not
---    included: neither was seen in the kill.
-DELETE FROM `smart_scripts` WHERE `source_type` = 0 AND ((`entryorguid` = 250078 AND `id` BETWEEN 20 AND 24) OR (`entryorguid` = 250074 AND (`id` = 21 OR `id` BETWEEN 23 AND 27)));
+--    Rootbound Agony and the end of the fight at 10% stay as in 2026_12_20_88 (rows 25-33). Not included, no time or trigger
+--    known: Anguished Outburst 1271091.
+-- 2. Stillwind is fought by the boss script of 2026_12_20_87 (no smart rows). Here he gets the whirlwinds and the yell of Howling
+--    Wind, both seen in the kill.
+DELETE FROM `smart_scripts` WHERE `source_type` = 0 AND (`entryorguid` = 250074 OR (`entryorguid` = 250078 AND `id` BETWEEN 20 AND 24));
 INSERT INTO `smart_scripts` (`entryorguid`,`source_type`,`id`,`link`,`Difficulties`,`event_type`,`event_phase_mask`,`event_chance`,`event_flags`,`event_param1`,`event_param2`,`event_param3`,`event_param4`,`event_param5`,`event_param_string`,`action_type`,`action_param1`,`action_param2`,`action_param3`,`action_param4`,`action_param5`,`action_param6`,`action_param7`,`action_param_string`,`target_type`,`target_param1`,`target_param2`,`target_param3`,`target_param4`,`target_param_string`,`target_x`,`target_y`,`target_z`,`target_o`,`comment`) VALUES
 (250078,0,20,0,'',0,0,100,0,13000,13000,17000,18000,0,'',11,1315237,0,0,0,0,0,0,'',2,0,0,0,0,'',0,0,0,0,'Nythus the Dreambound - Breath of Decay (90 degree cone) at victim (video)'),
 (250078,0,21,0,'',0,0,100,0,31000,31000,52000,52000,0,'',11,1270998,2,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Nythus the Dreambound - Crushing Brambles on up to five players (video)'),
 (250078,0,22,0,'',0,0,100,0,9000,9000,14500,16000,0,'',11,1296416,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Nythus the Dreambound - Emerald Lightning (video)'),
 (250078,0,23,0,'',0,0,100,1,51600,51600,0,0,0,'',11,1270643,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Nythus the Dreambound - Unstable Dream, once (video)'),
-(250078,0,24,0,'',5,0,100,0,10000,10000,1,0,0,'',1,1,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Nythus the Dreambound - Killed a player - Say (trigger INFERRED: heard after deaths)'),
-(250074,0,21,0,'',0,0,100,0,9000,9000,92300,92300,0,'',11,1288961,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Tracker Stillwind - First Multi-Shot of the cycle, channelled cone (video, DBM)'),
-(250074,0,23,0,'',0,0,100,0,29600,29600,92300,92300,0,'',11,1288961,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Tracker Stillwind - Second Multi-Shot of the cycle, channelled cone (video, DBM)'),
-(250074,0,24,25,'',0,0,100,0,54000,54000,92300,92300,0,'',11,1285990,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Tracker Stillwind - First Howling Wind of the cycle (video)'),
-(250074,0,25,0,'',61,0,100,0,0,0,0,0,0,'',1,0,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Tracker Stillwind - Howling Wind - Say'),
-(250074,0,26,27,'',0,0,100,0,84000,84000,92300,92300,0,'',11,1285990,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Tracker Stillwind - Second Howling Wind of the cycle (video)'),
-(250074,0,27,0,'',61,0,100,0,0,0,0,0,0,'',1,0,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Tracker Stillwind - Howling Wind - Say');
+(250078,0,24,0,'',5,0,100,0,10000,10000,1,0,0,'',1,1,0,0,0,0,0,0,'',1,0,0,0,0,'',0,0,0,0,'Nythus the Dreambound - Killed a player - Say (trigger INFERRED: heard after deaths)');
 
 DELETE FROM `creature_text` WHERE `CreatureID` IN (250074,250078);
 INSERT INTO `creature_text` (`CreatureID`,`GroupID`,`ID`,`Text`,`Type`,`Language`,`Probability`,`Emote`,`Duration`,`Sound`,`SoundPlayType`,`BroadcastTextId`,`TextRange`,`comment`) VALUES
@@ -57,14 +52,14 @@ INSERT INTO `creature_classic_level` (`entry`,`level_min`,`level_max`) VALUES
 
 -- Area triggers: the field of Unstable Dream (40741, aura 1270810 on players inside; 60 yd INFERRED, in the video every raider
 -- has it) and Stillwind's whirlwinds (41972, 4 yd INFERRED).
-DELETE FROM `areatrigger_template` WHERE `Id` IN (48181915,48181916) AND `IsCustom` = 1;
+DELETE FROM `areatrigger_template` WHERE `Id` IN (48181919,48181920) AND `IsCustom` = 1;
 INSERT INTO `areatrigger_template` (`Id`, `IsCustom`, `Flags`, `ActionSetId`, `ActionSetFlags`, `VerifiedBuild`) VALUES
-(48181915, 1, 0, 0, 0, 0),
-(48181916, 1, 0, 0, 0, 0);
+(48181919, 1, 0, 0, 0, 0),
+(48181920, 1, 0, 0, 0, 0);
 DELETE FROM `areatrigger_create_properties` WHERE `Id` IN (40741,41972) AND `IsCustom` = 0;
 INSERT INTO `areatrigger_create_properties` (`Id`, `IsCustom`, `AreaTriggerId`, `IsAreatriggerCustom`, `AnimId`, `AnimKitId`, `Speed`, `Shape`, `ShapeData0`, `ShapeData1`, `ScriptName`, `VerifiedBuild`) VALUES
-(40741, 0, 48181915, 1, -1, -1, 0, 0, 60, 60, 'classic_at_hyjal_fight_ground', 0) /* Unstable Dream 1270643 */,
-(41972, 0, 48181916, 1, -1, -1, 0, 0, 4, 4, 'classic_at_hyjal_howling_wind', 0) /* Howling Wind 1286358 */;
+(40741, 0, 48181919, 1, -1, -1, 0, 0, 60, 60, 'classic_at_hyjal_fight_ground', 0) /* Unstable Dream 1270643 */,
+(41972, 0, 48181920, 1, -1, -1, 0, 0, 4, 4, 'classic_at_hyjal_howling_wind', 0) /* Howling Wind 1286358 */;
 
 -- Spell scripts. 1269767 and 1269532 (the Wild King, script since 17 Dec 2026) had no row, so the Silken Tomb brought no web to
 -- kill and Assimilation did not heal him.

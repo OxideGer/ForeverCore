@@ -16,14 +16,18 @@
  */
 
 #include "cascfile.h"
+#include "ToolStatus.h"
 #include <CascLib.h>
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 CASCFile::CASCFile(std::shared_ptr<CASC::Storage const> casc, const char* filename, bool warnNoExist /*= true*/) :
     eof(false),
     buffer(nullptr),
     pointer(0),
-    size(0)
+    size(0),
+    name(filename)
 {
     std::unique_ptr<CASC::File> file(casc->OpenFile(filename, CASC_LOCALE_ALL_WOW, false));
     if (!file)
@@ -41,7 +45,8 @@ CASCFile::CASCFile(std::shared_ptr<CASC::Storage const> casc, uint32 fileDataId,
     eof(false),
     buffer(nullptr),
     pointer(0),
-    size(0)
+    size(0),
+    name(description)
 {
     std::unique_ptr<CASC::File> file(casc->OpenFile(fileDataId, CASC_LOCALE_ALL_WOW, false));
     if (!file)
@@ -71,41 +76,72 @@ void CASCFile::init(CASC::File* file, const char* description)
     buffer = new char[size];
     if (!file->ReadFile(buffer, size, &read) || size != read)
     {
-        fprintf(stderr, "Can't read %s, size=%u read=%u: %s\n", description, uint32(size), uint32(read), CASC::HumanReadableCASCError(GetCascError()));
+        // Files of content that is not released yet are encrypted, that is not damage
+        uint32 const error = GetCascError();
+        fprintf(stderr, "Can't read %s, size=%u read=%u: %s\n", description, uint32(size), uint32(read), CASC::HumanReadableCASCError(error));
+        if (error != ERROR_FILE_ENCRYPTED)
+            Trinity::ToolStatus::SkipFile(description, CASC::HumanReadableCASCError(error));
         eof = true;
         return;
     }
+
+    eof = !size;
 }
 
 size_t CASCFile::read(void* dest, size_t bytes)
 {
-    if (eof)
-        return 0;
-
-    size_t rpos = pointer + bytes;
-    if (rpos > size)
+    if (eof || !bytes)
     {
-        bytes = size - pointer;
+        if (bytes)
+            memset(dest, 0, bytes);
+        return 0;
+    }
+
+    if (bytes > size - pointer)
+    {
+        // Callers do not check how much they got: what the file does not have is 0, not memory that was never set
+        size_t const available = size - pointer;
+        memset(static_cast<char*>(dest) + available, 0, bytes - available);
+        bytes = available;
         eof = true;
     }
 
     memcpy(dest, &(buffer[pointer]), bytes);
 
-    pointer = rpos;
+    pointer += bytes;
 
     return bytes;
 }
 
-void CASCFile::seek(int offset)
+void CASCFile::seek(size_t offset)
 {
-    pointer = offset;
+    pointer = std::min(offset, size);
     eof = (pointer >= size);
 }
 
-void CASCFile::seekRelative(int offset)
+void CASCFile::seekRelative(size_t offset)
 {
-    pointer += offset;
-    eof = (pointer >= size);
+    seek(offset > size - pointer ? size : pointer + offset);
+}
+
+bool CASCFile::readChunkHeader(char (&fourcc)[4], uint32& chunkSize)
+{
+    if (eof || size - pointer < sizeof(fourcc) + sizeof(chunkSize))
+    {
+        eof = true;
+        return false;
+    }
+
+    read(fourcc, sizeof(fourcc));
+    read(&chunkSize, sizeof(chunkSize));
+    std::ranges::reverse(fourcc);
+
+    if (chunkSize > size - pointer)
+    {
+        Trinity::ToolStatus::SkipFile(name, "a chunk runs past the end of the file, only the part before it is used");
+        chunkSize = uint32(size - pointer);
+    }
+    return true;
 }
 
 void CASCFile::close()

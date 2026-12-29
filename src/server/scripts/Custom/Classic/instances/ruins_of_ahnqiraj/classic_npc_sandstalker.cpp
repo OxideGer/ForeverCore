@@ -107,7 +107,7 @@ struct classic_npc_sandstalker : public ScriptedAI
 
     void UpdateAI(uint32 uiDiff) override
     {
-        if (!me->IsInCombat())
+        if (!me->IsInCombat() && me->IsVisible())
             EnterVanish();
 
         if (!UpdateVictim())

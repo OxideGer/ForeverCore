@@ -1,0 +1,10 @@
+-- WoW Forever: Dustwallow Marsh, the Noxious Reaver 4347 (13) and Noxious Shredder 4348 (30) spawns go. Neither is on live: the
+-- live captures never show one (6 of the Shredder spots were watched, 3 sessions, where live shows Withervine, Darkfang and
+-- Swamp Oozes) and EG Link has never recorded either in any build. VMaNGOS 1.12 doesn't spawn them either (they are retail data
+-- from TDB). Nothing hangs on them: no quest objective, quest item, quest giver or reputation. Noxious Flayer 4346 and
+-- Bubbling Swamp Ooze 4394 stay, because VMaNGOS spawns them in Dustwallow. Where a removed spawn was one choice of a VMaNGOS
+-- inline pool, the pool keeps its other members. Guarded on guid + entry. Undo: ow4-1225-UNDO-2026_12_28_52.sql (library).
+-- Safe to run again.
+DELETE FROM `spawn_group` WHERE `spawnType`=0 AND `spawnId` IN (SELECT `guid` FROM `creature` WHERE `guid` IN (434700,434701,434702,434703,434704,434705,434706,434707,434708,434709,434710,434711,434712,434800,434801,434802,434803,434804,434805,434806,434807,434808,434809,434810,434811,434812,434813,434814,434815,434816,434817,434818,434819,434820,434821,434822,434823,434824,434825,434826,434827,434828,434829) AND `id` IN (4347,4348));
+DELETE FROM `pool_members` WHERE `type`=0 AND `spawnId` IN (SELECT `guid` FROM `creature` WHERE `guid` IN (434700,434701,434702,434703,434704,434705,434706,434707,434708,434709,434710,434711,434712,434800,434801,434802,434803,434804,434805,434806,434807,434808,434809,434810,434811,434812,434813,434814,434815,434816,434817,434818,434819,434820,434821,434822,434823,434824,434825,434826,434827,434828,434829) AND `id` IN (4347,4348));
+DELETE FROM `creature` WHERE `guid` IN (434700,434701,434702,434703,434704,434705,434706,434707,434708,434709,434710,434711,434712,434800,434801,434802,434803,434804,434805,434806,434807,434808,434809,434810,434811,434812,434813,434814,434815,434816,434817,434818,434819,434820,434821,434822,434823,434824,434825,434826,434827,434828,434829) AND `id` IN (4347,4348);

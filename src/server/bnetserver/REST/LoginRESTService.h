@@ -71,6 +71,7 @@ private:
 
     RequestHandlerResult HandlePostLogin(std::shared_ptr<LoginHttpSession> session, HttpRequestContext& context) const;
     RequestHandlerResult HandleAuthenticatorCode(std::shared_ptr<LoginHttpSession> session, HttpRequestContext& context, std::string const& code) const;
+    void CountFailedLogin(LoginHttpSession const& session, std::string_view login, uint32 accountId, uint32 failedLogins) const;
     std::string GetAuthenticatorUrl(LoginHttpSession const& session) const;
     static RequestHandlerResult HandlePostLoginSrpChallenge(std::shared_ptr<LoginHttpSession> session, HttpRequestContext& context);
     RequestHandlerResult HandlePostRefreshLoginTicket(std::shared_ptr<LoginHttpSession> session, HttpRequestContext& context) const;

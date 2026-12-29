@@ -484,7 +484,8 @@ struct classic_boss_gothik : public ScriptedAI
             {
                 if (m_uiSpeechTimer < uiDiff)
                 {
-                    if (HasLessPlayersPerSide(10))
+                    // 10 a side is the rule for a full raid of 40; a smaller raid needs the same share, or it could never fight him
+                    if (HasLessPlayersPerSide(std::min<uint32>(10, me->GetMap()->GetPlayersCountExceptGMs() / 4)))
                     {
                         EnterEvadeMode(EvadeReason::Other);
                         return;

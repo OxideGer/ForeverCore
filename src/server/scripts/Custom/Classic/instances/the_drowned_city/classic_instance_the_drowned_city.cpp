@@ -47,6 +47,7 @@
 #include "SpellInfo.h"
 #include "TemporarySummon.h"
 #include "classic_dungeon_encounter_tracker.h"
+#include "classic_respawn.h"
 #include <list>
 #include <vector>
 
@@ -211,7 +212,8 @@ public:
                         return;
 
                 _primevalSummoned = true;
-                instance->SummonCreature(NPC_TDC_PRIMEVAL, PrimevalSpawn);
+                // Called once: a wipe and a long swim back must not lose it to a grid unload (5 min with nobody near)
+                ClassicKeepEventSummonLoaded(instance->SummonCreature(NPC_TDC_PRIMEVAL, PrimevalSpawn));
             }
         }
 

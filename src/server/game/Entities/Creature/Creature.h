@@ -149,6 +149,10 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
 
         // Returns true if CREATURE_STATIC_FLAG_SESSILE is set which permanently roots the creature in place
         bool IsSessile() const { return _staticFlags.HasFlag(CREATURE_STATIC_FLAG_SESSILE); }
+
+        // Creature.WoundedSlowdown: run speed rate from low health (1.0 when not slowed); see UpdateWoundedSlowdown
+        float GetWoundedSpeedRate() const;
+        void UpdateWoundedSlowdown();
         void SetSessile(bool sessile);
 
         // Enables or disables gravity and root movement flags depending on wether CREATURE_STATIC_FLAG_SESSILE is set or not
@@ -363,6 +367,8 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         time_t const& GetRespawnTime() const { return m_respawnTime; }
         time_t GetRespawnTimeEx() const;
         void SetRespawnTime(uint32 respawn);
+        // Instance.PersistRaidTrash: dead until the raid's lockout resets (InstanceMap keeps what died before the first boss kill)
+        void KeepDeadUntilLockoutReset() { m_respawnTime = std::numeric_limits<time_t>::max(); }
         void Respawn(bool force = false);
         void SaveRespawnTime(uint32 forceDelay = 0);
 
@@ -382,6 +388,9 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         bool hasInvolvedQuest(uint32 quest_id)  const override;
 
         bool CanRegenerateHealth() const { return !_staticFlags.HasFlag(CREATURE_STATIC_FLAG_5_NO_HEALTH_REGEN) && _regenerateHealth; }
+        // Classic 1.60 (vanilla, as VMaNGOS): paying mana stops a creature's mana regeneration for five seconds (Spell::TakePower)
+        void SetLastManaUse();
+        bool IsUnderLastManaUseEffect() const;
         void SetRegenerateHealth(bool value) { _staticFlags.ApplyFlag(CREATURE_STATIC_FLAG_5_NO_HEALTH_REGEN, !value); }
         virtual uint8 GetPetAutoSpellSize() const;
         virtual uint32 GetPetAutoSpellOnPos(uint8 pos) const;
@@ -545,6 +554,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         bool m_ignoreCorpseDecayRatio;
         float m_wanderDistance;
         uint32 m_boundaryCheckTime;                         // (msecs) remaining time for next evade boundary check
+        uint32 m_classicCallForHelpTimer;                   // (msecs) remaining time for next classic call for help (creature_classic_call_for_help)
 
         ReactStates m_reactState;                           // for AI, not charmInfo
         void RegenerateHealth();
@@ -580,6 +590,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         uint16 m_LootMode;                                  // Bitmask (default: LOOT_MODE_DEFAULT) that determines what loot will be lootable
 
         CreatureStaticFlagsHolder _staticFlags;
+        uint8 _woundedSlowdownBand = 0; // 0 none, 1 under 16 %, 2 under 11 %, 3 under 6 % health
 
         bool IsInvisibleDueToDespawn(WorldObject const* seer) const override;
         bool CanAlwaysSee(WorldObject const* obj) const override;
@@ -624,6 +635,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         uint32 _gossipMenuId;
         Optional<uint32> _trainerId;
         float _sparringHealthPct;
+        uint32 _lastManaUseTime;                            // (game time ms) last mana payment, 0 = none
 };
 
 class TC_GAME_API AssistDelayEvent : public BasicEvent

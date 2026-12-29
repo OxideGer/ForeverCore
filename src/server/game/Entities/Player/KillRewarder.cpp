@@ -68,7 +68,7 @@
  // 4.2.2. Apply auras modifying rewarded XP.
  // 4.2.3. Give XP to player.
  // 4.2.4. If player has pet, reward pet with XP (100% for single player, 50% for group case).
- // 4.3. Give reputation (player must not be on BG).
+ // 4.3. Give reputation (creatures only).
  // 4.4. Give kill credit (player must not be in group, or he must be alive or without corpse).
  // 5. Credit instance encounter.
  // 6. Update guild achievements.
@@ -189,7 +189,7 @@ inline void KillRewarder::_RewardXP(Player* player, float rate)
 
 inline void KillRewarder::_RewardReputation(Player* player, float rate)
 {
-    // 4.3. Give reputation (player must not be on BG).
+    // 4.3. Give reputation (creatures only).
     // Even dead players and corpses are rewarded.
     player->RewardReputation(_victim, rate);
 }
@@ -220,7 +220,7 @@ void KillRewarder::_RewardPlayer(Player* player, bool isDungeon)
         player->KilledPlayerCredit(_victim->GetGUID());
 
     // Give XP only in PvE or in battlegrounds (battleground kill XP needs Battleground.GiveXPForKills).
-    // Give reputation and kill credit only in PvE.
+    // Give reputation and kill credit only for creatures.
     if (!_isPvP || (_isBattleGround && sWorld->getBoolConfig(CONFIG_BG_XP_FOR_KILL)))
     {
         float const rate = player->GetGroup() ?
@@ -242,10 +242,11 @@ void KillRewarder::_RewardPlayer(Player* player, bool isDungeon)
             }
             _RewardXP(player, xpRate);
         }
-        if (!_isBattleGround)
+        if (!_isPvP)
         {
-            // If killer is in dungeon then all members receive full reputation at kill.
-            _RewardReputation(player, isDungeon ? 1.0f : rate);
+            // If killer is in dungeon or battleground then all members receive full reputation at kill (Alterac Valley on the
+            // official realm: 10 for each soldier of the other army, in a raid group of 40).
+            _RewardReputation(player, isDungeon || _isBattleGround ? 1.0f : rate);
             _RewardKillCredit(player);
         }
     }
@@ -261,8 +262,8 @@ void KillRewarder::_RewardGroup(Group const* group, Player const* killer)
             _InitXP(_maxNotGrayMember, killer);
         // To avoid unnecessary calculations and calls,
         // proceed only if XP is not ZERO or player is not on battleground
-        // (battleground rewards only XP, that's why).
-        if (!_isBattleGround || _xp)
+        // (a player killed in a battleground rewards only XP, that's why).
+        if (!_isBattleGround || !_isPvP || _xp)
         {
             bool const isDungeon = !_isPvP && sMapStore.LookupEntry(killer->GetMapId())->IsDungeon();
             if (!_isBattleGround)
@@ -307,8 +308,8 @@ void KillRewarder::Reward()
             _InitXP(killer, killer);
             // To avoid unnecessary calculations and calls,
             // proceed only if XP is not ZERO or player is not on battleground
-            // (battleground rewards only XP, that's why).
-            if (!_isBattleGround || _xp)
+            // (a player killed in a battleground rewards only XP, that's why).
+            if (!_isBattleGround || !_isPvP || _xp)
                 // 3.2.2. Reward killer.
                 _RewardPlayer(killer, false);
         }

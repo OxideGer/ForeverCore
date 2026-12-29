@@ -25,6 +25,9 @@
 //   IN_PROGRESS     while any tracked creature of a boss is alive and engaged (polled once per second)
 //   FAIL + NOT_STARTED when that boss is no longer engaged without being killed (wipe / evade / despawn)
 //   DONE            when a required creature of the boss dies and no other required creature of it is alive
+// With ClassicDungeonWipeReset::WholeEncounter (the Forever raids) a wipe also brings back every dead spawn of the boss, as live
+// resets the whole encounter: a pair wiped with one of them dead comes back complete. The vanilla dungeons keep the 1.12 way
+// (KeepDead): a member killed in a failed try stays dead.
 // Group encounters (The Lost Dwarves, The Seven, ...) list several entries under one boss id; creatures that only
 // start an encounter (Sneed's Shredder, Gyth, ...) are flagged EngageOnly and do not have to die.
 //
@@ -33,8 +36,10 @@
 
 #include "Creature.h"
 #include "InstanceScript.h"
+#include "Log.h"
 #include "Map.h"
 #include "ObjectGuid.h"
+#include "classic_respawn.h"
 #include <span>
 #include <vector>
 
@@ -42,6 +47,12 @@ enum ClassicDungeonBossFlags : uint8
 {
     CLASSIC_DUNGEON_BOSS_REQUIRED    = 0,   // must die for the encounter to be DONE
     CLASSIC_DUNGEON_BOSS_ENGAGE_ONLY = 1    // only starts the encounter (mount / bodyguard / vehicle)
+};
+
+enum class ClassicDungeonWipeReset : uint8
+{
+    KeepDead,           // a member killed in a failed try stays dead (1.12 dungeons)
+    WholeEncounter      // a wipe brings every dead spawn of the encounter back (live raids)
 };
 
 struct ClassicDungeonBossEntry
@@ -54,8 +65,9 @@ struct ClassicDungeonBossEntry
 class ClassicDungeonEncounterTracker
 {
 public:
-    ClassicDungeonEncounterTracker(InstanceScript& script, std::span<ClassicDungeonBossEntry const> entries)
-        : _script(script), _entries(entries) { }
+    ClassicDungeonEncounterTracker(InstanceScript& script, std::span<ClassicDungeonBossEntry const> entries,
+        ClassicDungeonWipeReset wipeReset = ClassicDungeonWipeReset::KeepDead)
+        : _script(script), _entries(entries), _wipeReset(wipeReset) { }
 
     void OnCreatureCreate(Creature* creature)
     {
@@ -149,6 +161,8 @@ public:
             {
                 _script.SetBossState(bossId, FAIL);
                 _script.SetBossState(bossId, NOT_STARTED);
+                if (_wipeReset == ClassicDungeonWipeReset::WholeEncounter)
+                    RespawnDeadMembers(bossId);
             }
         }
     }
@@ -161,6 +175,18 @@ private:
         uint8 Flags;
     };
 
+    // Summons are not spawns and are left to their scripts. A corpse that already left the map comes back from its respawn entry.
+    void RespawnDeadMembers(uint32 bossId)
+    {
+        std::vector<uint32> entries;
+        for (ClassicDungeonBossEntry const& bossEntry : _entries)
+            if (bossEntry.BossId == bossId)
+                entries.push_back(bossEntry.Entry);
+
+        if (uint32 count = ClassicRespawnDeadSpawns(_script.instance, entries))
+            TC_LOG_INFO("scripts", "[encounter] instance {} boss {} wiped: {} dead member(s) respawned", _script.instance->GetInstanceId(), bossId, count);
+    }
+
     ClassicDungeonBossEntry const* FindEntry(uint32 entry) const
     {
         for (ClassicDungeonBossEntry const& bossEntry : _entries)
@@ -171,6 +197,7 @@ private:
 
     InstanceScript& _script;
     std::span<ClassicDungeonBossEntry const> _entries;
+    ClassicDungeonWipeReset _wipeReset;
     std::vector<Tracked> _tracked;
     uint32 _checkTimer = 1000;
 };

@@ -94,7 +94,12 @@ void WorldSession::SendClientCacheVersion(uint32 version)
 
 void WorldSession::SendSetTimeZoneInformation()
 {
-    Minutes timezoneOffset = Trinity::Timezone::GetSystemZoneOffset(false);
+    // The client knows only a few zones (Timezone.cpp), so most realms are matched by offset. The standard (winter) offset of
+    // this year: GetSystemZoneOffset(false) took the offset of 1 January 1970, and Britain kept summer time all that year, so
+    // a UK realm was told it is on Paris time and every UK player's "local time" clock read an hour wrong.
+    SystemTimePoint const now = std::chrono::system_clock::now();
+    Minutes timezoneOffset = std::min(Trinity::Timezone::GetSystemZoneOffsetAt(now),
+        Trinity::Timezone::GetSystemZoneOffsetAt(now + std::chrono::days(182)));
     std::string realTimezone = Trinity::Timezone::GetSystemZoneName();
     std::string_view clientSupportedTZ = Trinity::Timezone::FindClosestClientSupportedTimezone(realTimezone, timezoneOffset);
 

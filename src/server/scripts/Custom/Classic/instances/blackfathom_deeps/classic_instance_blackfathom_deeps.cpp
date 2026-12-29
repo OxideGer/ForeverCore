@@ -26,6 +26,7 @@
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "ObjectDefines.h"
 #include "Player.h"
 #include "TemporarySummon.h"
@@ -107,7 +108,7 @@ constexpr uint32 CBFD_SPELL_SUMMONED_DEMON_VISUAL = 7741;
 
 constexpr std::array<char const*, CBFD_MAX_ENCOUNTER> ClassicBfdEncounterNames =
 {
-    "Kelris", "Shrine", "Aquanis"
+    "Kelris", "Shrine", "Aquanis", "Morridune"
 };
 }
 
@@ -280,6 +281,9 @@ public:
                 case CBFD_TYPE_AQUANIS:
                     SetEnc(CBFD_ENCOUNTER_AQUANIS, data);
                     break;
+                case CBFD_TYPE_MORRIDUNE:
+                    SetEnc(CBFD_ENCOUNTER_MORRIDUNE, data);
+                    break;
                 default:
                     break;
             }
@@ -296,6 +300,8 @@ public:
                     return Enc(CBFD_ENCOUNTER_SHRINE);
                 case CBFD_TYPE_AQUANIS:
                     return Enc(CBFD_ENCOUNTER_AQUANIS);
+                case CBFD_TYPE_MORRIDUNE:
+                    return Enc(CBFD_ENCOUNTER_MORRIDUNE);
                 default:
                     break;
             }
@@ -487,8 +493,55 @@ struct classic_go_fire_of_akumai : public GameObjectAI
     }
 };
 
+/*######
+## at_blackfathom_altar (area trigger 762, Altar of the Deeps)
+######*/
+
+// VMaNGOS world migration 20261129141345 (areatrigger_scripts 762 + generic_scripts 672901): once Aku'mai is dead,
+// the first Alliance player to reach the altar brings out Morridune. He calls out, walks to the altar and offers
+// his tale (his gossip SmartAI then sends the player to Darnassus). Once per instance; he leaves after two minutes.
+// Before this nothing ever spawned him, so Alliance groups had no way to him at all.
+Position const ClassicBfdMorriduneSummonPos = { -860.375f, -468.566f, -33.807f, 5.969f };
+Position const ClassicBfdMorriduneAltarPos  = { -840.416f, -474.876f, -34.052f, 1.902f };
+
+class classic_at_blackfathom_altar : public AreaTriggerScript
+{
+public:
+    classic_at_blackfathom_altar() : AreaTriggerScript("classic_at_blackfathom_altar") { }
+
+    bool OnTrigger(Player* player, AreaTriggerEntry const* /*trigger*/) override
+    {
+        if (!player->IsAlive() || player->GetTeam() != ALLIANCE)
+            return false;
+
+        InstanceScript* instance = player->GetInstanceScript();
+        if (!instance || instance->GetBossState(CBFD_ENC_AKUMAI) != DONE || instance->GetData(CBFD_TYPE_MORRIDUNE) == DONE)
+            return false;
+
+        // set before the summon: two players stepping in at once must not bring him out twice
+        instance->SetData(CBFD_TYPE_MORRIDUNE, DONE);
+
+        TempSummon* morridune = player->SummonCreature(CBFD_NPC_MORRIDUNE, ClassicBfdMorriduneSummonPos, TEMPSUMMON_TIMED_DESPAWN, 2min);
+        if (!morridune)
+            return false;
+
+        morridune->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
+        if (morridune->IsAIEnabled())
+            morridune->AI()->Talk(0);   // BroadcastText 2848: "Aku'mai is dead! At last, I can leave this wretched place."
+        morridune->SetWalk(true);
+        morridune->GetMotionMaster()->MovePoint(1, ClassicBfdMorriduneAltarPos, true, ClassicBfdMorriduneAltarPos.GetOrientation());
+        morridune->m_Events.AddEventAtOffset([morridune]()
+        {
+            if (morridune->IsAlive() && morridune->IsAIEnabled())
+                morridune->AI()->Talk(1);   // BroadcastText 2849: "Speak with me to hear my tale."
+        }, 10s);
+        return true;
+    }
+};
+
 void AddSC_classic_instance_blackfathom_deeps()
 {
     new classic_instance_blackfathom_deeps();
     RegisterGameObjectAI(classic_go_fire_of_akumai);
+    new classic_at_blackfathom_altar();
 }

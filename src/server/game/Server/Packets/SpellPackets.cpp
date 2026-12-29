@@ -1125,6 +1125,34 @@ void UpdateAuraVisual::Read()
     _worldPacket >> TargetGUID;
 }
 
+WorldPacket const* ResumeCast::Write()
+{
+    _worldPacket << CasterGUID;
+    _worldPacket << Visual;
+    _worldPacket << CastID;
+    _worldPacket << Target;
+    _worldPacket << int32(SpellID);
+
+    return &_worldPacket;
+}
+
+WorldPacket const* ResumeCastBar::Write()
+{
+    _worldPacket << Guid;
+    _worldPacket << Target;
+    _worldPacket << int32(SpellID);
+    _worldPacket << Visual;
+    _worldPacket << uint32(TimeRemaining);
+    _worldPacket << uint32(TotalTime);
+    _worldPacket << OptionalInit(InterruptImmunities);
+    _worldPacket.FlushBits();
+
+    if (InterruptImmunities)
+        _worldPacket << *InterruptImmunities;
+
+    return &_worldPacket;
+}
+
 WorldPacket const* SpellDelayed::Write()
 {
     _worldPacket << Caster;

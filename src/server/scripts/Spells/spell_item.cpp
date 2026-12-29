@@ -23,6 +23,7 @@
 
 #include "ScriptMgr.h"
 #include "Battleground.h"
+#include "ClassicEngineering.h"
 #include "CommonPredicates.h"
 #include "Containers.h"
 #include "Creature.h"
@@ -705,7 +706,7 @@ class spell_item_goblin_bomb_dispenser : public SpellScript
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
         if (Item* item = GetCastItem())
-            GetCaster()->CastSpell(GetCaster(), roll_chance(95) ? SPELL_SUMMON_GOBLIN_BOMB : SPELL_MALFUNCTION_EXPLOSION, item);
+            GetCaster()->CastSpell(GetCaster(), ClassicEngineering::RollFailure(GetCaster(), 5.0f) ? SPELL_MALFUNCTION_EXPLOSION : SPELL_SUMMON_GOBLIN_BOMB, item);
     }
 
     void Register() override
@@ -767,7 +768,7 @@ class spell_item_defibrillate : public SpellScriptLoader
 
             void HandleScript(SpellEffIndex effIndex)
             {
-                if (roll_chance(_chance))
+                if (ClassicEngineering::RollFailure(GetCaster(), _chance))
                 {
                     PreventHitDefaultEffect(effIndex);
                     if (_failSpell)
@@ -1219,6 +1220,11 @@ class spell_item_harm_prevention_belt : public AuraScript
         return ValidateSpellInfo({ SPELL_FORCEFIELD_COLLAPSE });
     }
 
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        return !ClassicEngineering::IsFailurePrevented(GetTarget());
+    }
+
     void HandleProc(ProcEventInfo& /*eventInfo*/)
     {
         GetTarget()->CastSpell(nullptr, SPELL_FORCEFIELD_COLLAPSE, true);
@@ -1226,6 +1232,7 @@ class spell_item_harm_prevention_belt : public AuraScript
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_item_harm_prevention_belt::CheckProc);
         OnProc += AuraProcFn(spell_item_harm_prevention_belt::HandleProc);
     }
 };
@@ -1568,6 +1575,9 @@ class spell_item_net_o_matic : public SpellScript
         {
             uint32 spellId = SPELL_NET_O_MATIC_TRIGGERED3;
             uint32 roll = urand(0, 99);
+            if (roll < 4 && ClassicEngineering::IsFailurePrevented(GetCaster()))
+                roll = 99;
+
             if (roll < 2)                            // 2% for 30 sec self root (off-like chance unknown)
                 spellId = SPELL_NET_O_MATIC_TRIGGERED1;
             else if (roll < 4)                       // 2% for 20 sec root, charge to target (off-like chance unknown)
@@ -1916,6 +1926,8 @@ class spell_item_dimensional_ripper_everlook : public SpellScript
             return;
 
         Unit* caster = GetCaster();
+        if (ClassicEngineering::IsFailurePrevented(caster))
+            return;
 
         if (r < 100)                              // 4/12 evil twin
             caster->CastSpell(caster, SPELL_EVIL_TWIN, true);
@@ -3755,6 +3767,9 @@ class spell_item_universal_remote : public SpellScript
         if (Unit* target = GetHitUnit())
         {
             uint8 chance = urand(0, 99);
+            if (chance < 25 && ClassicEngineering::IsFailurePrevented(GetCaster()))
+                chance = 99;
+
             if (chance < 15)
                 GetCaster()->CastSpell(target, SPELL_TARGET_LOCK, GetCastItem());
             else if (chance < 25)

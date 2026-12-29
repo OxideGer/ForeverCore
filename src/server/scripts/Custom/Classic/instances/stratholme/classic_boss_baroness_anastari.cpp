@@ -118,18 +118,22 @@ struct classic_boss_baroness_anastari : public ScriptedAI
         {
             if (CheckPossess_Timer < diff)
             {
-                if (Unit* pTarget = ObjectAccessor::GetUnit(*me, PossessedPlayerGuid))
                 {
-                    if (pTarget->GetHealthPct() < 25.0f || !pTarget->HasAura(SPELL_ANASTARI_POSSESS))
+                    // a possessed player who logs off or leaves ends it too, or she would stay hidden and unhurt for good
+                    Unit* pTarget = ObjectAccessor::GetUnit(*me, PossessedPlayerGuid);
+                    if (!pTarget || pTarget->GetHealthPct() < 25.0f || !pTarget->HasAura(SPELL_ANASTARI_POSSESS))
                     {
-                        pTarget->RemoveAurasDueToSpell(SPELL_ANASTARI_POSSESS);
-                        pTarget->RestoreFaction();
+                        if (pTarget)
+                        {
+                            pTarget->RemoveAurasDueToSpell(SPELL_ANASTARI_POSSESS);
+                            pTarget->RestoreFaction();
+                        }
 
                         /** Teleport the banshee to his old position */
                         me->NearTeleportTo(old_Position.x, old_Position.y, old_Position.z, 0.0f);
 
                         /** Set the player health back to its old state unless their party members killed them, whoops! */
-                        if (pTarget->IsAlive())
+                        if (pTarget && pTarget->IsAlive())
                             pTarget->SetHealth(pTarget->CountPctFromMaxHealth(PlayerHealth));
 
                         me->SetVisible(true);
@@ -145,13 +149,15 @@ struct classic_boss_baroness_anastari : public ScriptedAI
                                     me->SetInCombatWith(pTarg);
                             }
                         }
-                        me->Attack(pTarget, false);
+                        if (pTarget)
+                            me->Attack(pTarget, false);
 
                         if (DoCast(me, SPELL_ANASTARI_SILENCE) == SPELL_CAST_OK)
                             Silence_Timer = 13000;
 
                         Possess_Timer = urand(13000, 18000);
                         Possessed = false;
+                        Position_memorized = false;         // the next victim has a place and health of its own
                     }
                 }
                 CheckPossess_Timer = 1000;

@@ -50,7 +50,7 @@ namespace ClassicRage
     // speed, not the damage: 3.5 per second of speed for one-handers (and unarmed / forms), 4.5 for two-handers, the same at every
     // level and for any damage. A critical hit gives exactly twice that, a glancing blow the normal amount, an off-hand swing half
     // of it (3.5 x the off-hand weapon's speed / 2), and a miss, dodge or parry gives nothing. Rage from damage taken is not in that
-    // packet, so it keeps the 1.12 formula.
+    // packet: see ForeverDamageTakenRage below.
 
     // Rage points for one swing that landed. perSpeed: rage per second of weapon speed for this weapon. bonusPct: Dual Wield
     // Specialization's off-hand bonus (0 for other swings).
@@ -62,6 +62,30 @@ namespace ClassicRage
         if (crit)
             rage *= 2.0f;
         return rage * (1.0f + bonusPct / 100.0f);
+    }
+
+    // WoW Forever, rage from damage taken (combat logs of protection warriors and a bear; wowsims/forever, MIT, docs/evidence EV-0048,
+    // EV-0052, EV-0118): 2.5 * (1 - assumed armor) * damage / conversion, at the attacker's level. The game assumes this armor in place
+    // of the defender's own, so more armor or a block no longer costs a tank rage.
+    inline float ForeverAssumedArmor(float attackerLevel)
+    {
+        constexpr float ROWS[][2] = { { 38.0f, 0.218f }, { 42.0f, 0.239f }, { 44.0f, 0.31f }, { 46.0f, 0.36f }, { 47.0f, 0.377f },
+            { 50.0f, 0.38f }, { 55.0f, 0.381f }, { 59.0f, 0.38f }, { 63.0f, 0.40f } };
+        constexpr int COUNT = sizeof(ROWS) / sizeof(ROWS[0]);
+        if (attackerLevel <= ROWS[0][0])
+            return ROWS[0][1];
+        for (int i = 1; i < COUNT; ++i)
+            if (attackerLevel <= ROWS[i][0])
+                return ROWS[i - 1][1] + (ROWS[i][1] - ROWS[i - 1][1]) * (attackerLevel - ROWS[i - 1][0]) / (ROWS[i][0] - ROWS[i - 1][0]);
+        return ROWS[COUNT - 1][1];
+    }
+
+    // Rage points for one hit taken. damage: a melee swing before the defender's armor, block and absorbs; a hit of another school or a
+    // tick before resists and absorbs; any other physical hit after armor and block. meleeSwing: a physical white swing, everything else
+    // gives twice its rage. halfRage: the attacker is a creature that uses mana or energy (0.50 to 0.55 of a rage user's in the logs).
+    inline float ForeverDamageTakenRage(float damage, float attackerLevel, bool meleeSwing, bool halfRage)
+    {
+        return 2.5f * (1.0f - ForeverAssumedArmor(attackerLevel)) * damage / Conversion(attackerLevel) * (meleeSwing ? 1.0f : 2.0f) * (halfRage ? 0.5f : 1.0f);
     }
 }
 

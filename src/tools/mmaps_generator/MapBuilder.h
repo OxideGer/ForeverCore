@@ -68,6 +68,10 @@ namespace MMAP
 
             void OnTileDone() override;
 
+            void OnTileFailed(uint32 mapID, uint32 tileX, uint32 tileY, std::string_view reason) override;
+
+            void OnFileWriteFailed(std::string const& fileName) override;
+
         private:
             MapBuilder* m_mapBuilder;
             std::thread m_workerThread;
@@ -147,7 +151,6 @@ namespace MMAP
 
             std::vector<std::unique_ptr<TileBuilder>> m_tileBuilders;
             ProducerConsumerQueue<TileInfo> _queue;
-            std::atomic<bool> _cancelationToken;
     };
 }
 

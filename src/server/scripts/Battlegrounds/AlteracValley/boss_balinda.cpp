@@ -16,17 +16,18 @@
  */
 
 #include "ScriptMgr.h"
-#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 
+// Spells and timers as the official realm's Captain Balinda Stonehearth casts them (live capture 2026-12-11, one whole
+// fight): Fireball back to back, Polymorph about every 17 s, Slow, Arcane Explosion about every 9 s, and Dispel Magic on
+// herself. She has no Water Elemental and no Ice Block there, and neither has the original Alterac Valley script.
 enum Spells
 {
-    SPELL_ARCANE_EXPLOSION                  = 46608,
-    SPELL_CONE_OF_COLD                      = 38384,
-    SPELL_FIREBALL                          = 46988,
-    SPELL_FROSTBOLT                         = 46987,
-    SPELL_SUMMON_WATER_ELEMENTAL            = 45067,
-    SPELL_ICEBLOCK                          = 46604
+    SPELL_FIREBALL                          = 12466,
+    SPELL_POLYMORPH                         = 13323,
+    SPELL_ARCANE_EXPLOSION                  = 13745,
+    SPELL_DISPEL_MAGIC                      = 15090,
+    SPELL_SLOW                              = 19137
 };
 
 enum Texts
@@ -43,77 +44,38 @@ enum Action
 
 enum Events
 {
-    // Balinda
-    EVENT_ARCANE_EXPLOSION = 1,
-    EVENT_CONE_OF_COLD,
-    EVENT_FIREBOLT,
-    EVENT_FROSTBOLT,
-    EVENT_SUMMON_WATER_ELEMENTAL,
-    EVENT_CHECK_RESET,          // Checks if Balinda or the Water Elemental are outside of building.
+    EVENT_FIREBALL = 1,
+    EVENT_POLYMORPH,
+    EVENT_ARCANE_EXPLOSION,
+    EVENT_DISPEL_MAGIC,
+    EVENT_SLOW,
+    EVENT_CHECK_RESET,          // Checks if Balinda is outside of the building.
 };
 
 struct boss_balinda : public ScriptedAI
 {
-    boss_balinda(Creature* creature) : ScriptedAI(creature), summons(me)
-    {
-        Initialize();
-    }
-
-    void Initialize()
-    {
-        WaterElementalGUID.Clear();
-        HasCastIceblock = false;
-    }
+    boss_balinda(Creature* creature) : ScriptedAI(creature) { }
 
     void Reset() override
     {
-        Initialize();
         events.Reset();
-        summons.DespawnAll();
     }
 
     void JustEngagedWith(Unit* /*who*/) override
     {
         Talk(SAY_AGGRO);
-        events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, 5s, 15s);
-        events.ScheduleEvent(EVENT_CONE_OF_COLD, 8s);
-        events.ScheduleEvent(EVENT_FIREBOLT, 1s);
-        events.ScheduleEvent(EVENT_FROSTBOLT, 4s);
-        events.ScheduleEvent(EVENT_SUMMON_WATER_ELEMENTAL, 3s);
+        events.ScheduleEvent(EVENT_DISPEL_MAGIC, 1s);
+        events.ScheduleEvent(EVENT_FIREBALL, 2s);
+        events.ScheduleEvent(EVENT_POLYMORPH, 5s, 6s);
+        events.ScheduleEvent(EVENT_SLOW, 6s, 8s);
+        events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, 11s, 13s);
         events.ScheduleEvent(EVENT_CHECK_RESET, 5s);
-    }
-
-    void JustSummoned(Creature* summoned) override
-    {
-        summoned->AI()->AttackStart(SelectTarget(SelectTargetMethod::Random, 0, 50, true));
-        summoned->SetFaction(me->GetFaction());
-        WaterElementalGUID = summoned->GetGUID();
-        summons.Summon(summoned);
-    }
-
-    void SummonedCreatureDespawn(Creature* summoned) override
-    {
-        summons.Despawn(summoned);
-    }
-
-    void JustDied(Unit* /*killer*/) override
-    {
-        summons.DespawnAll();
     }
 
     void DoAction(int32 actionId) override
     {
         if (actionId == ACTION_BUFF_YELL)
             Talk(SAY_AGGRO);
-    }
-
-    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo = nullptr*/) override
-    {
-        if (me->HealthBelowPctDamaged(40, damage) && !HasCastIceblock)
-        {
-            DoCast(SPELL_ICEBLOCK);
-            HasCastIceblock = true;
-        }
     }
 
     void UpdateAI(uint32 diff) override
@@ -130,26 +92,33 @@ struct boss_balinda : public ScriptedAI
         {
             switch (eventId)
             {
-                case EVENT_ARCANE_EXPLOSION:
-                    DoCastVictim(SPELL_ARCANE_EXPLOSION);
-                    events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, 5s, 15s);
-                    break;
-                case EVENT_CONE_OF_COLD:
-                    DoCastVictim(SPELL_CONE_OF_COLD);
-                    events.ScheduleEvent(EVENT_CONE_OF_COLD, 10s, 20s);
-                    break;
-                case EVENT_FIREBOLT:
+                case EVENT_FIREBALL:
                     DoCastVictim(SPELL_FIREBALL);
-                    events.ScheduleEvent(EVENT_FIREBOLT, 5s, 9s);
+                    events.ScheduleEvent(EVENT_FIREBALL, 5s, 6s);
                     break;
-                case EVENT_FROSTBOLT:
-                    DoCastVictim(SPELL_FROSTBOLT);
-                    events.ScheduleEvent(EVENT_FROSTBOLT, 4s, 12s);
+                case EVENT_POLYMORPH:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 30.0f, true))
+                        DoCast(target, SPELL_POLYMORPH);
+                    else
+                        DoCastVictim(SPELL_POLYMORPH);
+                    events.ScheduleEvent(EVENT_POLYMORPH, 16s, 18s);
                     break;
-                case EVENT_SUMMON_WATER_ELEMENTAL:
-                    if (summons.empty())
-                        DoCast(SPELL_SUMMON_WATER_ELEMENTAL);
-                    events.ScheduleEvent(EVENT_SUMMON_WATER_ELEMENTAL, 50s);
+                case EVENT_SLOW:
+                    DoCastVictim(SPELL_SLOW);
+                    events.ScheduleEvent(EVENT_SLOW, 15s, 20s);
+                    break;
+                case EVENT_ARCANE_EXPLOSION:
+                    if (me->IsWithinMeleeRange(me->GetVictim()))
+                    {
+                        DoCastSelf(SPELL_ARCANE_EXPLOSION);
+                        events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, 8s, 10s);
+                    }
+                    else
+                        events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, 1s);
+                    break;
+                case EVENT_DISPEL_MAGIC:
+                    DoCastSelf(SPELL_DISPEL_MAGIC);
+                    events.ScheduleEvent(EVENT_DISPEL_MAGIC, 5s, 11s);
                     break;
                 case EVENT_CHECK_RESET:
                     if (me->GetDistance2d(me->GetHomePosition().GetPositionX(), me->GetHomePosition().GetPositionY()) > 50)
@@ -157,9 +126,6 @@ struct boss_balinda : public ScriptedAI
                         EnterEvadeMode();
                         Talk(SAY_EVADE);
                     }
-                    if (Creature* elemental = ObjectAccessor::GetCreature(*me, WaterElementalGUID))
-                        if (elemental->GetDistance2d(me->GetHomePosition().GetPositionX(), me->GetHomePosition().GetPositionY()) > 50)
-                            elemental->AI()->EnterEvadeMode();
                     events.ScheduleEvent(EVENT_CHECK_RESET, 5s);
                     break;
                 default:
@@ -173,9 +139,6 @@ struct boss_balinda : public ScriptedAI
 
 private:
     EventMap events;
-    SummonList summons;
-    ObjectGuid WaterElementalGUID;
-    bool HasCastIceblock;
 };
 
 void AddSC_boss_balinda()

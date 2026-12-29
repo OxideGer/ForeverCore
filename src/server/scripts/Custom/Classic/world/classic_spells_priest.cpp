@@ -136,6 +136,23 @@ class classic_spell_pri_power_word_shield : public SpellScript
     }
 };
 
+// 10060 - Power Infusion: since 2026-12-15 it also buffs the priest, through two more effects on the caster. Cast on oneself both pairs
+// would land on the priest and add up; the tooltip's 20% counts once then (INFERRED, as wowsims/forever, MIT, sim/priest does).
+class classic_spell_pri_power_infusion : public SpellScript
+{
+    void SkipSecondPair(WorldObject*& target)
+    {
+        if (GetExplTargetUnit() == GetCaster())
+            target = nullptr;
+    }
+
+    void Register() override
+    {
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(classic_spell_pri_power_infusion::SkipSecondPair, EFFECT_2, TARGET_UNIT_CASTER);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(classic_spell_pri_power_infusion::SkipSecondPair, EFFECT_3, TARGET_UNIT_CASTER);
+    }
+};
+
 // 1277370, 1277371, 1277372, 1277374, 1277376, 1277377, 1277378 - Divine Grace (70532): "Instantly heals a friendly target below $s2% Health
 // for $s1 and removes Weakened Soul from that target. Cannot be cast on self." Effect 1 is a script effect with the health threshold that
 // nothing handled: the heal landed at any health and Weakened Soul stayed. The self restriction is a spell attribute.
@@ -175,5 +192,6 @@ void AddSC_classic_spells_priest()
     RegisterSpellScript(classic_spell_pri_shadowguard);
     RegisterSpellScript(classic_spell_pri_holy_nova);
     RegisterSpellScript(classic_spell_pri_power_word_shield);
+    RegisterSpellScript(classic_spell_pri_power_infusion);
     RegisterSpellScript(classic_spell_pri_divine_grace);
 }

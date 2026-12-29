@@ -149,13 +149,14 @@ struct classic_boss_herod : public ScriptedAI
         }
     }
 
-    void DespawnMyrmidons()
+    // at his death those who are fighting stay; after a lost fight all go, or the next try finds them beside four new ones
+    void DespawnMyrmidons(bool all)
     {
         for (ObjectGuid const& guid : _myrmidonGuids)
         {
             if (Creature* myrmidon = me->GetMap()->GetCreature(guid))
             {
-                if (myrmidon->IsAlive() && !myrmidon->GetVictim())
+                if (myrmidon->IsAlive() && (all || !myrmidon->GetVictim()))
                     myrmidon->DespawnOrUnsummon();
             }
         }
@@ -167,13 +168,13 @@ struct classic_boss_herod : public ScriptedAI
     void EnterEvadeMode(EvadeReason why) override
     {
         me->ClearUnitState(UNIT_STATE_ROOT);
-        DespawnMyrmidons();
+        DespawnMyrmidons(true);
         ScriptedAI::EnterEvadeMode(why);
     }
 
     void JustDied(Unit* /*killer*/) override
     {
-        DespawnMyrmidons();
+        DespawnMyrmidons(false);
         for (uint8 i = 0; i < 20; ++i)
             me->SummonCreature(NPC_HEROD_SCARLET_TRAINEE, 1939.18f, -431.58f, 17.09f, 6.22f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 180s);
 

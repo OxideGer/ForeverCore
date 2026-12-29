@@ -49,7 +49,6 @@ struct classic_boss_high_inquisitor_fairbanks : public ScriptedAI
     void Initialize()
     {
         _curseOfBloodTimer = 10000;
-        _dispelMagicTimer = 30000;
         _fearTimer = 40000;
         _healTimer = 30000;
         _sleepTimer = 30000;
@@ -81,13 +80,17 @@ struct classic_boss_high_inquisitor_fairbanks : public ScriptedAI
             return;
 
         // If we are <25% hp cast Heal
-        if (me->GetHealthPct() <= 25.0f && !me->IsNonMeleeSpellCast(false) && _healTimer < diff)
+        if (_healTimer <= diff)
         {
-            DoCastSelf(SPELL_FAIRBANKS_HEAL);
-            _healTimer = 30000;
+            _healTimer = 0;                                 // ready, and stays ready until he needs it
+            if (me->GetHealthPct() <= 25.0f && !me->IsNonMeleeSpellCast(false))
+            {
+                DoCastSelf(SPELL_FAIRBANKS_HEAL);
+                _healTimer = 30000;
+            }
         }
         else
-            _healTimer -= diff; // VMaNGOS behaviour (may wrap below 0 like the original)
+            _healTimer -= diff;
 
         if (_fearTimer < diff)
         {
@@ -115,16 +118,16 @@ struct classic_boss_high_inquisitor_fairbanks : public ScriptedAI
             _powerWordShield = true;
         }
 
-        // VMaNGOS checks Dispel_Timer but resets/decrements DispelMagic_Timer (kept as-is)
+        // VMaNGOS checks one timer and resets another, so that he casts it all the time from 20 seconds on
         if (_dispelTimer < diff)
         {
             if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
                 DoCast(target, SPELL_FAIRBANKS_DISPELMAGIC);
 
-            _dispelMagicTimer = 30000;
+            _dispelTimer = 30000;
         }
         else
-            _dispelMagicTimer -= diff;
+            _dispelTimer -= diff;
 
         if (_curseOfBloodTimer < diff)
         {
@@ -137,7 +140,6 @@ struct classic_boss_high_inquisitor_fairbanks : public ScriptedAI
 
 private:
     uint32 _curseOfBloodTimer;
-    uint32 _dispelMagicTimer;
     uint32 _fearTimer;
     uint32 _healTimer;
     uint32 _sleepTimer;

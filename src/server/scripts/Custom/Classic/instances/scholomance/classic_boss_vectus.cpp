@@ -120,6 +120,8 @@ struct classic_boss_vectus : public ScriptedAI
                             _gambitEventTimer = 2000;
                             _findGambit = true;
                         }
+                        else
+                            _gambitEventTimer = 1000;
                     }
                     else
                     {

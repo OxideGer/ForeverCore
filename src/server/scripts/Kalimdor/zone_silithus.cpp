@@ -44,6 +44,8 @@ EndContentData */
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "TemporarySummon.h"
 
 /*#####
@@ -1202,8 +1204,39 @@ class go_wind_stone : public GameObjectScript
                     return result;
                 }
 
+                // The summon spell that the trigger spell casts on the player (24744, 24765, ...) lists what the ritual uses up: the worn
+                // Twilight Trappings, the Medallion of Station and the Ring of Lordship, and the Crest, Signet or Scepter of Beckoning
+                // for a chosen elemental (quests 8333 and 8342 that hand out the medallion and the ring are repeatable for that reason).
+                // The trigger aura casts it as a triggered spell, which takes no reagents, so the stone used to take nothing at all.
+                static bool TakeRitualReagents(Player* player, uint32 triggerSpell)
+                {
+                    SpellInfo const* trigger = sSpellMgr->GetSpellInfo(triggerSpell, DIFFICULTY_NONE);
+                    if (!trigger)
+                        return false;
+
+                    SpellInfo const* summon = sSpellMgr->GetSpellInfo(trigger->GetEffect(EFFECT_0).TriggerSpell, DIFFICULTY_NONE);
+                    if (!summon)
+                        return false;
+
+                    for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
+                        if (summon->Reagent[i] > 0 && !player->HasItemCount(summon->Reagent[i], summon->ReagentCount[i]))
+                            return false;
+
+                    for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
+                        if (summon->Reagent[i] > 0)
+                            player->DestroyItemCount(summon->Reagent[i], summon->ReagentCount[i], true, false);
+
+                    return true;
+                }
+
                 void SummonNPC(GameObject* go, Player* player, uint32 npc, uint32 spell)
                 {
+                    if (!TakeRitualReagents(player, spell))
+                    {
+                        player->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND);
+                        return;
+                    }
+
                     isSummoning = true;
 
                     player->SummonCreature(npc, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ(), player->GetOrientation() - float(M_PI), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5min);

@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <unordered_set>
 
 namespace bpt = boost::property_tree;
 namespace fs  = boost::filesystem;
@@ -45,6 +46,18 @@ namespace
     };
     std::vector<ReloadEntry> _additionalEntries;
     std::vector<std::string> _baseFiles;   // LoadBaseFile: applied after the main file, before _additionalEntries
+
+    // A setting that is missing or unreadable is reported once, not on every read. Some are read while the game runs (name queries,
+    // every loot, every connection), and a worldserver.conf from an older install lacks the settings that came later: each of
+    // those reads wrote a "Missing name ..." line, many per second on a busy realm. The list starts again on a reload.
+    std::mutex _reportedLock;
+    std::unordered_set<std::string> _reported;
+
+    bool FirstReport(std::string_view name)
+    {
+        std::lock_guard<std::mutex> lock(_reportedLock);
+        return _reported.emplace(name).second;
+    }
 
     // The .conf files of a directory and its subdirectories, in name order, so a later file (zz-9-...) always overrides an
     // earlier one. The order of the directory listing itself depends on the file system and is not alphabetical everywhere.
@@ -298,6 +311,11 @@ ConfigMgr* ConfigMgr::instance()
 
 bool ConfigMgr::Reload(std::vector<std::string>& errors)
 {
+    {
+        std::lock_guard<std::mutex> lock(_reportedLock);
+        _reported.clear();
+    }
+
     std::string error;
     if (!LoadInitial(_filename, std::move(_args), error))
         errors.push_back(std::move(error));
@@ -339,16 +357,17 @@ R ConfigMgr::GetValueDefault(std::string_view const& name, T def, bool quiet) co
             Optional<T> castedVar = Trinity::StringTo<T>(*envVar);
             if (!castedVar)
             {
-                TC_LOG_ERROR("server.loading", "Bad value defined for name {} in environment variables, going to use default instead", name);
+                if (FirstReport(name))
+                    TC_LOG_ERROR("server.loading", "Bad value defined for name {} in environment variables, going to use default instead", name);
                 return def;
             }
 
-            if (!quiet)
+            if (!quiet && FirstReport(name))
                 TC_LOG_WARN("server.loading", "Missing name {} in config file {}, recovered with environment '{}' value.", name, _filename, *envVar);
 
             return *castedVar;
         }
-        else if (!quiet)
+        else if (!quiet && FirstReport(name))
         {
             TC_LOG_WARN("server.loading", "Missing name {} in config file {}, add \"{} = {}\" to this file",
                 name, _filename, name, def);
@@ -356,7 +375,8 @@ R ConfigMgr::GetValueDefault(std::string_view const& name, T def, bool quiet) co
     }
     catch (bpt::ptree_bad_data const&)
     {
-        TC_LOG_ERROR("server.loading", "Bad value defined for name {} in config file {}, going to use {} instead",
+        if (FirstReport(name))
+            TC_LOG_ERROR("server.loading", "Bad value defined for name {} in config file {}, going to use {} instead",
             name, _filename, def);
     }
 
@@ -374,12 +394,12 @@ std::string ConfigMgr::GetValueDefault<std::string_view>(std::string_view const&
     {
         if (Optional<std::string> envVar = EnvVarForIniKey(name))
         {
-            if (!quiet)
+            if (!quiet && FirstReport(name))
                 TC_LOG_WARN("server.loading", "Missing name {} in config file {}, recovered with environment '{}' value.", name, _filename, *envVar);
 
             return *envVar;
         }
-        else if (!quiet)
+        else if (!quiet && FirstReport(name))
         {
             TC_LOG_WARN("server.loading", "Missing name {} in config file {}, add \"{} = {}\" to this file",
                 name, _filename, name, def);
@@ -387,7 +407,8 @@ std::string ConfigMgr::GetValueDefault<std::string_view>(std::string_view const&
     }
     catch (bpt::ptree_bad_data const&)
     {
-        TC_LOG_ERROR("server.loading", "Bad value defined for name {} in config file {}, going to use {} instead",
+        if (FirstReport(name))
+            TC_LOG_ERROR("server.loading", "Bad value defined for name {} in config file {}, going to use {} instead",
             name, _filename, def);
     }
 

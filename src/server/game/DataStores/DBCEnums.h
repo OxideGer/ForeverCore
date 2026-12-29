@@ -907,7 +907,7 @@ enum class CurrencyTypesFlagsB : uint32
     BattlenetVirtualCurrency            = 0x0008, // NYI
     FutureCurrencyFlag                  = 0x0010, // NYI
     DontDisplayIfZero                   = 0x0020, // NYI
-    ScaleMaxQuantityBySeasonWeeks       = 0x0040, // NYI
+    ScaleMaxQuantityBySeasonWeeks       = 0x0040,
     ScaleMaxQuantityByWeeksSinceStart   = 0x0080, // NYI
     ForceMaxQuantityOnConversion        = 0x0100, // NYI
 };

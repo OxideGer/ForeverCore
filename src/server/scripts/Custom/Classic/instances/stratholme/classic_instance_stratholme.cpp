@@ -30,6 +30,7 @@
 #include "Random.h"
 #include "TemporarySummon.h"
 #include "classic_dungeon_encounter_tracker.h"
+#include "classic_respawn.h"
 #include "classic_script_text.h"
 #include "classic_stratholme.h"
 #include <list>
@@ -265,6 +266,8 @@ public:
         uint8 m_uiBlackguardCount;
         uint32 m_uiYsidaReward_Timer;
         uint32 m_uiPostboxesUsed;
+        GuidSet m_openedPostboxes;
+        bool m_lastPostboxWasNew = false;
 
         // VMaNGOS saved "m_auiEncounter" as a string on DONE; here it is packed (4 bits per slot) into one persistent value.
         PersistentInstanceScriptValue<uint64> _savedEncounters;
@@ -383,6 +386,15 @@ public:
                     break;
                 case NPC_YSIDA:
                     m_uiYsidaGUID = pCreature->GetGUID();
+                    // Summoned once when the Baron run starts, far from where the group fights through the city: lost to a grid
+                    // unload, she was never freed and Dead Man's Plea could not be handed in
+                    ClassicKeepEventSummonLoaded(pCreature);
+                    break;
+                case 16101: // Jarien
+                case 16102: // Sothos
+                    // Dungeon Set 2 boss, summoned once by a trigger that despawns: lost to a grid unload after a wipe, the quest
+                    // could not be done again in this instance
+                    ClassicKeepEventSummonLoaded(pCreature);
                     break;
                 case NPC_CRYSTAL:
                     crystalsGUID.insert(pCreature->GetGUID());
@@ -394,9 +406,17 @@ public:
                     break;
                 case NPC_RAMSTEIN:
                     m_uiRamsteinGUID = pCreature->GetGUID();
+                    // The instance keeps his guid once he is summoned: lost to a grid unload, the Baron stayed unattackable
+                    ClassicKeepEventSummonLoaded(pCreature);
                     break;
                 case NPC_TIMMY:
                     m_uiTimmyGUID = pCreature->GetGUID();
+                    // Summoned once, by the guardsman that dies when the square is cleared
+                    ClassicKeepEventSummonLoaded(pCreature);
+                    break;
+                case NPC_THE_UNFORGIVEN:
+                    // Summoned once, when TYPE_UNFORGIVEN is set DONE
+                    ClassicKeepEventSummonLoaded(pCreature);
                     break;
                 case NPC_DATHROHAN:
                     m_uiDathrohanGUID = pCreature->GetGUID();
@@ -429,7 +449,9 @@ public:
                     break;
                 case GO_ZIGGURAT1:
                     m_uiZiggurat1GUID = pGo->GetGUID();
-                    if (GetData(TYPE_NERUB) == DONE)            // sic (VMaNGOS checks TYPE_NERUB here)
+                    // VMaNGOS checked TYPE_NERUB here: after a grid reload the Baroness's door stayed shut, and her crystal out of reach,
+                    // until Nerub'enkan died too
+                    if (GetData(TYPE_BARONESS) == DONE)
                         pGo->UseDoorOrButton();
                     break;
                 case GO_ZIGGURAT2:
@@ -513,6 +535,8 @@ public:
         {
             switch (uiType)
             {
+                case DATA_POSTBOX:
+                    return m_lastPostboxWasNew ? 1 : 0;
                 case TYPE_SH_QUEST:
                     if (IsSilverHandDead[0] && IsSilverHandDead[1] && IsSilverHandDead[2] && IsSilverHandDead[3] && IsSilverHandDead[4])
                         return 1;
@@ -523,6 +547,13 @@ public:
             if (uiType < STRAT_MAX_ENCOUNTER)
                 return m_auiEncounter[uiType];
             return 0;
+        }
+
+        // Each postbox counts once. Every opening counted, so one box opened three times brought the Postmaster.
+        void SetGuidData(uint32 type, ObjectGuid data) override
+        {
+            if (type == DATA_POSTBOX)
+                m_lastPostboxWasNew = m_openedPostboxes.insert(data).second;
         }
 
         ObjectGuid GetGuidData(uint32 uiData) const override

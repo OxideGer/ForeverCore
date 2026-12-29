@@ -132,6 +132,11 @@ public:
                     if (_encounter[CLASSIC_MARA_TYPE_LARVA_SPEWER] == DONE)
                         creature->DisappearAndDie();
                     break;
+                case NPC_MARA_ZAETARS_SPIRIT:
+                    // her death summons him with no timer; without this a grid unload (nobody near for 5 min) deletes
+                    // him for good and the Legends of Maraudon turn-in is gone for this run
+                    ClassicKeepEventSummonLoaded(creature);
+                    break;
                 default:
                     break;
             }

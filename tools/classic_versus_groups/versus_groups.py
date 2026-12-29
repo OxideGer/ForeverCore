@@ -5,6 +5,7 @@ import re
 GROUPS = [  # bit, name
     (0, 'Troll'), (1, 'Orc'), (2, 'Dwarf'), (3, 'Plant'), (4, 'Aquatic'), (5, 'EarthElemental'), (6, 'Golem'),
     (7, 'TitanForged'), (8, 'FireElemental'), (9, 'MountainGiant'), (10, 'Naga'), (11, 'Satyr'), (12, 'Dinosaur'), (13, 'Serpentine'), (14, 'Furbolg'),
+    # 15 Murloc and 16 Ogre: listed by entry in sql/custom/world/2026_12_25_53 (names and shared models)
 ]
 def rx(*w): return re.compile(r'\b(' + '|'.join(w) + r')\b', re.I)
 TROLL = rx("troll", "gurubashi", "zandalar", "amani", "witherbark", "vilebranch", "smolderthorn", "skullsplitter", "bloodscalp",
