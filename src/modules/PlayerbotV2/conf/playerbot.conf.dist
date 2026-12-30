@@ -1516,10 +1516,13 @@ Playerbot.Behavior.MarksNeedOrder = 1
 #                     reach) before releasing, and may say a wipe line when 80% of the raid is dead.
 #   ReadyCheckInfo    a bot answers a ready check with real information (low health / mana / broken gear = not
 #                     ready, with a chat line saying why). Off: always ready.
+#   ReadyCheckFullPct a bot under this much health or mana answers a ready check with "not ready" at once, says why,
+#                     and eats and drinks until it is full. 0: "not ready" only when badly low. Needs ReadyCheckInfo = 1.
 Playerbot.Behavior.PullRecover = 1
 Playerbot.Behavior.LootPolicy = 1
 Playerbot.Behavior.WipeReleaseWait = 1
 Playerbot.Behavior.ReadyCheckInfo = 1
+Playerbot.Behavior.ReadyCheckFullPct = 98
 #   PurgeDuty         in a dungeon / raid group one elected bot (a shaman with Purge, else a priest with Dispel Magic;
 #                     a healing priest only outside an emergency) strips Magic buffs from an elite / boss engaged with
 #                     the group. Off: nobody purges.

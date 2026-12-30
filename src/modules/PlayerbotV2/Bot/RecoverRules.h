@@ -158,4 +158,13 @@ inline bool LedMemberHoldsPull(bool is_bot, int mana_pct, bool drinking)
     return is_bot && mana_pct < kLedDrinkBelowManaPct;
 }
 
+// A ready check (Playerbot.Behavior.ReadyCheckFullPct): a bot that is not full answers "not ready" at once and eats and drinks until it is.
+constexpr unsigned kReadyCheckRestMs = 60000;      // the rest a check starts ends after this at the latest
+
+// mana_pct < 0: the member has no mana.
+inline bool ReadyCheckFull(int hp_pct, int mana_pct, int full_pct)
+{
+    return hp_pct >= full_pct && (mana_pct < 0 || mana_pct >= full_pct);
+}
+
 } // namespace Playerbot::Classic

@@ -115,6 +115,16 @@ TEST_CASE("RecoverRules: the leading tank waits for a low bot or anyone drinking
     CHECK(kLedDpsDrinkHoldCapMs >= 36000u);                                // one drink from empty to kLedDrinkDoneManaPct (dev, 10 Dec)
 }
 
+TEST_CASE("A bot is ready for a ready check only with full health and mana", "[recoverrules]")
+{
+    CHECK(ReadyCheckFull(100, 100, 98));
+    CHECK(ReadyCheckFull(98, 98, 98));
+    CHECK(ReadyCheckFull(98, -1, 98));          // no mana: health alone counts
+    CHECK_FALSE(ReadyCheckFull(100, 97, 98));
+    CHECK_FALSE(ReadyCheckFull(97, 100, 98));
+    CHECK_FALSE(ReadyCheckFull(97, -1, 98));
+}
+
 TEST_CASE("LeadManaWait: the tank's hold for mana is seen by its group while the gate keeps noting it, and ends a few seconds after (bug 648)",
           "[recoverrules]")
 {

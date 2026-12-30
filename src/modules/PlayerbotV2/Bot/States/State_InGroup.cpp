@@ -81,16 +81,29 @@ static void AnswerReadyCheck(BotAI& ai, BotSnapshotView const& snapshot, GroupSn
     {
         if (!ai.ready_check_acked())
         {
+            uint32 const now_ms = snapshot.published_at_ms();
+            int32 const full_pct = Services::Config().behavior_ready_check_info() && ai.self_allows(SelfControl::Move)
+                ? Services::Config().behavior_ready_check_full_pct() : 0;
+            int32 const mana_pct = snapshot.max_power(POWER_MANA) > 0 ? int32(snapshot.power_pct(POWER_MANA)) : -1;
             // Real information (the owner's ReadyCheckAction): badly low health, a mana
             // user badly low on mana or broken gear answers not ready and says why
             // in party chat; the out-of-combat recovery rules then drink / eat
             // / repair. The check is advisory, nothing else waits on the answer.
-            // A bot a little under (just arrived, a buff cast) is ready: the whole raid answering
-            // "not ready" after a call-up read as broken.
+            // Playerbot.Behavior.ReadyCheckFullPct asks for full health and mana. With it at 0 a bot a little under
+            // (just arrived, a buff cast) is ready.
             bool ready = true;
             char const* why = nullptr;
             if (!snapshot.is_alive())
             { ready = false; why = "dead"; }
+            else if (snapshot.lowest_equipped_durability_pct() >= 15 && full_pct > 0)
+            {
+                if (!Classic::ReadyCheckFull(snapshot.hp_pct(), mana_pct, full_pct))
+                {
+                    ai.set_ready_rest_until_ms(now_ms + Classic::kReadyCheckRestMs);
+                    ready = false;
+                    why = snapshot.hp_pct() < full_pct ? "low hp, eating first" : "low on mana, drinking first";
+                }
+            }
             else if (Services::Config().behavior_ready_check_info())
             {
                 if (snapshot.hp_pct() < 35)
@@ -124,6 +137,71 @@ static void AnswerReadyCheck(BotAI& ai, BotSnapshotView const& snapshot, GroupSn
     }
 }
 
+// The rest a ready check started: the bot eats and drinks on the spot until it is full. A fight, an order to attack or the leader walking
+// off ends it.
+static bool ReadyCheckRest(BotAI& ai, BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
+{
+    uint32 const until = ai.ready_rest_until_ms();
+    if (until == 0)
+        return false;
+    uint32 const now_ms = s.published_at_ms();
+    int32 const full_pct = Services::Config().behavior_ready_check_full_pct();
+    int32 const mana_pct = s.max_power(POWER_MANA) > 0 ? int32(s.power_pct(POWER_MANA)) : -1;
+    bool leader_gone = false;
+    if (auto const* members = g.members())
+        for (GroupMemberSummary const& m : *members)
+            if (m.guid == g.leader() && m.guid != s.guid() && m.online)
+            {
+                float x, y, z; s.position(x, y, z);
+                leader_gone = m.map_id != s.map_id() || (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) > 40.0f * 40.0f;
+            }
+    if (!s.is_alive() || s.in_combat() || now_ms >= until || full_pct <= 0 || leader_gone || Classic::ReadyCheckFull(s.hp_pct(), mana_pct, full_pct)
+        || ai.fallback_active() || ai.pull_back_active()
+        || (ai.is_manual_mode(now_ms) && ai.owner_command() == BotAI::OwnerCommand::Engage))
+    {
+        ai.set_ready_rest_until_ms(0);
+        TC_LOG_INFO("playerbot.v2", "[ready_check] {} ends its rest at {}% health, {}% mana (combat {}, leader gone {})", s.name(), s.hp_pct(), mana_pct,
+                    s.in_combat(), leader_gone);
+        return false;
+    }
+    Classic::RecoveryPick const pick = Classic::PickRecovery(s, full_pct, full_pct, /*to_full*/ true);
+    char const* const held = s.is_casting() ? "casting"
+        : !Classic::SafeToRecover(s, &g) ? "a fight close by"
+        : !pick.item && !Classic::IsEating(s) && !Classic::IsDrinking(s) ? "nothing to eat or drink" : nullptr;
+    if (held)
+    {
+        if (ai.tank_diag_due(now_ms))
+            TC_LOG_INFO("playerbot.v2", "[ready_check] {} does not rest at {}% health, {}% mana: {}", s.name(), s.hp_pct(), mana_pct, held);
+        return false;
+    }
+    if (pick.item)
+    {
+        if (s.is_moving())
+            emit.stop_movement(/*clear_generators*/ true);
+        else if (s.raw().movement.is_mounted)
+            emit.dismount();   // nobody eats in the saddle
+        else
+        {
+            emit.emit(UseItemByEntryIntent{pick.item, s.raw().guid});
+            TC_LOG_INFO("playerbot.v2", "[ready_check] {} rests at {}% health, {}% mana (item {}, eating {}, drinking {})", s.name(), s.hp_pct(), mana_pct,
+                        pick.item, Classic::IsEating(s), Classic::IsDrinking(s));
+        }
+    }
+    ai.set_last_rule_fired("ingroup:ready_check_rest");
+    return true;
+}
+
+bool ReadyCheckTick(BotAI& ai, BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
+{
+    if (!g.exists())
+    {
+        ai.set_ready_rest_until_ms(0);
+        return false;
+    }
+    AnswerReadyCheck(ai, s, g, emit);
+    return ReadyCheckRest(ai, s, g, emit);
+}
+
 
 void DispatchInGroup(BotAI& ai,
                      BotSnapshotView snapshot,
@@ -132,10 +210,12 @@ void DispatchInGroup(BotAI& ai,
 {
     if (!group.exists()) return;
 
-    AnswerReadyCheck(ai, snapshot, group, emit);
-
     // Raid: raise the dead (the owner first) before anything else; out of combat the raid never reaches the idle cascade's ooc_rez.
     if (RaidOocRez(snapshot, ai, group, emit))
+        return;
+
+    // Eating and drinking for a ready check (ReadyCheckTick, ahead of the state's own rules): no follow and no slot walk meanwhile.
+    if (ai.ready_rest_until_ms() != 0 && (Classic::IsEating(snapshot) || Classic::IsDrinking(snapshot)))
         return;
 
     // Auto-accept any pending player-summon dialog (warlock ritual, meeting
