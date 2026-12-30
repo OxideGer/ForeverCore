@@ -1,0 +1,36 @@
+[creature_health]
+
+###################################################################################################
+# CREATURE HEALTH
+# Separate health for the creatures of the open world and of raids. Both take effect without a restart:
+# ".reload config" sets them for every creature that spawns afterwards.
+#
+#    CreatureHealth.Enable
+#        Description: Use the values below in place of Rate.Creature.HP.* (and Classic.CreatureHealth.RaiseAt60Pct)
+#                     in the open world and in raids. Dungeons and battlegrounds keep the server's rates (or those
+#                     of Dungeon Ascension). Damage is not changed.
+#        Default:     0 - (Disabled, the server's rates apply everywhere)
+#                     1 - (Enabled)
+
+CreatureHealth.Enable = 0
+
+#    CreatureHealth.World.<Rank>
+#        Description: Health of the creatures in the open world. 1 = the health of WoW Forever, 3 = three times
+#                     as much. Boss: world bosses.
+#        Default:     1
+
+CreatureHealth.World.Normal = 1
+CreatureHealth.World.Elite = 1
+CreatureHealth.World.Rare = 1
+CreatureHealth.World.RareElite = 1
+CreatureHealth.World.Boss = 1
+
+#    CreatureHealth.Raid.<Rank>
+#        Description: Health of the creatures in raids. Many helpers that a boss calls are Normal creatures.
+#        Default:     1
+
+CreatureHealth.Raid.Normal = 1
+CreatureHealth.Raid.Elite = 1
+CreatureHealth.Raid.Rare = 1
+CreatureHealth.Raid.RareElite = 1
+CreatureHealth.Raid.Boss = 1
