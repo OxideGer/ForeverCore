@@ -176,6 +176,9 @@ public:
     // mount cast in flight). State_InGroup uses these to dedup.
     bool ready_check_acked() const { return ready_check_acked_; }
     void set_ready_check_acked(bool v) { ready_check_acked_ = v; }
+    // Until when the bot eats and drinks after a ready check it was not full for (0: not).
+    uint32 ready_rest_until_ms() const { return ready_rest_until_ms_; }
+    void set_ready_rest_until_ms(uint32 v) { ready_rest_until_ms_ = v; }
     bool mount_pending() const { return mount_pending_; }
     void set_mount_pending(bool v) { mount_pending_ = v; }
     bool invite_acked() const { return invite_acked_; }
@@ -3817,6 +3820,7 @@ private:
     uint32         watchdog_blocks_window_ms_ = 0;
     std::unordered_map<char const*, uint32> rule_watchdog_suppress_until_;
     bool           ready_check_acked_ = false;
+    uint32         ready_rest_until_ms_ = 0;
     bool           mount_pending_     = false;
     bool           invite_acked_      = false;
     bool           guild_invite_acked_ = false;

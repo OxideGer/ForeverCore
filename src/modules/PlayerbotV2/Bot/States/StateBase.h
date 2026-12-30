@@ -34,6 +34,8 @@ void DispatchResurrecting(BotAI&, BotSnapshotView, GroupSnapshotView, BotIntentE
 
 // Cross-cutting layers (compose over a primary state)
 void DispatchInGroup    (BotAI&, BotSnapshotView, GroupSnapshotView, BotIntentEmitter&);
+// Answers a ready check and eats and drinks for it. True: the bot rests, the state's own rules wait.
+bool ReadyCheckTick     (BotAI&, BotSnapshotView const&, GroupSnapshotView const&, BotIntentEmitter&);
 void DispatchInInstance (BotAI&, BotSnapshotView, GroupSnapshotView, BotIntentEmitter&);
 void DispatchAtVendor   (BotAI&, BotSnapshotView, GroupSnapshotView, BotIntentEmitter&);
 void DispatchAtMailbox  (BotAI&, BotSnapshotView, GroupSnapshotView, BotIntentEmitter&);
