@@ -4602,6 +4602,20 @@ bool RaidHazardStepOut(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView co
     if (traps_only && in->source != GroundHazardSource::GoTrap) return false;
     const uint32 now_ms = s.published_at_ms();
 
+    // Patches the raid rules know (Raid::RaidRules): the raid brain walks the raid out of them. Two rules at once pulled the bots back and
+    // forth in the fire, this one toward the tank and with that along its trail. The carrier of the aura that drops them stands still.
+    if (Raid::RaidRules const* rules = s.is_in_raid() ? Raid::RulesForMap(s.map_id()) : nullptr)
+    {
+        for (Raid::StandWithAura const& rule : rules->standWithAura)
+            if (rule.patch == in->spell_id)
+                if (Player* self = ObjectAccessor::FindConnectedPlayer(s.raw().guid); self && self->HasAura(rule.aura))
+                    return false;
+        if (ai.effective_role(s) != Role::Tank)
+            for (Raid::AvoidAreaTrigger const& rule : rules->avoidAreaTrigger)
+                if (rule.spell == in->spell_id)
+                    return false;
+    }
+
     if (ai.effective_role(s) == Role::Tank)
     {
         PveOrder const& tpo = s.raw().pve_order;

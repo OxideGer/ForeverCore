@@ -2026,6 +2026,10 @@ struct DeathState
     // instance the server would put it in is none (it would create a new one: the run ended, the group is gone) or is loaded and
     // has no corpse of this bot. State_Dead takes the spirit healer then instead of making a new instance for one ghost.
     bool   corpse_instance_gone     = false;
+    // Dead in an instance and not released: a soulstone offers its resurrection (API::cast_spell 20707 takes it), and a living hostile
+    // stands within 40 yd of the corpse outside a boss fight.
+    bool   soulstone_ready          = false;
+    bool   soulstone_hostile_near   = false;
 
     void reset() { *this = DeathState{}; }
 };

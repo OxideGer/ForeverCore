@@ -57,6 +57,8 @@ public:
                                      !(s_->cast.is_casting && s_->cast.current_cast_remaining.count() > 0); }
     bool   has_resurrect_request() const { return s_->death.has_resurrect_request; }
     bool   is_ghost()              const { return s_->death.is_ghost; }
+    bool   soulstone_ready()       const { return s_->death.soulstone_ready; }
+    bool   soulstone_hostile_near() const { return s_->death.soulstone_hostile_near; }
     bool   has_corpse()            const { return s_->death.has_corpse; }
     uint32 corpse_map_id()         const { return s_->death.corpse_map_id; }
     float  corpse_x()              const { return s_->death.corpse_x; }

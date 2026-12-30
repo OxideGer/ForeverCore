@@ -3104,6 +3104,20 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
     // Computed inline because the snapshot is a value type — the bot worker
     // can't safely walk Map / ObjectMgr lookups on its thread.
     snap->death.is_ghost = p->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+    if (!p->IsAlive() && !snap->death.is_ghost && p->GetMap()->IsDungeon() && SelfResFromStone(p))
+    {
+        snap->death.soulstone_ready = true;
+        InstanceScript const* instance = p->GetInstanceScript();
+        if (!instance || !instance->IsEncounterInProgress())
+        {
+            std::vector<Creature*> found;
+            FindCreatureOptions options;
+            options.IsAlive = FindCreatureAliveState::Alive;
+            p->GetCreatureListWithOptionsInGrid(found, 40.0f, options);
+            snap->death.soulstone_hostile_near = std::any_of(found.begin(), found.end(), [&](Creature const* c)
+                { return !c->IsCritter() && !c->IsTrigger() && c->IsHostileTo(p); });
+        }
+    }
     snap->death.has_corpse = p->HasCorpse();
     if (snap->death.has_corpse)
     {

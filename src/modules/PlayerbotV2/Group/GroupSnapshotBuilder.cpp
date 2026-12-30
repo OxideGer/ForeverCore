@@ -10,6 +10,7 @@
 #include "../Bot/BotRegistry.h"
 #include "../Bot/GroupControl.h"
 #include "../Bot/Raid/RaidBrain.h"           // HeldKillMark
+#include "Api/PlayerbotAPI.h"   // SelfResFromStone
 #include "Player.h"
 #include "Pet.h"
 #include "Group.h"
@@ -459,6 +460,7 @@ std::shared_ptr<GroupSnapshot const> GroupSnapshotBuilder::Build(Player* p, Snap
                 m.ship_guid = ship->GetGUID();
             m.is_alive     = mp->IsAlive();
             m.rez_pending  = mp->IsResurrectRequested();
+            m.soulstone_ready = !mp->IsAlive() && !mp->HasPlayerFlag(PLAYER_FLAGS_GHOST) && SelfResFromStone(mp) != 0;
             m.is_ghost     = mp->HasPlayerFlag(PLAYER_FLAGS_GHOST);
             // A bot paladin's owner picks, from its last snapshot (one tick old at most), so the other paladins plan around them.
             if (m.is_bot && m.cls == CLASS_PALADIN)

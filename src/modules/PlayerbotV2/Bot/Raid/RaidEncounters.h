@@ -101,6 +101,14 @@ struct AvoidCreature { uint32_t entry; float radius; Who who; bool corpse = fals
 // Patches <enemy> leaves on the ground as area triggers of <spell> (the Ancient of Decay's mushrooms): stay <radius> yards off their middle.
 struct AvoidAreaTrigger { uint32_t enemy; uint32_t spell; float radius; Who who; };
 
+// A creature that rolls through the raid in a straight line (Basaltus' boulder): matching bots leave the lane ahead of it, <halfWidth> yards
+// to either side and up to <ahead> yards long. Without the lane they would only step off the creature itself, which is faster than they are.
+struct AvoidRolling { uint32_t entry; float halfWidth; float ahead; Who who; };
+
+// <aura> drops patches of <patch> under the one who carries it, one a tick (Vaelorian's Chaos Brand and its Fel Fire): the carrier stands
+// still until the aura is gone and leaves the one patch then. Walking out at once lays a trail of fire behind him.
+struct StandWithAura { uint32_t aura; uint32_t patch; };
+
 // While <enemy> is on its tank and its centre stands within <clear> yards of a living <hazard> creature (Grobbulus' poison clouds, which last),
 // that tank walks to a spot <clear> + 4 yards from every such creature, and he follows it out. Without it he stood in his own clouds and every
 // melee bot held off him (the hold for a victim inside a hazard).
@@ -386,6 +394,10 @@ struct RaidRules
     std::vector<AvoidGameObject> avoidGameObject;
     std::vector<AvoidCreature> avoidCreature;
     std::vector<AvoidAreaTrigger> avoidAreaTrigger;
+    std::vector<AvoidRolling> avoidRolling;
+    std::vector<StandWithAura> standWithAura;
+    // Bosses that stand by and join the fight by themselves (the Time-Lost Battalion): walking up to one wakes nobody, so it is no resting pack.
+    std::vector<uint32_t> standsBy;
     std::vector<DragOut> dragOut;
     std::vector<AvoidFrontal> avoidFrontal;
     std::vector<Spread> spread;
