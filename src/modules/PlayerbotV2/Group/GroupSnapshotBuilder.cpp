@@ -324,10 +324,20 @@ Role InferRoleFromSpec(uint8 cls, uint32 spec)
     return cls != 0 ? Role::Dps : Role::Unknown;
 }
 
+// Classes that cannot tank whatever the raid frame says. A stray Main Tank mark on a holy priest made it a third tank: it stood in the
+// tank row, healed little and moved the two real tanks off their places (Hyjal Summit, 30 Dec 2026).
+bool CannotTank(uint8 cls)
+{
+    return cls == CLASS_PRIEST || cls == CLASS_MAGE || cls == CLASS_HUNTER || cls == CLASS_ROGUE;
+}
+
 Role TranslateRole(uint8 lfg_role_bits, uint8 group_flags, uint8 cls, uint32 spec)
 {
-    if (group_flags & MEMBER_FLAG_MAINTANK)      return Role::Tank;
-    if (lfg_role_bits & lfg::PLAYER_ROLE_TANK)   return Role::Tank;
+    if (!CannotTank(cls))
+    {
+        if (group_flags & MEMBER_FLAG_MAINTANK)    return Role::Tank;
+        if (lfg_role_bits & lfg::PLAYER_ROLE_TANK) return Role::Tank;
+    }
     if (lfg_role_bits & lfg::PLAYER_ROLE_HEALER) return Role::Healer;
     if (lfg_role_bits & lfg::PLAYER_ROLE_DAMAGE) return Role::Dps;
     return InferRoleFromSpec(cls, spec);
@@ -561,7 +571,7 @@ std::shared_ptr<GroupSnapshot const> GroupSnapshotBuilder::Build(Player* p, Snap
 
         // Resolve role last so spec inference (when needed) sees populated cls/spec.
         m.role = TranslateRole(slot.roles, slot.flags, m.cls, m.spec);
-        m.is_main_tank = (slot.flags & MEMBER_FLAG_MAINTANK) != 0;
+        m.is_main_tank = (slot.flags & MEMBER_FLAG_MAINTANK) != 0 && !CannotTank(m.cls);
 
         snap->members.push_back(std::move(m));
     }

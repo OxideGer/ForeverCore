@@ -79,7 +79,8 @@ namespace Playerbot::Raid {
         r.healAlly.push_back({ { 253861, 254160, 254161, 270731, 270764, 270765 }, 250073, 4, 253861, { 254160, 254161 } });
         // The two tanks hold them 16 y to each side of Ala'ro (she stands at -5667, 5158), 32 y apart (Strength of the Moon: 15% more damage
         // while the two are within 30 y of each other), so the raid stays in healing range of her.
-        r.tankSpot.push_back({ 254161, 254161, 0.0f, 32.0f, true, -5671.0f, 5158.0f, 79.0f, { 254160, 253861 }, 0, 60.0f });
+        // A tank that has both hands one to the other tank.
+        r.tankSpot.push_back({ 254161, 254161, 0.0f, 32.0f, true, -5671.0f, 5158.0f, 79.0f, { 254160, 253861 }, 0, 60.0f, 0.0f, 2 });
         r.priority.push_back({ 270764, 6 });   // Druid of the Talon: Debilitate on Ala'ro until he dies, cannot be kicked
         // The Huntresses before the Sentinels: a wave comes every 30 s for as long as they live and takes nearly all the raid's damage. With
         // the Sentinels first Aelandra lived for 490 s, and the healers had 7 percent mana left when he joined in (30 Dec 2026).
