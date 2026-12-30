@@ -3777,14 +3777,21 @@ struct classic_at_hyjal_fight_ground : AreaTriggerAI
         if (!auraId || !caster || !caster->IsAlive() || !unit->IsPlayer() || !unit->IsAlive())
             return;
 
+        // Mycosis spreads from player to player, so the patches of one fight belong to several casters, and the stacks of the first one count on.
+        // Asked for with the patch's own caster they were not found, and the cast below then put one more stack on somebody else, mostly the
+        // tank: 20 stacks, and a Rotting Breath of 14380 instead of 2876.
         if (StacksAndStays())
         {
-            if (Aura* aura = unit->GetAura(auraId, caster->GetGUID()))
+            if (Aura* aura = unit->GetAura(auraId))
                 aura->ModStackAmount(1);
             else
                 caster->AddAura(auraId, unit);
+            TC_LOG_INFO("server.raids", "[raids] Hyjal Summit ground effect {}: {} entered, aura {} at {} stacks", at->GetEntry(), unit->GetName(),
+                auraId, unit->GetAuraCount(auraId));
+            return;
         }
-        else if (!unit->HasAura(auraId, caster->GetGUID()))
+
+        if (!unit->HasAura(auraId, caster->GetGUID()))
             caster->AddAura(auraId, unit);
         if (!unit->HasAura(auraId, caster->GetGUID()))
             caster->CastSpell(unit, auraId, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
