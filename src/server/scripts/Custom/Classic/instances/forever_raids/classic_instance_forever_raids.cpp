@@ -3487,9 +3487,7 @@ struct classic_npc_hyjal_freezing_trap : public ScriptedAI
             _sprung = true;
             CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
             args.AddSpellBP0(FrozenDamage);
-            DoCastSelf(SPELL_FROZEN, args);
-            if (!player->HasAura(SPELL_FROZEN))
-                me->CastSpell(player, SPELL_FROZEN, args);
+            DoCastSelf(SPELL_FROZEN, args);   // once: it hits everyone around the trap, a second cast would hit them all again
             TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Freezing Trap set off by {}: {}", player->GetName(),
                 player->HasAura(SPELL_FROZEN) ? "frozen" : "NOT frozen");
             if (TempSummon* summon = me->ToTempSummon())
