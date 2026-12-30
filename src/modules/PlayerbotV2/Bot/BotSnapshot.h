@@ -631,6 +631,9 @@ struct PveOrder
     // been up r seconds (the earlier shot missed / was resisted). 0xFF = not
     // in the rotation.
     uint8      tranq_rank = 0xFF;
+    // An enrage the shot removes was seen in this fight, so the next one comes: the hunters keep the mana for it (Elder Minderel's bears,
+    // one a minute; a hunter at 1 percent mana left the fourth one enraged and it killed five bots in eight seconds, hy_minderel).
+    bool       tranq_reserve = false;
 
     // Warlocks (Classic dungeons / raids): this warlock runs the Felhunter
     // for Spell Lock (PveGroupCoordinator::PlanFelhunters - the first CAPABLE

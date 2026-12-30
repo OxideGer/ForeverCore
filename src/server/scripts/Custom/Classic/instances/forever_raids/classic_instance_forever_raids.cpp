@@ -3046,11 +3046,14 @@ struct classic_npc_hyjal_alaro : public ScriptedAI
         Creature* minderel = me->FindNearestCreature(ClassicHyjalMinderel::NPC_MINDEREL, 60.0f, true);
         if (!minderel || !minderel->IsEngaged())
             return;
-        me->CastSpell(minderel, SPELL_CRYSTALLIZE, true);
+        // The spell's own target is its caster: cast at Minderel it stunned Ala'ro herself. So the aura (5 s stun, +25% fire damage taken) is
+        // put on each of them.
+        me->AddAura(SPELL_CRYSTALLIZE, minderel);
+        TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Ala'ro Crystallize: Elder Minderel stunned {}", minderel->HasAura(SPELL_CRYSTALLIZE));
         for (Creature* add : ClassicHyjalBestGuess::FindFightUnits(me, { ClassicHyjalMinderel::NPC_SENTINEL, ClassicHyjalMinderel::NPC_TALON,
             ClassicHyjalMinderel::NPC_CLAW }, 60.0f))
             if (add->IsAlive())
-                me->CastSpell(add, SPELL_CRYSTALLIZE, true);
+                me->AddAura(SPELL_CRYSTALLIZE, add);
         _events.Repeat(25s, 30s);
     }
 
@@ -3101,14 +3104,23 @@ struct classic_npc_hyjal_minderel_huntress : public ScriptedAI
             return;
 
         _events.Update(diff);
+
+        // The aura comes a moment after the cast, so she is let go only once it was there and has run out. Asked for too early she was
+        // free again at once and ran after her tank with it. The 25 s are for a cast that never came to its aura.
+        if (_rooted)
+        {
+            _rootedMs += diff;
+            bool const raging = me->HasAura(SPELL_LUNAR_RAGE);
+            _rageSeen = _rageSeen || raging;
+            if ((_rageSeen && !raging) || _rootedMs > 25000)
+            {
+                _rooted = false;
+                me->SetControlled(false, UNIT_STATE_ROOT);
+            }
+        }
+
         if (me->HasUnitState(UNIT_STATE_CASTING))
             return;
-
-        if (_rooted && !me->HasAura(SPELL_LUNAR_RAGE))
-        {
-            _rooted = false;
-            me->SetControlled(false, UNIT_STATE_ROOT);
-        }
 
         while (uint32 eventId = _events.ExecuteEvent())
         {
@@ -3145,6 +3157,8 @@ private:
     EventMap _events;
     bool _lunarRage = false;
     bool _rooted = false;
+    bool _rageSeen = false;
+    uint32 _rootedMs = 0;
 };
 
 // Druid of the Talon of Minderel's event: drains Ala'ro (Debilitate 1307882, channelled), Faerie Fire 1289452 on players.

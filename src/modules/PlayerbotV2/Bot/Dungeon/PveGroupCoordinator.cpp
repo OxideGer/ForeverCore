@@ -1018,6 +1018,8 @@ void PveGroupCoordinator::Update(uint32 now_ms)
         it = buckets.count(it->first) ? std::next(it) : last_raid_focus_.erase(it);
     for (auto it = tranq_ranks_.begin(); it != tranq_ranks_.end();)
         it = buckets.count(it->first) ? std::next(it) : tranq_ranks_.erase(it);
+    for (auto it = tranq_seen_.begin(); it != tranq_seen_.end();)
+        it = buckets.count(*it) ? std::next(it) : tranq_seen_.erase(it);
     for (auto it = last_curse_.begin(); it != last_curse_.end();)
         it = buckets.count(it->first) ? std::next(it) : last_curse_.erase(it);
     for (auto it = last_fear_ward_.begin(); it != last_fear_ward_.end();)
@@ -1278,6 +1280,16 @@ void PveGroupCoordinator::PlanTranq(uint64 bkey, std::vector<Member> const& mem,
             }
         if (enraged) break;
     }
+    if (enraged)
+        tranq_seen_.insert(bkey);
+    else if (tranq_seen_.count(bkey) && std::none_of(snaps.begin(), snaps.end(),
+        [](std::shared_ptr<BotSnapshot const> const& sp) { return BotSnapshotView(*sp).in_combat(); }))
+        tranq_seen_.erase(bkey);
+    if (tranq_seen_.count(bkey))
+        for (auto const& e : mem)
+            if (e.is_bot && e.cls == CLASS_HUNTER)
+                if (auto it = plan.find(e.guid_low); it != plan.end())
+                    it->second.tranq_reserve = true;
     auto& ranks = tranq_ranks_[bkey];
     if (!enraged)
     {
