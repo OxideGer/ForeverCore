@@ -78,8 +78,12 @@ namespace Playerbot::Raid {
         // once she is healed to full. Until then he takes no part, so his Huntresses and adds count too. Four healers, as the world first raid.
         r.healAlly.push_back({ { 253861, 254160, 254161, 270731, 270764, 270765 }, 250073, 4, 253861, { 254160, 254161 } });
         r.priority.push_back({ 270764, 5 });   // Druid of the Talon: Debilitate on Ala'ro until he dies, cannot be kicked
-        r.priority.push_back({ 270731, 4 });   // Blackthorne Sentinel
+        // The Huntresses before the Sentinels: a wave comes every 30 s for as long as they live and takes nearly all the raid's damage. With
+        // the Sentinels first Aelandra lived for 490 s, and the healers had 7 percent mana left when he joined in (30 Dec 2026).
+        r.priority.push_back({ 254161, 4 });   // Huntress Sylandris
+        r.priority.push_back({ 254160, 4 });   // Huntress Aelandra
         r.priority.push_back({ 270765, 3 });   // Druid of the Claw
+        r.priority.push_back({ 270731, 2 });   // Blackthorne Sentinel
         // Lunar Rage 1306794 at half health of each Huntress: 15 s of hits every second, 12 y round her (client data). It killed twelve of
         // the raid (hy_minderel, 28 Dec 2026). She stands still while she channels it.
         r.avoidEnemyAura.push_back({ 254160, 1306794, 15.0f, Who::Anyone });

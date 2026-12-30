@@ -4828,6 +4828,14 @@ void ElectAllyHeals(Election& e)
                     break;
                 }
             }
+            static std::unordered_map<uint32_t, uint32_t> s_lastAllyLogMs;
+            uint32_t const nowMs = GameTime::GetGameTimeMS();
+            if (nowMs - s_lastAllyLogMs[e.plan.groupLow] >= 5000u)
+            {
+                s_lastAllyLogMs[e.plan.groupLow] = nowMs;
+                TC_LOG_INFO("playerbot.v2.raid", "[raid_ally] group={} {} at {:.1f}%: {} of {} healers told to heal", e.plan.groupLow, ally->GetName(),
+                    ally->GetHealthPct(), given, rule.healers);
+            }
             break;
         }
 }

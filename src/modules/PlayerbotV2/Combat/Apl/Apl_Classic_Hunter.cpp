@@ -381,6 +381,9 @@ bool ShouldSerpentSting(ApPredicateContext const& ctx)
 {
     if (!HasLiveTarget(ctx) || !VictimInShotRange(ctx) || Mana(ctx) < 50) return false;
     if (VictimHpPct(ctx) < 40) return false;
+    // The other shots stop at 20 to 30 percent mana; this one went on to nothing left. In a fight with enrages that is the mana of the
+    // next Tranquilizing Shot.
+    if (ctx.bot.raw().pve_order.tranq_reserve && ctx.bot.power_pct(POWER_MANA) < 25) return false;
     return (Ready(ctx, SERPENT_STING) && ctx.bot.victim_in_spell_range(SERPENT_STING)) && !ctx.bot.has_aura(SERPENT_STING, ctx.bot.victim());
 }
 void DoSerpentSting(ApPredicateContext const& ctx, BotIntentEmitter& e) { e.cast(SERPENT_STING, ctx.bot.victim()); }
@@ -567,6 +570,38 @@ void DoTranqShot(ApPredicateContext const& ctx, BotIntentEmitter& e)
     }
 }
 
+// The enraged mob is out of the shot's reach: the first two hunters of the order walk up to it instead of waiting for it to come closer.
+// It runs at whoever it hates (nobody holds it yet), so every second counts.
+constexpr float TRANQ_WALK_UP_FROM = 34.f;
+constexpr float TRANQ_STAND = 28.f;
+NearbyUnit const* TranqOutOfReach(ApPredicateContext const& ctx)
+{
+    PveOrder const& po = ctx.bot.raw().pve_order;
+    if (!po.active || po.tranq_rank > 1 || ctx.bot.in_battleground() || !ctx.bot.in_combat() || ctx.bot.is_rooted()
+        || !Ready(ctx, TRANQUILIZING_SHOT))
+        return nullptr;
+    auto const& me = ctx.bot.raw().position;
+    for (NearbyUnit const& u : ctx.bot.raw().combat.nearby_enemies)
+    {
+        if (u.hp <= 0 || u.is_player || u.enrage_age_ms < 0 || !u.is_elite_or_rare || u.is_dungeon_boss || u.is_boss_rank
+            || !u.unit_in_combat || !Interrupt::EngagedWithGroup(u))
+            continue;
+        if (std::hypot(u.x - me.x, u.y - me.y) > TRANQ_WALK_UP_FROM)
+            return &u;
+    }
+    return nullptr;
+}
+bool ShouldTranqWalkUp(ApPredicateContext const& ctx) { return TranqOutOfReach(ctx) != nullptr; }
+void DoTranqWalkUp(ApPredicateContext const& ctx, BotIntentEmitter& e)
+{
+    NearbyUnit const* u = TranqOutOfReach(ctx);
+    if (!u) return;
+    auto const& me = ctx.bot.raw().position;
+    float const dx = me.x - u->x, dy = me.y - u->y, len = std::hypot(dx, dy);
+    float const step = len - TRANQ_STAND;
+    e.move_to(u->x + dx / len * TRANQ_STAND, u->y + dy / len * TRANQ_STAND, me.z, true, false, false, false, 2.0f * step + 8.0f);
+}
+
 // Concussive Shot (kiting): a mob that is chasing the hunter (not a boss -
 // bosses are immune to snares, and a tank holds them) is slowed once it is
 // outside the dead zone, so the next shots land before it closes. Inside the
@@ -588,6 +623,7 @@ ApRule const kRules[] = {
     { ShouldBackOffDeadZone, DoBackOffDeadZone, "classic_hunter:back_off_dead_zone" },
     { ShouldConcussiveShot, DoConcussiveShot, "classic_hunter:concussive_shot" },
     { ShouldTranqShot,     DoTranqShot,     "classic_hunter:tranquilizing_shot" },
+    { ShouldTranqWalkUp,   DoTranqWalkUp,   "classic_hunter:tranq_walk_up" },
     { ShouldLoneWolfDismiss, DoLoneWolfDismiss, "classic_hunter:lone_wolf_dismiss" },
     { ShouldCallPet,       DoCallPet,       "classic_hunter:call_pet" },
     { ShouldRevivePet,     DoRevivePet,     "classic_hunter:revive_pet" },

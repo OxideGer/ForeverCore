@@ -215,6 +215,8 @@ private:
     // enrage appears and held while one lasts, so a hunter whose shot just
     // went on cooldown does not hand rank 0 to the next mid-flight.
     std::unordered_map<uint64, std::unordered_map<uint64, uint8>> tranq_ranks_;
+    // Buckets that met such an enrage in the fight they are in (writes PveOrder::tranq_reserve); dropped once nobody fights.
+    std::unordered_set<uint64> tranq_seen_;
     // Classic warlocks: who runs the Felhunter for Spell Lock (writes
     // PveOrder::felhunter_duty). Holders stay sticky while still capable;
     // free slots go to the next capable warlock by guid. World thread.
