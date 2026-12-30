@@ -3296,6 +3296,13 @@ std::string_view SpellEnglishName(SpellInfo const* si)
     return si && si->SpellName ? std::string_view((*si->SpellName)[LOCALE_enUS]) : std::string_view();
 }
 
+// The row's English name against the one in the data. Client data of another language has no English names: there the id counts alone. Every row was
+// skipped on a server with German data, so its raid bots fought without flask, elixirs and world buffs (30 Dec 2026).
+bool RowNameFits(std::string_view english, std::string_view row)
+{
+    return english.empty() || english.find(row) != std::string_view::npos;
+}
+
 // The eating or drinking aura of a food or drink (Food 1129 / 1131): put on as an always-on aura it sits the bot down, and it ends when
 // the bot stands, so it is never kept on. Stat food carries it as one of the spells its on-use spell triggers, next to Well Fed.
 bool IsSitDownAura(SpellInfo const* si)
@@ -3313,14 +3320,15 @@ void ResolveAlwaysAura(AlwaysAura const& row, std::vector<uint32>& out)
     if (row.kind == AlwaysKind::Spell)
     {
         SpellInfo const* si = sSpellMgr->GetSpellInfo(row.id, DIFFICULTY_NONE);
-        if (SpellEnglishName(si).find(row.name) != std::string_view::npos)
+        if (si && RowNameFits(SpellEnglishName(si), row.name))
             out.push_back(row.id);
         else
             TC_LOG_ERROR("playerbot.v2", "[always_buff] spell {} is not '{}', skipped", row.id, row.name);
         return;
     }
     ItemTemplate const* tmpl = sObjectMgr->GetItemTemplate(row.id);
-    if (!tmpl || std::string_view(tmpl->GetName(LOCALE_enUS)).find(row.name) == std::string_view::npos)
+    // Not GetName(): without an English name it gives the one in the default language.
+    if (!tmpl || !RowNameFits(tmpl->ExtendedData->Display[LOCALE_enUS], row.name))
     {
         TC_LOG_ERROR("playerbot.v2", "[always_buff] item {} is not '{}', skipped", row.id, row.name);
         return;
