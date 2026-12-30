@@ -3704,6 +3704,10 @@ struct classic_npc_hyjal_freezing_trap : public ScriptedAI
         SPELL_FROZEN      = 1294353
     };
 
+    // The client's 2000 is the damage itself, not a percentage: read as 2000% of the expected creature spell damage it hit for
+    // 65000 to 70000. The fight's real percentages are far lower (Serrated Barb 1287976: 56.25, Burning Blade 1294269: 105.16).
+    static constexpr int32 FrozenDamage = 2000;
+
     explicit classic_npc_hyjal_freezing_trap(Creature* creature) : ScriptedAI(creature)
     {
         me->SetReactState(REACT_PASSIVE);
@@ -3732,9 +3736,9 @@ struct classic_npc_hyjal_freezing_trap : public ScriptedAI
                 continue;
 
             _sprung = true;
-            DoCastSelf(SPELL_FROZEN, true);
-            if (!player->HasAura(SPELL_FROZEN))
-                me->CastSpell(player, SPELL_FROZEN, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+            CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+            args.AddSpellBP0(FrozenDamage);
+            DoCastSelf(SPELL_FROZEN, args);   // once: it hits everyone around the trap, a second cast would hit them all again
             TC_LOG_INFO("server.raids", "[raids] Hyjal Summit Freezing Trap set off by {}: {}", player->GetName(),
                 player->HasAura(SPELL_FROZEN) ? "frozen" : "NOT frozen");
             if (TempSummon* summon = me->ToTempSummon())
