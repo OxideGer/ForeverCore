@@ -229,8 +229,13 @@ void PveGroupCoordinator::Update(uint32 now_ms)
         // a 10-man, I wouldn't classify that as a raid ... anything above 20-man, you should start falling into your raid tactics").
         const bool raid_rules = gs->is_raid && ((ref->instance_ctx.is_in_raid && (ref->instance_ctx.max_players == 0 ||
                                     ref->instance_ctx.max_players >= BotSnapshotView::kRaidTacticsMinPlayers)) || !ref->instance_ctx.is_in_instance);
-        DungeonAdvice const advice =
+        DungeonAdvice advice =
             Services::Dungeons().GetAdvice(BotSnapshotView(*ref));
+        // A raid with encounter rules but no dungeon script (Hyjal Summit, map 2981) takes its kill order from the rules: without it the
+        // generic pick below sent every DPS to the next loose add while the rules sent them to the Huntresses (Elder Minderel, 30 Dec 2026:
+        // 51 focus changes in 250 s). Only the kill order: a script's boss list also decides where the bots walk on their own.
+        if (raid_rules && advice.high_priority_kill_entries.empty())
+            advice.high_priority_kill_entries = Raid::KillOrder(b.map_id);
 
         // -- Census ----------------------------------------------------------
         // Humans first, then bots, each tier ordered by guid: a human tank
@@ -837,6 +842,9 @@ void PveGroupCoordinator::Update(uint32 now_ms)
             last_kill_focus_.erase(bkey);
         else
         {
+            if (raid_rules)
+                if (auto const was = last_kill_focus_.find(bkey); was == last_kill_focus_.end() || was->second != kill_focus)
+                    TC_LOG_INFO("playerbot.v2", "[raid_threat] group={} map={} kill order focus -> {}", b.group_low, b.map_id, kill_focus.GetCounter());
             last_kill_focus_[bkey] = kill_focus;
             for (auto const& e : mem)
             {
