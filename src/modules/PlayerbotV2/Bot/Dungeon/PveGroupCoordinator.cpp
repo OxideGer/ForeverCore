@@ -3653,7 +3653,8 @@ void PveGroupCoordinator::PlanFearAndResist(uint64 bkey, uint64 group_low, uint3
                             auto const mit = by_low.find(low);
                             if (o.resist_potion || mit == by_low.end())
                                 continue;
-                            if (rp.who == Raid::Who::Anyone || (rp.who == Raid::Who::Tank && mit->second->tank))
+                            if (rp.who == Raid::Who::Anyone || (rp.who == Raid::Who::Tank && mit->second->tank) ||
+                                (rp.who == Raid::Who::NonTank && !mit->second->tank) || (rp.who == Raid::Who::NonHealer && !mit->second->healer))
                                 o.resist_potion = rp.item;
                         }
 }

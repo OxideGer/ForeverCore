@@ -94,6 +94,27 @@ namespace Playerbot::Raid {
         r.avoidEnemyAura.push_back({ 254160, 1306794, 15.0f, Who::Anyone, true });
         r.avoidEnemyAura.push_back({ 254161, 1306794, 15.0f, Who::Anyone, true });
 
+        // TRACKER STILLWIND (250074). Freezing Trap 8387110 goes off when somebody comes within 2.5 y of it: 2000 damage, a 6 s stun and a patch of
+        // ice for 30 s. Left alone it is gone after 60 s.
+        r.avoidCreature.push_back({ 8387110, 5.0f, Who::Anyone });
+        // Howling Wind 1285990 leaves four whirlwinds (area trigger of 1286358) for 10 s: whoever touches one is hit and slowed by 80 percent.
+        r.avoidAreaTrigger.push_back({ 250074, 1286358, 6.0f, Who::Anyone });
+        // Multi-Shot 1289053 is a cone at a random player, up to 120 hits in one try (hy_stillwind, 30 Dec 2026).
+        r.spread.push_back({ 250074, 8.0f, Who::Ranged });
+        r.spread.push_back({ 250074, 8.0f, Who::Healer });
+        // Burning Blade 1294269 (3000 fire damage, every 6 s in his fiery phase) hits everybody within 5 y of his victim: more than half of its hits went to
+        // the second tank, the melee, pets and healers (three runs of hy_stillwind, 30 Dec 2026). Only the tank that holds him stands in front.
+        r.avoidFrontal.push_back({ 250074, 12.0f, 90.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 8.0f });
+        r.avoidFrontal.push_back({ 250074, 12.0f, 90.0f, Who::OffTank, 0.0f, 100.0f, 0.0f, true, 8.0f });
+        // The wind pushes the tank on top of him, and the melee behind him stand within those 5 y again.
+        r.tankGap.push_back({ 250074, 3.0f, 4.5f });
+        // Chilling Blade 1294273: his blows in the frosted phase stack it on the tank (414 frost damage every 2 s a stack, 15 s, no dispel). It never
+        // ran out on a tank that kept him: 3312 a tick at eight stacks, the end of the tank in most runs. The clean tank takes him at four.
+        r.tankSwap.push_back({ 250074, 1294273, 4 });
+        // Biting Chill 1289375 ticks on everybody all fight and Chilling Blade is frost too. The healers keep the potion cooldown for mana: they are
+        // dry after four minutes and the raid dies then (hy_stillwind st4: 19 of 20 alive at 240 s, wiped at 7 and 4 percent).
+        r.resistPotion.push_back({ 250074, 13456, Who::NonHealer });
+
         // SYLVESTRIS AND STORMWRAITH (257638, 250071). Ruination 1272973 is a curse on 8 players: after 10 s it takes about 10000 health
         // from each (client data; DBM: priority dispel). Left alone it killed five of the raid (hy_sylvestris, 28 Dec 2026). Rupture 1272982
         // is his 60 degree cone, Lightning Aura 1307008 hurts everybody within 10 y of him every 2 s.

@@ -1390,7 +1390,13 @@ uint32 PickRaidConsumableStock(BotSnapshotView const& s, GroupSnapshotView const
     {
         for (Resist r : { Resist::Fire, Resist::Frost, Resist::Nature, Resist::Shadow })
             if (c.item == ResistPotionItem(r))
-                return InstanceDealsSchool(map_id, r);
+            {
+                if (InstanceDealsSchool(map_id, r))
+                    return true;
+                // One boss of the map that orders this potion is enough (Tracker Stillwind's frost in Hyjal Summit); the map's auras and totems stay.
+                Raid::RaidRules const* rules = Raid::RulesForMap(map_id);
+                return rules && std::any_of(rules->resistPotion.begin(), rules->resistPotion.end(), [&](Raid::ResistPotion const& p) { return p.item == c.item; });
+            }
         return true;
     };
     RaidConsumable const* next = NextRaidConsumableToStock(RaidConsumableRoleOf(s, g),
