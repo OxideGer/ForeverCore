@@ -42,6 +42,7 @@ enum class Who : uint8_t
     ManaUser,   // anybody with a mana bar (Kel'Thuzad's Detonate Mana)
     Caster,     // ranged DPS that deal spell damage (not hunters)
     Physical,   // DPS that deal physical damage: melee and hunters
+    NonHealer,  // everybody except healers
     AoeShare    // every second caster (by guid): the share of the ranged DPS that a rule hands to an area-damage job
 };
 
@@ -357,6 +358,10 @@ inline bool InTankSpot(TankSpot const& rule, uint32_t entry)
 // one rise as Bone Constructs under 20%). The boss is forbidden to those tanks while they guard. The window ends where the rise begins.
 struct GuardRise { uint32_t boss; uint32_t bones; float hpMax; float hpMin; float reach = 10.0f; };
 
+// The tank that holds <enemy> and stands nearer than <minDist> to its centre steps back to <standDist>, straight out from it. For a boss whose blows
+// splash round his victim: a tank pushed on top of him puts the melee on his far side inside the splash (Tracker Stillwind's wind, 30 Dec 2026).
+struct TankGap { uint32_t enemy; float minDist; float standDist; };
+
 struct StandBehind { uint32_t enemy; Who who; float minDist; float maxDist; float halfAngleDeg; float hpMax = 100.0f; float hpMin = 0.0f; };
 
 // While <enemy> is alive and fighting (in the hp window), matching bots stand on its flank: <halfAngleDeg> either side of the line
@@ -369,7 +374,7 @@ struct StandFlank { uint32_t enemy; Who who; float minDist; float maxDist; float
 
 // A resistance potion a matching bot drinks when <enemy> is engaged, without the global Playerbot.Raid.ResistPotions switch (Ragnaros'
 // Elemental Fire: 2400 a tick on the tank, five tank deaths in three minutes, MC 2026-10-12). The kit stocks it (Classic::RaidConsumable::combat).
-// Only Who::Tank and Who::Anyone are read.
+// Only Who::Tank, Who::NonTank, Who::NonHealer and Who::Anyone are read.
 struct ResistPotion { uint32_t enemy; uint32_t item; Who who; };
 
 // A member that gains <aura> in this raid drinks <item> at once, whoever it is and whatever the boss order says: the aura is a hit that
@@ -432,6 +437,7 @@ struct RaidRules
     std::vector<LeadAway> leadAway;
     std::vector<TankSpot> tankSpot;
     std::vector<StandBehind> standBehind;
+    std::vector<TankGap> tankGap;
     std::vector<GuardRise> guardRise;
     // While any of these enemies is alive and in the fight, every live tank is on the raid's tank roster (PveGroupCoordinator): an
     // encounter that sends tanked adds the whole time (Kel'Thuzad's Abominations, each with a Mortal Wound swap) cannot wait for the

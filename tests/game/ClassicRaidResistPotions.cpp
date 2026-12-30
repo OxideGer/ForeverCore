@@ -60,6 +60,22 @@ TEST_CASE("each raid boss with a school-bound hit orders the matching resistance
     CHECK(PotionFor(533, 15989) == kFrost);    // Sapphiron
 }
 
+// Biting Chill ticks on the whole raid; the healers keep the shared potion cooldown for mana.
+TEST_CASE("Tracker Stillwind orders frost potions for everybody except healers", "[ClassicRaidResistPotions]")
+{
+    RaidRules const* r = RulesForMap(2981);
+    REQUIRE(r != nullptr);
+    int rows = 0;
+    for (ResistPotion const& p : r->resistPotion)
+        if (p.enemy == 250074)
+        {
+            ++rows;
+            CHECK(p.item == kFrost);
+            CHECK(p.who == Who::NonHealer);
+        }
+    CHECK(rows == 1);
+}
+
 TEST_CASE("the frozen Molten Core and Onyxia potion orders are unchanged", "[ClassicRaidResistPotions]")
 {
     CHECK(PotionFor(409, 12056) == kFire);   // Baron Geddon

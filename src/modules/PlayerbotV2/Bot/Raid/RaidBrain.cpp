@@ -251,6 +251,7 @@ bool Matches(Who who, Member const& m, Player* mainTank)
         case Who::MainTank: return m.p == mainTank;
         case Who::OffTank:  return m.tank && m.p != mainTank;
         case Who::NonTank:  return !m.tank;
+        case Who::NonHealer: return !m.healer;
         case Who::Melee:    return !m.tank && !m.healer && !m.ranged;
         case Who::Ranged:   return !m.tank && !m.healer && m.ranged;
         case Who::Healer:   return m.healer;
@@ -3280,6 +3281,30 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
     // the raid dodge. At most one such step per tank every 8 seconds.
     // Not a tank with a place of the player's strategy: where it stands is the player's word.
     bool const placed = plan.strategySpots.count(bot->GetGUID().GetCounter()) != 0;
+    if (self.tank && !self.healer && !placed)
+        for (TankGap const& rule : rules.tankGap)
+            for (Unit* enemy : plan.enemies)
+            {
+                if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || Airborne(enemy) || enemy->GetVictim() != bot)
+                    continue;
+                float const ex = enemy->GetPositionX(), ey = enemy->GetPositionY();
+                float const d = Dist2D(bot->GetPositionX(), bot->GetPositionY(), ex, ey);
+                if (d >= rule.minDist)
+                    continue;
+                float const outward = d > 0.5f ? std::atan2(bot->GetPositionY() - ey, bot->GetPositionX() - ex) : enemy->GetOrientation();
+                for (float turn : { 0.0f, 0.6f, -0.6f, 1.2f, -1.2f })
+                {
+                    float const px = ex + rule.standDist * std::cos(outward + turn);
+                    float const py = ey + rule.standDist * std::sin(outward + turn);
+                    if (!circles.empty() && InsideAny(circles, px, py, 0.5f))
+                        continue;
+                    float pz = 0.0f;
+                    if (!Usable(bot, px, py, enemy->GetPositionZ(), pz))
+                        continue;
+                    SetMove(out, px, py, pz, "tank gap");
+                    return;
+                }
+            }
     if (self.tank && !self.healer && !placed)
         for (AvoidFrontal const& rule : rules.avoidFrontal)
         {
