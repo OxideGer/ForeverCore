@@ -328,6 +328,39 @@ void DispatchDead(BotAI& ai,
         ai.set_rez_acked(false);
     }
 
+    // A soulstone: the warlocks put one on the healers before the pull, and nobody ever used it. In a fight it is used at once while a
+    // third of the raid still stands, so that the healer counts again; in a lost one the bot lies still and rises when the fight is over,
+    // to raise the others. The stone is gone with a release, so this comes before the forced one below.
+    if (snapshot.soulstone_ready() && dead_clock_active && dead_for < kEncounterWaitMs && !ai.reincarnation_attempted() &&
+        !release_ordered && !owner_released)
+    {
+        int here = 0, standing = 0;
+        if (auto const* members = group.exists() ? group.members() : nullptr)
+            for (auto const& m : *members)
+                if (m.online && m.map_id == snapshot.map_id())
+                {
+                    ++here;
+                    if (m.is_alive) ++standing;
+                }
+        bool const fight = snapshot.is_encounter_in_progress();
+        // Not beside a boss walking home or a resting pack: the lone healer would start the next fight. After 20 s of that it takes
+        // the normal way.
+        bool const beside_enemy = !fight && snapshot.soulstone_hostile_near();
+        if (dead_for >= 3000u && !beside_enemy && (!fight || standing * 3 >= here))
+        {
+            emit.cast(20707);
+            ai.set_reincarnation_attempted(true);
+            ai.set_reincarnation_attempt_ms(snapshot.published_at_ms());
+            ai.set_last_rule_fired("dead:soulstone");
+            return;
+        }
+        if (!beside_enemy || dead_for < ai.encounter_end_dead_ms() + 20000u)
+        {
+            ai.set_last_rule_fired("dead:soulstone_wait");
+            return;
+        }
+    }
+
     // --- Bounded-recovery watchdog (2026-06-26) ---
     // Death recovery MUST terminate, or one stuck corpse deadlocks the whole
     // group: the dungeon tank-advance "group_not_ready" gate waits forever on a

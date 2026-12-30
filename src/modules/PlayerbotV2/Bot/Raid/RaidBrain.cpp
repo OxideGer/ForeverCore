@@ -394,6 +394,12 @@ void SetIdleHostiles(Plan const& plan, Player* ref)
         if (plan.rules && std::any_of(plan.rules->avoidCreature.begin(), plan.rules->avoidCreature.end(),
                                       [&](AvoidCreature const& a) { return a.entry == creature->GetEntry(); }))
             continue;
+        if (plan.rules && std::any_of(plan.rules->avoidRolling.begin(), plan.rules->avoidRolling.end(),
+                                      [&](AvoidRolling const& a) { return a.entry == creature->GetEntry(); }))
+            continue;
+        if (plan.rules && !plan.enemies.empty() &&
+            std::find(plan.rules->standsBy.begin(), plan.rules->standsBy.end(), creature->GetEntry()) != plan.rules->standsBy.end())
+            continue;
         float const reach = IdleAggroReach(creature, ref);
         if (reach > 0.0f && g_idleHostiles.size() < kIdleHostileCap)
         {
@@ -1345,8 +1351,28 @@ std::vector<Circle> HazardsFor(Plan const& plan, Member const& self, uint32_t no
                 if (creature->IsAlive() != rule.corpse && circles.size() < 64)
                     circles.push_back({ creature->GetPositionX(), creature->GetPositionY(), rule.radius });
         }
-    for (AvoidAreaTrigger const& rule : rules.avoidAreaTrigger)
+    for (AvoidRolling const& rule : rules.avoidRolling)
         if (Matches(rule.who, self, plan.mainTank))
+        {
+            std::list<Creature*> creatures;
+            bot->GetCreatureListWithEntryInGrid(creatures, rule.entry, 60.0f);
+            for (Creature* creature : creatures)
+            {
+                if (!creature->IsAlive() || creature->movespline->Finalized())
+                    continue;
+                float const cs = std::cos(creature->GetOrientation()), sn = std::sin(creature->GetOrientation());
+                float const step = std::max(rule.halfWidth * 0.8f, 2.0f);
+                for (float d = 0.0f; d <= rule.ahead && circles.size() < 64; d += step)
+                    circles.push_back({ creature->GetPositionX() + d * cs, creature->GetPositionY() + d * sn, rule.halfWidth });
+            }
+        }
+    auto standsIn = [&](uint32_t patch)
+    {
+        return std::any_of(rules.standWithAura.begin(), rules.standWithAura.end(),
+                           [&](StandWithAura const& a) { return a.patch == patch && bot->HasAura(a.aura); });
+    };
+    for (AvoidAreaTrigger const& rule : rules.avoidAreaTrigger)
+        if (Matches(rule.who, self, plan.mainTank) && !standsIn(rule.spell))
             for (Unit* enemy : plan.enemies)
                 if (enemy->GetEntry() == rule.enemy)
                     for (AreaTrigger const* patch : enemy->GetAreaTriggers(rule.spell))

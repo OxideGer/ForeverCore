@@ -52,7 +52,15 @@ namespace Playerbot::Raid {
         // Fel Fire 1313148: Chaos Brand leaves a patch under Vaelorian's tank with every tick, 20 s each. Arcane Bloom 1291383: the patch where
         // Astraea's debuff burst. Nobody left them: Fel Fire killed seven of the raid, both tanks among them (30 Dec 2026).
         r.avoidAreaTrigger.push_back({ 250081, 1313148, 4.0f, Who::Anyone });
+        // The tank walked out of every new patch and laid 66 of them right through the room; seven died in the trail (30 Dec 2026).
+        r.standWithAura.push_back({ 1290793, 1313148 });
+        // One of the three fights at a time and calls the next. Astraea, waiting, read as a resting pack: the off tank stood 15 s off Basaltus,
+        // who beat three healers dead (30 Dec 2026).
+        r.standsBy.insert(r.standsBy.end(), { 250080u, 250081u, 261790u });
         r.avoidAreaTrigger.push_back({ 261790, 1291383, 6.5f, Who::Anyone });
+        // Basaltus' boulder 263934 rolls through the raid and hits everybody within 3.5 y for about 2500 (Boulder Toss 1291088): the most frequent death
+        // in the bot fights of 30 Dec 2026. The tanks stay with their enemy.
+        r.avoidRolling.push_back({ 263934, 5.0f, 40.0f, Who::NonTank });
 
         // OLD GLOOMLURKER (250070). The Mist-Forgotten Horror hurts the whole raid every 2 s and heals him: everybody switches to it.
         r.priority.push_back({ 257495, 6 });
@@ -82,6 +90,9 @@ namespace Playerbot::Raid {
         // is his 60 degree cone, Lightning Aura 1307008 hurts everybody within 10 y of him every 2 s.
         r.dispel.push_back({ 1272973, DispelKind::Curse, true });
         r.avoidFrontal.push_back({ 250071, 12.0f, 30.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+        // Rain of Arrows 1272594, 6 y at a random player. The step "toward the tank" picked another goal each time and kept the casters in it:
+        // 8 of 21 deaths in one pull (30 Dec 2026).
+        r.avoidAreaTrigger.push_back({ 257638, 1272594, 8.0f, Who::NonTank });
         r.avoidEnemy.push_back({ 250071, 16.0f, Who::Ranged });
         r.avoidEnemy.push_back({ 250071, 16.0f, Who::Healer });
 

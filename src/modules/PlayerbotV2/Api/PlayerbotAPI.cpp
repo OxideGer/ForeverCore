@@ -1194,6 +1194,14 @@ void TakeAllLoot(Player* p, Loot* loot)
 }
 } // namespace
 
+int32 SelfResFromStone(Player const* player)
+{
+    for (int32 const id : player->m_activePlayerData->SelfResSpells)
+        if (id != 21169)   // Reincarnation
+            return id;
+    return 0;
+}
+
 Result API::cast_spell(uint32 spell_id, ObjectGuid target, bool exact_rank)
 {
     if (!p_) return Result::Other;
@@ -1214,6 +1222,22 @@ Result API::cast_spell(uint32 spell_id, ObjectGuid target, bool exact_rank)
         if (res != SPELL_CAST_OK)
             return Result::ServerRefused;
         p_->RemoveSelfResSpell(reincarnation_res);
+        return Result::Ok;
+    }
+
+    // A soulstone (20707 stands for every rank): the resurrection it grants is offered to its dead carrier the same way.
+    if (spell_id == 20707 && !p_->IsAlive())
+    {
+        int32 const res_spell = SelfResFromStone(p_);
+        if (!res_spell)
+            return Result::NotReady;
+        if (p_->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION))
+            return Result::Locked;
+        SpellCastResult const res = p_->CastSpell(p_, uint32(res_spell), false);
+        TC_LOG_INFO("playerbot.v2", "[self_rez] {} uses its soulstone (spell {}): result {}", p_->GetName(), res_spell, uint32(res));
+        if (res != SPELL_CAST_OK)
+            return Result::ServerRefused;
+        p_->RemoveSelfResSpell(res_spell);
         return Result::Ok;
     }
 

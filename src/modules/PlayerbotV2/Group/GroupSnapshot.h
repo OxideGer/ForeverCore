@@ -104,6 +104,7 @@ struct GroupMemberSummary
     // (Player::IsResurrectRequested). The cast claim ends with the cast, so this keeps the corpse claimed until the offer is
     // taken (MC Garr 2026-10-10: Rebirth on a corpse whose offer was already up, 1057 mana for nothing).
     bool                   rez_pending      = false;
+    bool                   soulstone_ready  = false;   // dead, not released, and a soulstone offers its resurrection
     // The member's living pet (hunter, warlock, a druid's treants excluded: Player::GetPet only), so the healers can heal it
     // (Classic: pets were never heal targets and died to raid AoE). Empty guid / pet_alive false: no pet out.
     ObjectGuid             pet_guid;
