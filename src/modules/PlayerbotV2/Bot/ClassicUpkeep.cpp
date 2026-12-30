@@ -1289,11 +1289,18 @@ void ItemBuffSpells(uint32 entry, std::vector<uint32>& out)
     }
 }
 
-// Any own aura named "Well Fed": every stat food's buff, whichever food it came from.
+// The spell group of every "Well Fed" buff (world.spell_group, exclusive: a second food replaces the first).
+constexpr SpellGroup kWellFedSpellGroup = SpellGroup(1001);
+
+// Any own aura named "Well Fed": every stat food's buff, whichever food it came from. By the spell group first: a server that runs on client data
+// of another language has no English names, so no bot ever knew it was fed and all of them ate stat food without end (beta, German data,
+// 30 Dec 2026: 49 meals a bot in an hour).
 bool WellFed(BotSnapshotView const& s)
 {
     for (AuraEntry const& a : s.raw().auras.own_auras)
     {
+        if (sSpellMgr->IsSpellMemberOfSpellGroup(a.spell_id, kWellFedSpellGroup))
+            return true;
         SpellInfo const* si = sSpellMgr->GetSpellInfo(a.spell_id, DIFFICULTY_NONE);
         if (si && si->SpellName && std::string_view((*si->SpellName)[LOCALE_enUS]) == "Well Fed")
             return true;
@@ -1303,8 +1310,9 @@ bool WellFed(BotSnapshotView const& s)
 
 bool RaidConsumableBuffUp(BotSnapshotView const& s, RaidConsumable const& c)
 {
-    if (c.food)
-        return WellFed(s);
+    if (c.food && WellFed(s))
+        return true;
+    // A food whose buff has another name (Nightfin Soup: Mana Regeneration) shows by the spell the food triggers.
     thread_local std::vector<uint32> spells;
     ItemBuffSpells(c.item, spells);
     for (AuraEntry const& a : s.raw().auras.own_auras)
