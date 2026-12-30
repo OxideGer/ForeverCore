@@ -821,7 +821,7 @@ void PveGroupCoordinator::Update(uint32 now_ms)
                 for (uint8 icon : { uint8(7), uint8(6) })   // skull, cross
                 {
                     ObjectGuid const mark = kg->GetTargetIcon(icon);
-                    if (mark.IsEmpty())
+                    if (mark.IsEmpty() || mark == Raid::GetBrain().HeldKillMark(b.group_low, b.map_id))
                         continue;
                     bool fought = false;
                     for (auto const& u : ref->combat.nearby_enemies)

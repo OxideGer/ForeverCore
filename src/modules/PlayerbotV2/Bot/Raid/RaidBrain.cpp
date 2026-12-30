@@ -22,6 +22,7 @@
 #include "RaidIncoming.h"
 #include "RaidManaLedger.h"
 #include "RaidRoster.h"
+#include "SelfPlayPull.h"
 #include "ShieldRules.h"
 #include "../../Fleet/BotPopulationManager.h"
 #include "../../Fleet/OwnerRegistry.h"
@@ -37,6 +38,7 @@
 #include "../../Threading/SnapshotPublisher.h"
 #include "../../Util/ConfigReader.h"
 
+#include "AreaTrigger.h"
 #include "Chat.h"
 #include "Creature.h"
 #include "TemporarySummon.h"
@@ -1343,6 +1345,13 @@ std::vector<Circle> HazardsFor(Plan const& plan, Member const& self, uint32_t no
                 if (creature->IsAlive() != rule.corpse && circles.size() < 64)
                     circles.push_back({ creature->GetPositionX(), creature->GetPositionY(), rule.radius });
         }
+    for (AvoidAreaTrigger const& rule : rules.avoidAreaTrigger)
+        if (Matches(rule.who, self, plan.mainTank))
+            for (Unit* enemy : plan.enemies)
+                if (enemy->GetEntry() == rule.enemy)
+                    for (AreaTrigger const* patch : enemy->GetAreaTriggers(rule.spell))
+                        if (circles.size() < 64 && bot->GetExactDist2d(patch) < 40.0f)
+                            circles.push_back({ patch->GetPositionX(), patch->GetPositionY(), rule.radius });
     // A bot that holds a charmed creature, or is casting the charm, keeps its channel: walking off breaks it (Razuvious' understudies,
     // whose priests cannot leave his Disrupting Shout's reach).
     auto possessing = [bot](CurrentSpellTypes type)
@@ -1524,6 +1533,10 @@ Brain::MoveContext BuildMoveContext(Plan const& plan, Member const& self, std::v
                 d = d * (1.0f - s) / (1.0f + s);
                 r = d * s;
             }
+            // A tank that does not hold him has no business in the tip of the cone either: it walked to an add beside the main tank there
+            // and the next cone killed both (Bandalar, 30 Dec 2026).
+            if (rule.who == Who::OffTank && Services::Config().raid_self_play() && self.p->GetVictim() != enemy)
+                ctx.circles.push_back({ enemy->GetPositionX() + cx * 3.2f, enemy->GetPositionY() + cy * 3.2f, 3.0f });
         }
     }
 
@@ -4323,9 +4336,16 @@ void ElectTankSwaps(Election& e)
                 float const d = m.p->GetDistance(enemy);
                 if (!nearest || d < nearestDist) { nearest = &m; nearestDist = d; }
             }
+            if (!nearest)
+                continue;
+            // The reach of its own taunt: a warrior's is melee range here, and a tank that waited for its cooldown 8 y off never took over
+            // (Ancient of Decay, 30 Dec 2026: the swap due at 2 stacks came at 4, the main tank dead 15 s later).
+            uint32_t const tauntId = KnownRank(nearest->p, kTaunt) ? KnownRank(nearest->p, kTaunt) : KnownRank(nearest->p, kGrowl);
+            SpellInfo const* tauntInfo = sSpellMgr->GetSpellInfo(tauntId, DIFFICULTY_NONE);
+            float const tauntReach = std::clamp(tauntInfo ? tauntInfo->GetMaxRange(false) : 0.0f, 4.0f, 10.0f);
             // In reach and in sight it only waits for the taunt's cooldown. One waiting out of the enemy's sight (BreakSight) is walked out
             // even when it is close: round the corner it can never taunt.
-            if (!nearest || (nearestDist < 10.0f && nearest->p->IsWithinLOSInMap(enemy)))
+            if (nearestDist < tauntReach && nearest->p->IsWithinLOSInMap(enemy))
                 continue;
             RaidOrder* o = e.OrderOf(nearest->p);
             if (!o || (o->move && !IsSightMove(*o)))
@@ -4335,8 +4355,9 @@ void ElectTankSwaps(Election& e)
             bool const hidden = !nearest->p->IsWithinLOSInMap(enemy);
             Player* const from = hidden ? holder : nearest->p;
             float const angle = std::atan2(from->GetPositionY() - enemy->GetPositionY(), from->GetPositionX() - enemy->GetPositionX());
-            float const px = enemy->GetPositionX() + 8.0f * std::cos(angle);
-            float const py = enemy->GetPositionY() + 8.0f * std::sin(angle);
+            float const stand = tauntReach < 10.0f ? enemy->GetCombatReach() + nearest->p->GetCombatReach() + tauntReach * 0.5f : 8.0f;
+            float const px = enemy->GetPositionX() + stand * std::cos(angle);
+            float const py = enemy->GetPositionY() + stand * std::sin(angle);
             float pz = 0.0f;
             if (hidden)
             {
@@ -7044,6 +7065,8 @@ void Brain::Update(uint32_t now_ms)
         focus_.clear();
         schools_.clear();
         move_ctx_.clear();
+        heldMark_.clear();
+        burning_.clear();
         last_dump_ = "raid brain disabled (Playerbot.Raid.Enable = 0)";
         return;
     }
@@ -7052,6 +7075,7 @@ void Brain::Update(uint32_t now_ms)
     EndAbandonedEncounters(now_ms);
     SayDueBanter(now_ms);
     ForgetVoiceClocks(now_ms);
+    SelfPlay::TickPulls(now_ms);
 
     // Bucket bots on raid maps that have rules by (group, map).
     struct Bucket { Group* group = nullptr; uint32_t mapId = 0; uint64_t refBot = 0; Player* ref = nullptr; };
@@ -7082,6 +7106,7 @@ void Brain::Update(uint32_t now_ms)
     std::unordered_map<uint64_t, ObjectGuid> nextFocus;
     std::unordered_map<uint64_t, std::vector<EnemySchools>> nextSchools;
     std::unordered_map<uint64_t, MoveContext> nextMoveCtx;
+    std::unordered_map<uint64_t, ObjectGuid> nextHeldMark, nextBurning;
     ResetPathProbes();
     g_passDest.clear();
     static uint32_t passTurn = 0;
@@ -7359,6 +7384,37 @@ void Brain::Update(uint32_t now_ms)
             NaxxPostTargets(plan, next);
         if (std::vector<EnemySchools> hints = SchoolHints(plan, dump); !hints.empty())
             nextSchools[FocusKey(plan.groupLow, plan.mapId)] = std::move(hints);
+        // A self-played boss (SelfPlay.h): the adds first whatever is marked, then everybody on him.
+        if (Services::Config().raid_self_play())
+            for (SelfPlayRule const& rule : plan.rules->selfPlay)
+                for (Unit* boss : plan.enemies)
+                {
+                    if (boss->GetEntry() != rule.boss)
+                        continue;
+                    uint64_t const fk = FocusKey(plan.groupLow, plan.mapId);
+                    uint32_t manaSum = 0, manaHealers = 0;
+                    for (Member const& m : plan.members)
+                        if (m.healer && m.p->GetMaxPower(POWER_MANA) > 0)
+                        {
+                            manaSum += uint32_t(uint64_t(m.p->GetPower(POWER_MANA)) * 100 / uint64_t(m.p->GetMaxPower(POWER_MANA)));
+                            ++manaHealers;
+                        }
+                    int const mana = manaHealers ? int(manaSum / manaHealers) : -1;
+                    bool const called = b.group->GetTargetIcon(7) == boss->GetGUID() || b.group->GetTargetIcon(6) == boss->GetGUID();
+                    auto const was = burning_.find(fk);
+                    bool const burned = was != burning_.end() && was->second == boss->GetGUID();
+                    if (SelfPlay::Decide(rule, boss->GetHealthPct(), mana, called, burned ? SelfPlay::Phase::Burn : SelfPlay::Phase::Adds) ==
+                        SelfPlay::Phase::Adds)
+                    {
+                        nextHeldMark[fk] = boss->GetGUID();
+                        continue;
+                    }
+                    nextBurning[fk] = boss->GetGUID();
+                    plan.ruleFocus = boss->GetGUID();
+                    if (!burned)
+                        TC_LOG_INFO("playerbot.v2.raid", "[raid_selfplay] group={} burns {} at {:.0f}%: healers {} at {}% mana, called {}",
+                                    plan.groupLow, boss->GetName(), boss->GetHealthPct(), manaHealers, mana, called);
+                }
         if (!plan.ruleFocus.IsEmpty())
         {
             nextFocus[FocusKey(plan.groupLow, plan.mapId)] = plan.ruleFocus;
@@ -7428,6 +7484,8 @@ void Brain::Update(uint32_t now_ms)
     focus_.swap(nextFocus);
     schools_.swap(nextSchools);
     move_ctx_.swap(nextMoveCtx);
+    heldMark_.swap(nextHeldMark);
+    burning_.swap(nextBurning);
     last_dump_ = dump.str();
     if (!last_dump_.empty())
         TC_LOG_DEBUG("playerbot.v2.raid", "[raid] plan\n{}", last_dump_);

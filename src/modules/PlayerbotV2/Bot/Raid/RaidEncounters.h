@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include "SelfPlay.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -96,6 +97,9 @@ struct AvoidGameObject { uint32_t entry; float radius; Who who; };
 // Fissure): stay <radius> yards away from any living one with this entry. New for Forever (Naxxramas).
 // corpse: the dead creature is the hazard (Lord Kri's Toxic Vapors cloud where he died).
 struct AvoidCreature { uint32_t entry; float radius; Who who; bool corpse = false; };
+
+// Patches <enemy> leaves on the ground as area triggers of <spell> (the Ancient of Decay's mushrooms): stay <radius> yards off their middle.
+struct AvoidAreaTrigger { uint32_t enemy; uint32_t spell; float radius; Who who; };
 
 // While <enemy> is on its tank and its centre stands within <clear> yards of a living <hazard> creature (Grobbulus' poison clouds, which last),
 // that tank walks to a spot <clear> + 4 yards from every such creature, and he follows it out. Without it he stood in his own clouds and every
@@ -381,6 +385,7 @@ struct RaidRules
     std::vector<AvoidGroundEffect> avoidGroundEffect;
     std::vector<AvoidGameObject> avoidGameObject;
     std::vector<AvoidCreature> avoidCreature;
+    std::vector<AvoidAreaTrigger> avoidAreaTrigger;
     std::vector<DragOut> dragOut;
     std::vector<AvoidFrontal> avoidFrontal;
     std::vector<Spread> spread;
@@ -443,6 +448,7 @@ struct RaidRules
     // any farther one, whatever the priority, and leaves a far one it is on for a near one: adds that keep walking in from all sides, where
     // the top priority is most often a fresh one at the far wall (Kel'Thuzad's Soldiers from the alcoves).
     std::vector<uint32_t> rangedNearFirst;
+    std::vector<SelfPlayRule> selfPlay;   // bosses the raid plays on its own after the pull (SelfPlay.h)
 };
 
 // How long the corridor of a cast breath stays open from the first sighting of the cast. Onyxia's damage is one instant at the end of the 5 s cast

@@ -24,9 +24,24 @@ namespace Playerbot::Raid {
         r.avoidFrontal.push_back({ 249790, 17.0f, 30.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 12.0f });
         r.avoidFrontal.push_back({ 249790, 17.0f, 30.0f, Who::OffTank, 0.0f, 100.0f, 0.0f, true, 12.0f });
 
+        // His fight is a mana race: 55 to 60 percent of the raid's damage goes into the Treants, and the healers are dry after 5 to 10 minutes
+        // (five tries of 20 bots, 30 Dec 2026). From 20 percent of his health on the raid leaves the Treants and burns him.
+        r.selfPlay.push_back({ 249790 });
+
         // ANCIENT OF DECAY (250076). Rotting Breath 1258572: a 120 degree cone, 15 y deep (client data): his tank stands there alone.
         r.avoidFrontal.push_back({ 250076, 17.0f, 60.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
         r.avoidFrontal.push_back({ 250076, 17.0f, 60.0f, Who::OffTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+
+        // Each breath also takes 25 percent off the healing its target gets, and it stacks (client data): the clean tank takes him after the
+        // second one. Without the swap the main tank fell from 100 to 13 percent under six healers and died at 139 s (30 Dec 2026).
+        r.tankSwap.push_back({ 250076, 1258572, 2 });
+        // Putrefaction: up to 24 Fungi 274411 a channel, each bursts after a 5 s cast, 8 y round it (Spore Explosion 1315458). They never
+        // fight: read as a resting pack they held the off tank and the melee off him (the same pull).
+        // The tanks stay: a burst is about 500 damage to them, and the one that holds him would drag him through the raid.
+        r.avoidCreature.push_back({ 274411, 9.5f, Who::NonTank });
+        // A dispelled Mycosis leaves a mushroom patch, 4 y, 60 s: every step into one is 20 percent more nature damage for the whole fight
+        // (Spore-Scarred 1258753). 23 patches in one pull, and the breath hit some for 28000 instead of 6900.
+        r.avoidAreaTrigger.push_back({ 250076, 1258772, 5.5f, Who::Anyone });
 
         // TIME-LOST BATTALION. The allies they call die first: they are small, and the raid of the world first video did the same.
         r.priority.push_back({ 8387221, 4 });   // Druid of the Claw
@@ -34,6 +49,10 @@ namespace Playerbot::Raid {
         r.priority.push_back({ 8387223, 4 });   // Dryad
         r.priority.push_back({ 8387224, 4 });   // Archer
         r.priority.push_back({ 8387225, 4 });   // Huntress
+        // Fel Fire 1313148: Chaos Brand leaves a patch under Vaelorian's tank with every tick, 20 s each. Arcane Bloom 1291383: the patch where
+        // Astraea's debuff burst. Nobody left them: Fel Fire killed seven of the raid, both tanks among them (30 Dec 2026).
+        r.avoidAreaTrigger.push_back({ 250081, 1313148, 4.0f, Who::Anyone });
+        r.avoidAreaTrigger.push_back({ 261790, 1291383, 6.5f, Who::Anyone });
 
         // OLD GLOOMLURKER (250070). The Mist-Forgotten Horror hurts the whole raid every 2 s and heals him: everybody switches to it.
         r.priority.push_back({ 257495, 6 });

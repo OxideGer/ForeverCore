@@ -9,6 +9,7 @@
 #include "../Bot/BotAI.h"                    // sent_to_pull: the tank the leader sent to pull
 #include "../Bot/BotRegistry.h"
 #include "../Bot/GroupControl.h"
+#include "../Bot/Raid/RaidBrain.h"           // HeldKillMark
 #include "Player.h"
 #include "Pet.h"
 #include "Group.h"
@@ -409,6 +410,10 @@ std::shared_ptr<GroupSnapshot const> GroupSnapshotBuilder::Build(Player* p, Snap
     // assignment rules. Empty for parties since GroupBuilder clears them.
     for (uint8 i = 0; i < snap->raid_marks.size(); ++i)
         snap->raid_marks[i] = g->GetTargetIcon(i);
+    for (uint8 icon : { uint8(7), uint8(6) })   // skull, cross
+        if (ObjectGuid const mark = snap->raid_marks[icon]; mark.IsCreatureOrVehicle() &&
+            mark == Raid::GetBrain().HeldKillMark(g->GetGUID().GetCounter(), mark.GetMapId()))
+            snap->held_kill_mark = mark;
 
     snap->members.reserve(g->GetMembersCount());
     for (auto const& slot : g->GetMemberSlots())

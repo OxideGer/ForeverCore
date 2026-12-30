@@ -111,6 +111,7 @@ void ConfigReader::apply_from_loaded_config()
     }
 
     raid_enabled_      = c.GetBoolDefault("Playerbot.Raid.Enable", true, true);
+    raid_self_play_    = c.GetBoolDefault("Playerbot.Raid.SelfPlay", true, true);
     raid_strategies_enabled_ = c.GetBoolDefault("Playerbot.Raid.Strategies", false, true);
     boss_warnings_enabled_ = c.GetBoolDefault("Playerbot.Raid.BossWarnings", true, true);
     raid_callouts_enabled_ = c.GetBoolDefault("Playerbot.Raid.Callouts", true, true);

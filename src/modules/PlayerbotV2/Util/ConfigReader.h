@@ -67,6 +67,7 @@ public:
 
     // Raid brain (Bot/Raid): read once per config load, not per tick.
     bool   raid_enabled() const { return raid_enabled_; }
+    bool   raid_self_play() const { return raid_self_play_; }
     bool   raid_strategies_enabled() const { return raid_strategies_enabled_; }   // the player's own strategies (Raid/RaidStrategy.h)
     bool   boss_warnings_enabled() const { return boss_warnings_enabled_; }
     bool   raid_callouts_enabled() const { return raid_callouts_enabled_; }
@@ -684,6 +685,7 @@ private:
     char        command_prefix_ = '!';
 
     bool   raid_enabled_     = true;
+    bool   raid_self_play_   = true;
     bool   raid_strategies_enabled_ = false;
     bool   boss_warnings_enabled_ = true;
     bool   raid_callouts_enabled_ = true;
