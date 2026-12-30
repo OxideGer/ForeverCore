@@ -50,7 +50,9 @@ enum class DispelKind : uint8_t { Magic, Curse, Poison, Disease };
 enum class CcKind : uint8_t { Banish, Polymorph, Shackle, Hibernate };
 
 // While <enemy> carries <aura>, the matching bots stay outside <radius> of that enemy (e.g. Baron Geddon's Inferno).
-struct AvoidEnemyAura { uint32_t enemy; uint32_t aura; float radius; Who who; };
+// standsStill: the enemy is rooted while it lasts. Once the aura is over the circle stays open where it was for its last tick and does not
+// follow the enemy, or its tank runs from it out of the healers' range (Huntress Sylandris, 30 Dec 2026: 29 y, dead).
+struct AvoidEnemyAura { uint32_t enemy; uint32_t aura; float radius; Who who; bool standsStill = false; };
 
 // Everybody (matching) stays outside <radius> of any raid member that carries <aura> (e.g. Living Bomb).
 struct AvoidCarrier { uint32_t aura; float radius; Who who; };

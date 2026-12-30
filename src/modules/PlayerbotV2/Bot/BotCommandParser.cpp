@@ -6288,8 +6288,13 @@ bool BotCommandParser::DispatchSingleImpl(Player* sender, Player* bot, std::stri
                 if (soak.enemy == target->GetEntry() && soak.who == Raid::Who::OffTank)
                     soaker = true;
         if (!soaker && !RaidPullGateAllows(bot, target))
-        { Push(bot, WhisperIntent{sender->GetName(), "Tank: the main tank pulls; standing by."});
-          return true; }
+        {
+            // The fight starts: a "pull back" / "fall back" given before it ends here too, as it does for the tank that pulls. It went on
+            // and dragged the second tank back to the rally point for the whole fight, 45 y from its place (Elder Minderel, 30 Dec 2026).
+            ReleaseOwnerFollowOrder(sender, bot, "the main tank goes in");
+            Push(bot, WhisperIntent{sender->GetName(), "Tank: the main tank pulls; standing by."});
+            return true;
+        }
         if (std::string say; Raid::SelfPlay::HoldPull(sender, bot, const_cast<Unit*>(target), say))
         { Push(bot, WhisperIntent{sender->GetName(), say}); return true; }
         StartTankPull(sender, bot, const_cast<Unit*>(target));

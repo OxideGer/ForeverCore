@@ -1286,6 +1286,12 @@ std::vector<Circle> HazardsFor(Plan const& plan, Member const& self, uint32_t no
                 auto const seen = g_auraCircleSeen.find(key);
                 if (seen != g_auraCircleSeen.end() && now - seen->second <= kAuraCircleTailMs)
                 {
+                    if (rule.standsStill && seen->second != now)
+                    {
+                        if (auto const at = g_auraCircleOrigin.find(key); at != g_auraCircleOrigin.end())
+                            circles.push_back({ at->second.x, at->second.y, rule.radius });
+                        continue;
+                    }
                     circles.push_back({ enemy->GetPositionX(), enemy->GetPositionY(), rule.radius });
                     auto origin = g_auraCircleOrigin.find(key);
                     if (origin != g_auraCircleOrigin.end())
