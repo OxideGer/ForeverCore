@@ -3117,6 +3117,9 @@ struct classic_npc_hyjal_minderel_huntress : public ScriptedAI
                 _rooted = false;
                 me->SetControlled(false, UNIT_STATE_ROOT);
             }
+            // The end of a player's root (Frost Nova, Entangling Roots) clears the state too
+            else if (!me->HasUnitState(UNIT_STATE_ROOT))
+                me->SetControlled(true, UNIT_STATE_ROOT);
         }
 
         if (me->HasUnitState(UNIT_STATE_CASTING))
