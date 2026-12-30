@@ -3912,13 +3912,15 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
 
     // 3c. Stand behind (Magmadar): matching bots stand in the sector behind the enemy, wherever the tank has turned it.
     // At most one step per bot every 4 s, so a boss that turns a little does not make the raid hop.
+    // Who::OffTank: the tank that does not hold the enemy (ConeFor), so it hits him, stays in the fight and is in reach for its taunt.
     for (StandBehind const& rule : rules.standBehind)
     {
-        if (!Matches(rule.who, self, plan.mainTank) || self.tank)
+        bool const offTank = rule.who == Who::OffTank;
+        if (offTank ? !self.tank || placed : !Matches(rule.who, self, plan.mainTank) || self.tank)
             continue;
         for (Unit* enemy : plan.enemies)
         {
-            if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || !InPhase(enemy, rule.hpMax, rule.hpMin))
+            if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || !InPhase(enemy, rule.hpMax, rule.hpMin) || (offTank && enemy->GetVictim() == bot))
                 continue;
             float const ex = enemy->GetPositionX(), ey = enemy->GetPositionY();
             // The boss faces its tank, i.e. along the locked axis; its live facing swings with every tank step and every swing of its

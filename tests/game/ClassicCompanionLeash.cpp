@@ -57,6 +57,17 @@ TEST_CASE("CompanionLeash: a mob hitting the bot, an unled bot or an unknown pla
     CHECK_FALSE(StopsChase(in));
 }
 
+TEST_CASE("CompanionLeash: a raid boss on a member is never leashed, however far off the player stands", "[companionleash]")
+{
+    Inputs in = Led(78.0f);
+    in.on_member_near_leader = OnMemberNearLeader(78.0f, 4.0f);
+    CHECK(StopsChase(in));
+    in.on_member_near_leader = OnMemberNearLeader(78.0f, 4.0f, true);
+    CHECK_FALSE(StopsChase(in));
+    in.on_member_near_leader = OnMemberNearLeader(78.0f, 120.0f, true);   // the boss is not at that member
+    CHECK(StopsChase(in));
+}
+
 TEST_CASE("CompanionLeash: the group's own fight is never leashed", "[companionleash]")
 {
     // The owner, 2026-10-27: "bots should always fight if you're fighting".
