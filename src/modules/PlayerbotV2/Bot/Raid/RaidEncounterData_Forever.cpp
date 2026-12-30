@@ -111,6 +111,9 @@ namespace Playerbot::Raid {
         // Chilling Blade 1294273: his blows in the frosted phase stack it on the tank (414 frost damage every 2 s a stack, 15 s, no dispel). It never
         // ran out on a tank that kept him: 3312 a tick at eight stacks, the end of the tank in most runs. The clean tank takes him at four.
         r.tankSwap.push_back({ 250074, 1294273, 4 });
+        // The second tank waits behind him: on the beta it stood 11 y off at the edge of the cone, never hit him, dropped out of the fight, walked 68 y
+        // back to its owner and took him over at 80 s (30 Dec 2026).
+        r.standBehind.push_back({ 250074, Who::OffTank, 2.5f, 6.0f, 60.0f });
         // Biting Chill 1289375 ticks on everybody all fight and Chilling Blade is frost too. The healers keep the potion cooldown for mana: they are
         // dry after four minutes and the raid dies then (hy_stillwind st4: 19 of 20 alive at 240 s, wiped at 7 and 4 percent).
         r.resistPotion.push_back({ 250074, 13456, Who::NonHealer });

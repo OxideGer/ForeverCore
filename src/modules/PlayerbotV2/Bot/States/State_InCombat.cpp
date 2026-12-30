@@ -2386,7 +2386,8 @@ static bool CompanionChaseLeashed(BotAI const& ai, BotSnapshotView const& s, Gro
                 // ...and fighting him there: an unreachable add far off with the member on its threat list is no fight of the group's.
                 // The tank he sent to pull stands for him (GroupControl::SentPullActive).
                 in.on_member_near_leader = CompanionLeash::OnMemberNearLeader((on_member && m.sent_to_pull) ? 0.f : std::sqrt(mx * mx + my * my),
-                                                                              std::sqrt(ox * ox + oy * oy));
+                                                                              std::sqrt(ox * ox + oy * oy),
+                                                                              on_member && s.is_in_raid() && Classic::IsBossUnit(v));
                 break;
             }
     }
