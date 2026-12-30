@@ -4787,6 +4787,18 @@ void ElectDispels(Election& e)
     }
 }
 
+// Whether the bot has the mana for the spell now.
+bool CanPay(Player* p, uint32_t spellId)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!info)
+        return false;
+    for (SpellPowerCost const& cost : info->CalcPowerCost(p, info->GetSchoolMask()))
+        if (cost.Power == POWER_MANA && p->GetPower(POWER_MANA) < cost.Amount)
+            return false;
+    return true;
+}
+
 // HealAlly: the same healers every plan (the last of the raid by guid that reach the ally), so each finishes its cast and starts the next
 // one on her. A big heal first: her health is many times a player's, mana is what runs out.
 void ElectAllyHeals(Election& e)
@@ -4814,7 +4826,7 @@ void ElectAllyHeals(Election& e)
                 for (uint32_t const base : kBigHeals)
                 {
                     uint32_t const spell = KnownRank(m->p, SpellFamily::Ranks(base));
-                    if (!Ready(m->p, spell, ally, false))
+                    if (!Ready(m->p, spell, ally, false) || !CanPay(m->p, spell))
                         continue;
                     RaidOrder* o = e.OrderOf(m->p);
                     if (!o)
@@ -4828,13 +4840,33 @@ void ElectAllyHeals(Election& e)
                     break;
                 }
             }
+            // Too few in reach: the ones out of it walk up. She cannot move, and the raid had drifted 65 y from her: no healer had an order
+            // for her in the last 150 s of the fight, and she died with 16 of 21 raiders alive (beta, 30 Dec 2026).
+            uint32_t walking = 0;
+            for (auto m = e.plan.members.rbegin(); m != e.plan.members.rend() && given + walking < rule.healers; ++m)
+            {
+                if (!m->bot || !m->healer || e.busy.count(m->p->GetGUID().GetCounter()) || Busy(m->p) || m->p->IsWithinDistInMap(ally, 36.0f))
+                    continue;
+                RaidOrder* o = e.OrderOf(m->p);
+                if (!o || o->move)
+                    continue;
+                float const dx = m->p->GetPositionX() - ally->GetPositionX(), dy = m->p->GetPositionY() - ally->GetPositionY();
+                float const len = std::max(std::sqrt(dx * dx + dy * dy), 0.1f);
+                float const px = ally->GetPositionX() + dx / len * 28.0f, py = ally->GetPositionY() + dy / len * 28.0f;
+                float pz = 0.0f;
+                if (!Usable(m->p, px, py, ally->GetPositionZ(), pz, true))
+                    continue;
+                SetMove(*o, px, py, pz, "ally reach");
+                e.busy.insert(m->p->GetGUID().GetCounter());
+                ++walking;
+            }
             static std::unordered_map<uint32_t, uint32_t> s_lastAllyLogMs;
             uint32_t const nowMs = GameTime::GetGameTimeMS();
             if (nowMs - s_lastAllyLogMs[e.plan.groupLow] >= 5000u)
             {
                 s_lastAllyLogMs[e.plan.groupLow] = nowMs;
-                TC_LOG_INFO("playerbot.v2.raid", "[raid_ally] group={} {} at {:.1f}%: {} of {} healers told to heal", e.plan.groupLow, ally->GetName(),
-                    ally->GetHealthPct(), given, rule.healers);
+                TC_LOG_INFO("playerbot.v2.raid", "[raid_ally] group={} {} at {:.1f}%: {} of {} healers told to heal, {} walk up", e.plan.groupLow,
+                    ally->GetName(), ally->GetHealthPct(), given, rule.healers, walking);
             }
             break;
         }
