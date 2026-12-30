@@ -931,6 +931,12 @@ Playerbot.Pve.Coordinator.Enable = 1
 # 0 leaves bots in raids on their generic group behaviour.
 Playerbot.Raid.Enable = 1
 
+# The bosses a raid of bots plays on its own after the leader's "pull" (so far Bandalar in Hyjal Summit): the main tank waits until
+# every bot is alive and near and the healers have 90% mana (a second "pull" goes at once), the raid kills the adds first, and it turns
+# on the boss by itself at 20% of his health, or from 35% on when the healers run dry or the leader marks him with skull or cross. Before
+# that a skull or cross on the boss does not take the raid off the adds. 0 = the leader's marks and orders decide, as on every other boss.
+Playerbot.Raid.SelfPlay = 1
+
 # The player's own raid strategies (Bot/Raid/RaidStrategy.h): places in the boss room and rules such as "group 1 stands on place 1
 # below 90%", per account and boss, given in party or raid chat ("strategy Onyxia: place 1 here", "strategy Onyxia: rule 1 group 1
 # below 90 go 1"). Bots still leave everything deadly first. The group leader's strategy counts. 0 turns them off.
