@@ -218,3 +218,13 @@ TEST_CASE("An errand that ends clears its craft-station state", "[ClassicTownErr
     // want_vendor outlives the errand that set it — it steers the next pick to a vendor.
     REQUIRE(st.want_vendor);
 }
+
+TEST_CASE("TownErrand: without English client names the station is known by its focus id", "[townerrand]")
+{
+    CHECK(KindForFocus("", 1) == Kind::Forge);
+    CHECK(KindForFocus("", 3) == Kind::Forge);
+    CHECK(KindForFocus("", 4) == Kind::Cookfire);
+    CHECK(KindForFocus("", 2) == Kind::Loom);
+    CHECK(KindForFocus("", 99) == Kind::None);
+    CHECK(KindForFocus("Moonwell", 1) == Kind::Moonwell);   // a name counts more than the id
+}

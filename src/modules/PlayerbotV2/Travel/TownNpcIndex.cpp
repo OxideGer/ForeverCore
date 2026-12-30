@@ -146,7 +146,7 @@ void TownNpcIndex::Initialize()
         uint32 const focus_type = tmpl->GetSpellFocusType();
         if (!focus_type)
             continue;
-        TE::Kind const fk = TE::KindForFocusName(FocusName(focus_type));
+        TE::Kind const fk = TE::KindForFocus(FocusName(focus_type), focus_type);
         if (fk == TE::Kind::None)
             continue;
         TownNpc n;

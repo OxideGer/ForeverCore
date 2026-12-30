@@ -71,6 +71,22 @@ inline Kind KindForFocusName(std::string_view name)
     return Kind::None;
 }
 
+// The same for client data without English names (a server that runs on another language): Classic's own focus ids. Without this a German server
+// knew no station at all, "0 craft stations" (30 Dec 2026).
+inline Kind KindForFocus(std::string_view english_name, std::uint32_t focus_type)
+{
+    if (!english_name.empty())
+        return KindForFocusName(english_name);
+    switch (focus_type)
+    {
+        case 1:                       // Anvil
+        case 3:  return Kind::Forge;  // Forge
+        case 2:  return Kind::Loom;
+        case 4:  return Kind::Cookfire;
+        default: return Kind::None;
+    }
+}
+
 // The looped "using the station" emote state played while lingering at a craft kind when the bot has nothing it can
 // really craft (EMOTE_STATE_* ids; a real craft cast overrides this). Kind::None callers get 0.
 inline std::uint32_t WorkEmoteFor(Kind k)
