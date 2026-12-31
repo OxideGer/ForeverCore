@@ -42,6 +42,7 @@ enum class Who : uint8_t
     ManaUser,   // anybody with a mana bar (Kel'Thuzad's Detonate Mana)
     Caster,     // ranged DPS that deal spell damage (not hunters)
     Physical,   // DPS that deal physical damage: melee and hunters
+    Hunter,
     NonHealer,  // everybody except healers
     AoeShare    // every second caster (by guid): the share of the ranged DPS that a rule hands to an area-damage job
 };
@@ -351,9 +352,24 @@ inline bool InTankSpot(TankSpot const& rule, uint32_t entry)
     return entry == rule.enemy || std::find(rule.also.begin(), rule.also.end(), entry) != rule.also.end();
 }
 
+// An <enemy> on a healer is the melee's: the <perEnemy> nearest melee DPS within <reach> leave their target and kill it, <most> of them at
+// the same time. Over onlyAttackers and the shield switch.
+struct PeelHealers { uint32_t enemy; uint32_t perEnemy; uint32_t most; float reach; };
+
 // <enemies> fight together and share their health: the kill focus leaves the one that carries <aura> (it takes far less damage) for one
-// that does not.
-struct ShieldSwitch { std::vector<uint32_t> enemies; uint32_t aura; };
+// that does not. last: only when nothing else is left (the one the second tank holds apart).
+// weakAura: while one carries it (Baelin's stun, 25% more damage taken) the raid goes there first.
+struct ShieldSwitch { std::vector<uint32_t> enemies; uint32_t aura; uint32_t last = 0; uint32_t weakAura = 0; };
+
+// Several bosses that must stand apart: the main tank holds every one of <mainBosses> at (mainX, mainY), the next tank <offBoss> at
+// (offX, offY), from the pull on. Neither touches the other's, and adds only when they are on him or within <addYards>: a tank that runs
+// after an add drags its boss along. Off while fewer than two tanks live.
+// pileHazard: a ground area of one of the bosses (its spell, an area trigger). When it lies on the main bosses, their tank takes them out of
+// it and holds them at the new place until the next one.
+// offOut: her tank first walks out to (offOutX, offOutY), beyond his place, and then back to it, so that <offBoss> ends up on his far side from
+// the raid (0, 0: straight to his place). For a boss whose reach must not touch the raid while the healers still reach her tank.
+// A third tank keeps off the bosses, takes the adds, and waits at (addX, addY) while none is up (0, 0: no place of his own).
+struct SplitTanks { std::vector<uint32_t> mainBosses; float mainX, mainY; uint32_t offBoss; float offX, offY; float addYards; float addX = 0.0f, addY = 0.0f; uint32_t pileHazard = 0; float offOutX = 0.0f, offOutY = 0.0f; };
 
 // While <enemy> is alive and fighting, matching bots stand in the sector behind it: <halfAngleDeg> either side of the line
 // straight behind where it faces, between <minDist> and <maxDist> yards. A bot outside walks to the nearest such spot on its
@@ -422,6 +438,7 @@ struct RaidRules
     std::vector<HealAlly> healAlly;
     std::vector<CrowdControl> crowdControl;
     std::vector<NoControl> noControl;
+    std::vector<uint32_t> sharedPool;
     std::vector<Priority> priority;
     std::vector<NoAoe> noAoe;
     std::vector<Spare> spare;
@@ -443,6 +460,8 @@ struct RaidRules
     std::vector<LeadAway> leadAway;
     std::vector<TankSpot> tankSpot;
     std::vector<ShieldSwitch> shieldSwitch;
+    std::vector<PeelHealers> peelHealers;
+    std::vector<SplitTanks> splitTanks;
     std::vector<StandBehind> standBehind;
     std::vector<TankGap> tankGap;
     std::vector<GuardRise> guardRise;
@@ -533,6 +552,9 @@ size_t InterruptOrder(uint32_t mapId, uint32_t spell);
 // True when the map's rules list <entry> as an add the tanks do not hold (Firelord's Lava Spawns): the tank assignment gives a
 // tank such a mob only when no other engaged mob is free, and the tank roster does not grow for it.
 bool NoTank(uint32_t mapId, uint32_t entry);
+
+// RaidRules::sharedPool: <entry> is one of several bosses with one health pool, so a dot on each of them counts in full.
+bool SharesPool(uint32_t mapId, uint32_t entry);
 
 // True when the map's rules list <entry> as an add whose hits take a full tank to a quarter (burstTank): the tank pre-heal treats
 // one on the tank as a boss and keeps a heal going on it whoever else is hurt. Static data, safe on the bot worker threads.

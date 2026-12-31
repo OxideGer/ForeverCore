@@ -25,6 +25,7 @@
 #include "BotIntentEmitter.h"   // SpellSchoolMaskOf (raid school rule)
 #include "BotSnapshot.h"
 #include "BotSnapshotView.h"
+#include "Raid/RaidEncounters.h"   // Raid::SharesPool
 #include "../Services.h"
 #include "Util/ConfigReader.h"
 #include "Log.h"
@@ -143,8 +144,13 @@ struct AoeHazard
 // tank's threat. naxx_grobbulus r24: the off tanks held the Fallout Slimes beside him, he went from his main tank to an off tank at 57 s
 // and again at 87 s, and the Slime Spray of the new facing put 7 slimes on the tanks at once; the slimes then killed the raid. A tank
 // whose own target is the boss (Patchwerk's soakers) hits him anyway, so its AoE is no hazard there.
+// Bosses with one health pool that stand on a pile with the adds (Council of Thorns): there the add tank's area threat is what holds the adds,
+// and a boss is a hazard only once this tank has half its holder's threat (hy_council cou29, 31 Dec 2026: the paladin held Consecration back
+// for the whole fight at 0 to 12,297 threat against the main tank's 18,610 to 139,728, and the Treants ran for the healers).
 inline bool OtherTanksBoss(BotSnapshotView const& s, NearbyUnit const& u)
 {
+    if (s.is_in_raid() && Raid::SharesPool(s.map_id(), u.entry) && u.tank_threat >= ThreatOpeningLead(s, u) && u.my_threat * 2.0f < u.tank_threat)
+        return false;
     return s.is_in_raid() && (u.is_dungeon_boss || u.is_boss_rank) && u.unit_in_combat && !u.victim.IsEmpty() && u.victim != s.guid() &&
            u.guid != s.victim() && ThreatVictim(u.victim_kind) == ThreatVictim::Tank;
 }
@@ -191,6 +197,9 @@ inline AoeHazard FindAoeHazard(BotSnapshotView const& s, float cx, float cy, flo
         if (u.hp <= 0 || u.is_player || u.untargetable || u.is_pacified) return false;
         const float dx = u.x - cx, dy = u.y - cy, dz = u.z - cz;
         if (dx * dx + dy * dy + dz * dz > r2) return false;
+        // Banished: immune to everything, an area spell neither hurts nor frees it (Council of Thorns: one banished Treant held every Blizzard).
+        if (PveOrder::SchoolHint const* h = po.school_hint_for(u.guid); u.is_cc_locked && (u.damage_immune || (h && (h->avoid_mask & 0x7f) == 0x7f)))
+            return false;
         // A mob a bot has symbol CC duty on counts as held before the aura lands (MarkCc: the AoE must not break it).
         if (damaging && (u.is_cc_locked || s.raw().pve_order.cc_reserved_mob(u.guid)))
         { hit = { &u, AoeHazardKind::CrowdControlled }; return true; }

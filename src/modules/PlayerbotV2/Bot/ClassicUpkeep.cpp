@@ -361,7 +361,8 @@ bool PartyHealersNeedManaTide(BotSnapshotView const& s, GroupSnapshotView const&
         pct_sum += int64(m.mana) * 100 / m.max_mana;
         ++n;
     }
-    return n > 0 && pct_sum < int64(n) * 40;
+    // Two of them in one party: the second waits for 20%, so that the tides come one after the other.
+    return n > 0 && pct_sum < int64(n) * (ShamanIndexInParty(s, g) == 0 ? 40 : 20);
 }
 
 // The totem at `index` of `wanted` (0 entries skipped), walking on past the

@@ -244,7 +244,7 @@ public:
     ObjectGuid current_cast_target() const { return s_->cast.current_cast_target; }
     ObjectGuid current_cast_object() const { return s_->cast.current_cast_object; }
     uint32 last_cast_spell_id() const { return s_->cast.last_cast_spell_id; }
-    bool   is_ready(uint32 spell_id) const;
+    bool is_ready(uint32 spell_id, bool ignore_gcd = false) const;   // ignore_gcd: ready as soon as the global cooldown ends
     Ms     cd_remaining(uint32 spell_id) const;
     uint8  charges(uint32 spell_id) const;
     // True if `spell_id` can be cast while moving (instant cast OR no

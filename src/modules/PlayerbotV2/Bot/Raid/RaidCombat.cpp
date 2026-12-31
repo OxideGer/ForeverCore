@@ -7,8 +7,10 @@
 #include "../BotSnapshotView.h"
 #include "../ClassicUpkeep.h"
 #include "../IdleRule.h"
+#include "../../Combat/Apl/ApInterrupt.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace Playerbot::Raid {
@@ -48,6 +50,35 @@ bool CastGivesWay(RaidOrder const& o, BotSnapshotView const& s, BotIntentEmitter
         return false;
     emit.cancel_cast();
     return true;
+}
+
+// A routine move (a post, a spread point) into a ground zone the bot would have to leave again: its post lay in the middle of Hurricane
+// 1289129, and whoever had got out was sent straight back in (hy_council cou14, 31 Dec 2026).
+bool MoveIntoGroundHazard(RaidOrder const& o, BotSnapshotView const& s)
+{
+    if (o.move_urgent)
+        return false;
+    float bx = 0.0f, by = 0.0f, bz = 0.0f;
+    s.position(bx, by, bz);
+    for (GroundHazard const& h : s.raw().combat.ground_hazards)
+    {
+        // The whole way counts, not only its end: a post beyond the zone led a mage in and out of it for 18 s (cou16).
+        // For a bot already inside only the end counts, or no way out would ever pass: the main tank stood in Hurricane with the three bosses
+        // for 27 s (cou33, both lost fights).
+        float const inner = h.radius + 1.5f;
+        if (std::hypot(bx - h.x, by - h.y) < inner)
+        {
+            if (std::fabs(o.move_z - h.z) <= 10.0f && std::hypot(o.move_x - h.x, o.move_y - h.y) < inner)
+                return true;
+            continue;
+        }
+        float const wx = o.move_x - bx, wy = o.move_y - by, len2 = wx * wx + wy * wy;
+        float const t = len2 > 0.01f ? std::clamp(((h.x - bx) * wx + (h.y - by) * wy) / len2, 0.0f, 1.0f) : 0.0f;
+        float const dx = bx + wx * t - h.x, dy = by + wy * t - h.y, r = h.radius + 1.5f;
+        if (std::fabs(o.move_z - h.z) <= 10.0f && dx * dx + dy * dy < r * r)
+            return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -115,6 +146,13 @@ bool DispatchRaidOrder(BotAI& ai, BotSnapshotView const& s, BotIntentEmitter& em
         return true;
     }
 
+    // 0b. The kick the plan gave this bot, unless it has to get out of something deadly this moment.
+    if (!(o.move && o.move_urgent) && Combat::Interrupt::CastElected(s, emit, s.gcd_active() || ai.gcd_recently_started(s.published_at_ms())))
+    {
+        ai.set_last_rule_fired("raid:kick");
+        return true;
+    }
+
     // 1. Hazards first: leaving Inferno / Living Bomb range / a breath corridor beats everything else.
     //    A deduped re-emit (same point, still walking) still owns the tick so the rotation does not chase back in. A move that was
     //    refused (the path ring, the API's no-path answer) owns nothing: the bot stood on the spot casting and attacking nothing.
@@ -127,7 +165,7 @@ bool DispatchRaidOrder(BotAI& ai, BotSnapshotView const& s, BotIntentEmitter& em
     //    - casting: a way out of something that kills where the bot stands (RaidOrder::move_urgent) stops the cast and goes now; any other
     //      move holds the tick until the cast ends, so no new cast starts before it (onyxia_full 245: two healers stood in Heated Ground
     //      22194/22195 casting Flash Heal and Flash of Light for two to three seconds after their leave-hazard order, and died).
-    if (o.move && !BodyHeld(s))
+    if (o.move && !BodyHeld(s) && !MoveIntoGroundHazard(o, s))
     {
         if (!CastGivesWay(o, s, emit))
         {
