@@ -291,7 +291,11 @@ bool Matches(Who who, Member const& m, Player* mainTank)
 // Starsong stands and casts: her tank walked to his spot and back to her for 180 of 242 s and hit next to nothing (cou16, 31 Dec 2026).
 constexpr float kSplitFarEnough = 27.0f;
 
-// The two tanks of a SplitTanks rule: the living main tank (else the first living one) and the next living tank. Members are sorted by guid.
+// Taunt (355) or Growl (6795).
+bool HasTaunt(Player const* p) { return p->HasSpell(355) || p->HasSpell(6795); }
+
+// The two tanks of a SplitTanks rule: the living main tank (else the first living one) and the next living tank, one with a
+// taunt before one without (a paladin): he has to fetch his boss back. Members are sorted by guid.
 std::pair<Player*, Player*> SplitPair(Plan const& plan)
 {
     Player* first = plan.mainTank && plan.mainTank->IsAlive() ? plan.mainTank : nullptr;
@@ -301,7 +305,7 @@ std::pair<Player*, Player*> SplitPair(Plan const& plan)
         {
             if (!first)
                 first = m.p;
-            else if (!second)
+            else if (!second || (!HasTaunt(second) && HasTaunt(m.p)))
                 second = m.p;
         }
     return { first, second };
