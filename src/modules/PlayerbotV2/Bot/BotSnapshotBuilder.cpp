@@ -2229,33 +2229,51 @@ SnapRecyclePool& RecyclePool()
 
 } // anonymous
 
-// Dummies of a group with a real player: the one he fights is a target like any mob, he tests his group on it, and every other dummy is
-// left alone. The bots took his dummy and dropped it as a no-XP kill the next tick, over and over, the tank never took it, and a second
-// dummy that one of them had grazed and that hit back became the target of the rest (Stormwind, 2026-12-31).
+// Dummies of a group with a real player: the one he fights or sent the bot onto is a target like any mob, he tests his group on it, and
+// every other dummy is left alone. The bots took his dummy and dropped it as a no-XP kill the next tick, over and over, the tank never
+// took it, and a second dummy that one of them had grazed and that hit back became the target of the rest (Stormwind, 2026-12-31).
 enum class DummyKind : uint8 { None, GroupTarget, Other };
 
-static DummyKind DummyKindFor(Player const* bot, Creature const* c, std::vector<Unit const*> const& members)
+static DummyKind DummyKindFor(Player const* bot, BotAI const* ai, Creature const* c, std::vector<Unit const*> const& members,
+    std::vector<Unit const*> const& tanks)
 {
     std::string const& name = c->GetName();
     if ((name.find("Dummy") == std::string::npos && name.find("dummy") == std::string::npos) || Diagnostics::Parity::IsDummy(c->GetGUID()))
         return DummyKind::None;
     bool withPlayer = false;
+    bool playerInCombat = false;   // with this dummy, but nothing says it is the one he means
+    bool playerElsewhere = false;  // he fights another mob
     for (Unit const* member : members)
     {
         Player const* player = member ? member->ToPlayer() : nullptr;
         if (!player || player == bot || !player->GetSession() || player->GetSession()->IsBot())
             continue;
         withPlayer = true;
-        if (!player->IsInCombatWith(c))
-            continue;
-        // the mob he has selected, else the one he swings at; with a friend or nobody selected, any dummy he is in combat with
+        // the mob he has selected, else the one he swings at
         ObjectGuid chosen = player->GetTarget();
         if (!player->GetCombatManager().GetPvECombatRefs().contains(chosen))
-            chosen = player->GetVictim() ? player->GetVictim()->GetGUID() : c->GetGUID();
+            chosen = player->GetVictim() ? player->GetVictim()->GetGUID() : ObjectGuid::Empty;
         if (chosen == c->GetGUID())
             return DummyKind::GroupTarget;
+        if (!chosen.IsEmpty())
+            playerElsewhere = true;
+        else if (player->IsInCombatWith(c))
+            playerInCombat = true;
     }
-    return withPlayer ? DummyKind::Other : DummyKind::None;
+    if (!withPlayer)
+        return DummyKind::None;
+    if (playerElsewhere)
+        return DummyKind::Other;
+    // He only gave the order: his last Attack or Pull counts until he gives another one, not just for the 30 s of manual mode. With .gm on
+    // he is never in combat at all (CombatManager::CanBeginCombat), and all bots dropped the dummy when the 30 s were over.
+    bool const sent = ai && ai->owner_command() == BotAI::OwnerCommand::Engage;
+    if (sent && ai->owner_target() == c->GetGUID())
+        return DummyKind::GroupTarget;
+    // A healer gets no Attack order: the tank's dummy is its dummy. Not for a tank, or two of them would keep each other on it.
+    if (!sent && std::find(tanks.begin(), tanks.end(), bot) == tanks.end()
+        && std::any_of(tanks.begin(), tanks.end(), [&](Unit const* tank) { return tank && tank->GetVictim() == c; }))
+        return DummyKind::GroupTarget;
+    return playerInCombat ? DummyKind::GroupTarget : DummyKind::Other;
 }
 
 // No school of damage hurts the unit right now (NearbyUnit::damage_immune): each school is immune, or its damage taken is cut to
@@ -5270,7 +5288,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
             // hazards that enter m_attackers via aura damage (e.g. Glubtok
             // Firewall Platters — encounter mechanics the bot can't kill).
             u.no_xp_kill = !ac->CanGiveExperience() && !ac->GetVictim();   // one hitting somebody is no prop (nearby_enemies below)
-            if (DummyKind const dummy = DummyKindFor(p, ac, threat_members); dummy != DummyKind::None)
+            if (DummyKind const dummy = DummyKindFor(p, bot_ai, ac, threat_members, threat_tanks); dummy != DummyKind::None)
                 u.no_xp_kill = u.other_dummy = dummy == DummyKind::Other;
             u.is_pacified = ac->HasUnitFlag(UNIT_FLAG_PACIFIED);
             u.damage_immune = TakesNoDamage(ac);
@@ -5942,7 +5960,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                         nm.find("dummy") != std::string::npos)
                         u.no_xp_kill = true;
                 }
-                if (DummyKind const dummy = DummyKindFor(p, c, threat_members); dummy != DummyKind::None)
+                if (DummyKind const dummy = DummyKindFor(p, bot_ai, c, threat_members, threat_tanks); dummy != DummyKind::None)
                     u.no_xp_kill = u.other_dummy = dummy == DummyKind::Other;
                 // Pacified creatures cannot attack -> never a real threat. The
                 // robust catch for mis-flagged Training Dummies that lack the
@@ -7696,6 +7714,9 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                 u.creature_type = uint8(c->GetCreatureType());
                 u.has_pockets = c->CanGeneratePickPocketLoot() && c->GetCreatureDifficulty()
                     && c->GetCreatureDifficulty()->PickPocketLootID != 0;
+                // This scan reaches past the 40 y of the main one: bots that had lost their target ran off to a dummy 50 y away.
+                if (DummyKindFor(p, bot_ai, c, threat_members, threat_tanks) == DummyKind::Other)
+                    u.no_xp_kill = u.other_dummy = true;
                 snap->combat.nearby_enemies.push_back(u);
                 already_in_enemies.insert(c->GetGUID());
                 ++appended;
