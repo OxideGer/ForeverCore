@@ -1,3 +1,6 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+
 -- ForeverBots Panel: the Recipes view of the Guild Orders page (ForeverBots Remote, phase 4 on the server). It was a section of its own.
 --
 -- What the picked bot can make (PROF_REQ <bot>): a filter per profession, "craftable now", search. The picked recipe goes into the new

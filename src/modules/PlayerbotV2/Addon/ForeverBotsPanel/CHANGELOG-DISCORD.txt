@@ -1,3 +1,10 @@
+# 🎒 ForeverBots Panel 2.12.0-beta15
+
+🔧 **Fixed**: the panel said "No answer from the server" although the request had not even been sent. It now waits until the request really goes out.
+🛑 **No late actions**: a request that can't be sent within about 30 seconds is dropped, so clicking again won't run it twice.
+
+Thanks to moriaty1228-crypto for the great report!
+
 # 🎒 ForeverBots Panel 2.12.0-beta14
 
 ✨ **Collect & Disenchant**: one click and your bots bring the enchanter you picked every green or better item nobody can use. You check the list first, then the bot takes them apart one by one.

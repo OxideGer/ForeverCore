@@ -1,3 +1,6 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+
 -- ForeverBots Panel: a companion's fixed look (transmog; LOOK_* of the server module PlayerbotV2, Session/BotWardrobe).
 --
 -- One item look per slot, found by name like the GM panel's item search. The server offers only items the class can wear and asks for

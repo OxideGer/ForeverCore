@@ -1,3 +1,6 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+
 -- ForeverBots Panel: the Equipment section of the bot window (ForeverBots Remote, phase 3 on the server).
 --
 -- Left: every bot of yours that is logged in as a bot, alts too (EQUIP_REQ): class, level, average item level (no shirt, no

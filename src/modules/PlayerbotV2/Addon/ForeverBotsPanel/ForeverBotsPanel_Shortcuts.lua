@@ -1,3 +1,6 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+
 local _, ns = ...
 local Shortcuts = {}
 ns.Shortcuts = Shortcuts

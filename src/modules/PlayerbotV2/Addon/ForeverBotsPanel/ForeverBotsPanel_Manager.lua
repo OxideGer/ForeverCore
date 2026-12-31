@@ -1,3 +1,7 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+-- Parts ported from the ForeverBots add-on by Karrz (GPL-2.0), see below.
+
 --[[
 ForeverBots Panel: the bot window (TEAM tab -> "Bot Window", or /fbp bots), laid out like the ForeverGM Panel: a header with
 counters, a side bar with the sections, a footer.
