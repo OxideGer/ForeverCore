@@ -194,7 +194,7 @@ inline NearbyUnit const* FindEnemy(BotSnapshotView const& s, ObjectGuid g)
 
 inline Choice Pick(BotSnapshotView const& s, Ability const& a)
 {
-    if (!a.spell) return {};
+    if (!a.spell || s.raw().raid_order.no_interrupt) return {};
     PveOrder const& po = s.raw().pve_order;
     if (!po.active || s.in_battleground())
     {
@@ -267,7 +267,7 @@ inline void Cast(ApPredicateContext const& ctx, BotIntentEmitter& e, uint32 spel
 inline bool CastElected(BotSnapshotView const& s, BotIntentEmitter& e, bool gcd_running)
 {
     PveOrder const& po = s.raw().pve_order;
-    if (!po.active || po.interrupt_target.IsEmpty() || s.in_battleground()) return false;
+    if (!po.active || po.interrupt_target.IsEmpty() || s.in_battleground() || s.raw().raid_order.no_interrupt) return false;
     Ability const a = ClassicAbility(s);
     if (!a.spell || a.pet || !Ready(s, a, true)) return false;
     NearbyUnit const* u = FindEnemy(s, po.interrupt_target);

@@ -403,6 +403,18 @@ bool FearBossEngaged(BotSnapshotView const& s)
     return false;
 }
 
+bool SubgroupHasTank(BotSnapshotView const& s, GroupSnapshotView const& g);
+
+// The Wild King (Hyjal Summit): his Chain Lightning starts at his tank, and a Grounding Totem in the tank's party takes it (mobalytics.gg:
+// two shamans in the tank group). True while he fights the group and a tank is in this shaman's party.
+bool GroundingBossEngaged(BotSnapshotView const& s, GroupSnapshotView const& g)
+{
+    for (NearbyUnit const& u : s.raw().combat.nearby_enemies)
+        if (u.entry == 250079 && FightingTheGroup(u))
+            return SubgroupHasTank(s, g);
+    return false;
+}
+
 // Molten Core: one of the bosses whose fire needs resistance (Magmadar, Baron Geddon, Ragnaros) is in combat with the group.
 bool FireResistBossEngaged(BotSnapshotView const& s)
 {
@@ -484,6 +496,9 @@ uint32 DesiredTotem(BotSnapshotView const& s, GroupSnapshotView const& g, Elemen
             return TotemAt(s, { resist == Resist::Fire ? FIRE_RESISTANCE_TOTEM : 0u, MANA_SPRING_TOTEM, HEALING_STREAM_TOTEM }, index);
         case AIR:
         {
+            // Used up by a hit it is on cooldown for 15 s: no other air totem in between, the swap back would cost a cast each time.
+            if (s.knows_spell(GROUNDING_TOTEM) && GroundingBossEngaged(s, g))
+                return GROUNDING_TOTEM;
             if (resist == Resist::Nature && index == 0 && s.knows_spell(NATURE_RESISTANCE_TOTEM))
                 return NATURE_RESISTANCE_TOTEM;
             // Tranquil Air: Horde raids have no Blessing of Salvation, so the
@@ -848,7 +863,7 @@ uint32 PickTotem(BotSnapshotView const& s, GroupSnapshotView const& g)
         uint32 const want = DesiredTotem(s, g, e);
         if (!want || !CanCast(s, want)) continue;
         bool const reactive = want == TREMOR_TOTEM || want == POISON_CLEANSING_TOTEM || want == DISEASE_CLEANSING_TOTEM
-                           || want == MANA_TIDE_TOTEM;
+                           || want == MANA_TIDE_TOTEM || want == GROUNDING_TOTEM;
         if (!mana_ok && !reactive) continue;
         LiveTotem const cur = CurrentTotem(s, e);
         bool const near_me = cur.totem && Dist2(cur.totem->x, cur.totem->y, cur.totem->z, bx, by, bz) <= 25.f * 25.f;
@@ -2155,6 +2170,7 @@ bool BossFears(uint32 map_id, uint32 creature_entry)
         { 409, 11982 },   // Molten Core: Magmadar (Panic)
         { 469, 11583 },   // Blackwing Lair: Nefarian (Bellowing Roar)
         { 249, 10184 },   // Onyxia's Lair: Onyxia (Bellowing Roar)
+        { 2981, 250079 }, // Hyjal Summit: the Wild King (Dreadful Screech)
         { 533, 15932 },   // Naxxramas: Gluth (Terrifying Roar every 20 s, 20 y round him)
     };
     for (FearBoss const& b : kFearBosses)
