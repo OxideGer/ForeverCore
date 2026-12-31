@@ -99,4 +99,30 @@ inline std::vector<std::uint32_t> PickStacks(std::uint32_t take, std::vector<std
     return out;
 }
 
+// ---- deleting ------------------------------------------------------------------------------------------------------------
+// What speaks against deleting a stack for good (GroupOrders DELETE_ONE, DELETE_ITEMS).
+struct Discard
+{
+    bool in_trade = false;
+    bool full_bag = false;         // a bag with something in it
+    bool indestructible = false;   // the game does not let a player destroy it either
+    bool quest_uses = false;       // an open quest gave it to the bot or is made with it
+    bool hearthstone = false;
+    bool busy = false;             // the bot is on another order
+    bool upgrade = false;          // a bot of the group would wear it
+};
+
+// The reason a stack is kept, or "" when it may go. What an open quest still has to hand in is kept by its count (Givable), not here.
+constexpr char const* KeptFromDelete(Discard const& d)
+{
+    if (d.in_trade)       return "trade";
+    if (d.full_bag)       return "container";
+    if (d.indestructible) return "nodestroy";
+    if (d.quest_uses)     return "need";
+    if (d.hearthstone)    return "keep";
+    if (d.busy)           return "reserved";
+    if (d.upgrade)        return "upgrade";
+    return "";
+}
+
 } // namespace Playerbot::V2::RemoteGet

@@ -49,6 +49,7 @@
 
 #include <algorithm>
 #include <list>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -98,7 +99,7 @@ constexpr size_t kMaxJobs       = 4;        // per account
 constexpr uint32 kAutoGapMs     = 15000;
 constexpr uint32 kAutoQuietMs   = 2000;
 
-constexpr uint32 FLAG_NOT_GREY = 1, FLAG_SOULBOUND = 2, FLAG_BOE = 4;
+constexpr uint32 FLAG_NOT_GREY = 1, FLAG_SOULBOUND = 2, FLAG_BOE = 4, FLAG_RARE = 8;
 
 RI::TokenLedger g_tokens(64);
 RI::RateGate    g_req_gate(4, 1000);
@@ -111,6 +112,7 @@ bool SellOneOn() { return On() && Services::Config().remote_sales_enable() && Se
 bool SellAllOn() { return On() && Services::Config().remote_sales_enable() && Services::Config().remote_sales_all(); }
 bool GearOn() { return On() && Services::Config().remote_gearshare_enable(); }
 bool QuestShareOn() { return On() && Services::Config().remote_questshare_enable(); }
+bool DeleteOn() { return On() && Services::Config().remote_delete_enable(); }
 bool GetOn() { return On() && Services::Config().remote_getitems_enable(); }
 bool SupplyShareOn() { return Services::Initialized() && sConfigMgr->GetBoolDefault("Playerbot.SelfCare.ShareSupplies", false, true); }
 bool SupplyShareAlts() { return sConfigMgr->GetBoolDefault("Playerbot.SelfCare.ShareSuppliesAlts", false, true); }
@@ -120,6 +122,7 @@ bool ActionOn(std::string const& a)
 {
     if (a == "SELL_ONE") return SellOneOn();
     if (a == "SELL_ALL") return SellAllOn();
+    if (a == "DELETE_ONE" || a == "DELETE_ITEMS") return DeleteOn();
     if (a == "GEAR_SHARE") return GearOn();
     if (a == "QUEST_SHARE") return QuestShareOn();
     if (a == "FISH_HERE") return On() && FishJobs::HereEnabled();
@@ -324,6 +327,36 @@ std::string SaleBlock(Player* bot, Item* it, std::vector<Player*> const& group, 
     return "";
 }
 
+// An open quest gave the bot this item, or its goal is made with it: neither is among the quest's own item goals (QuestNeed).
+bool QuestUses(Player* bot, uint32 entry)
+{
+    for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        if (uint32 const qid = bot->GetQuestSlotQuestId(slot))
+            if (Quest const* q = sObjectMgr->GetQuestTemplate(qid))
+                if (q->GetSrcItemId() == entry || std::find(q->ItemDrop.begin(), q->ItemDrop.end(), entry) != q->ItemDrop.end())
+                    return true;
+    return false;
+}
+
+// Why a stack is kept from "Delete" ("" = it may go).
+std::string DeleteBlock(Player* bot, Item* it, std::vector<Player*> const& group, bool check_upgrades)
+{
+    constexpr uint32 kHearthstone = 6948;
+    ItemTemplate const* t = it->GetTemplate();
+    if (!t)
+        return "changed";
+    RG::Discard d;
+    d.in_trade = it->IsInTrade();
+    d.full_bag = it->IsNotEmptyBag();
+    d.indestructible = t->HasFlag(ITEM_FLAG_NO_USER_DESTROY);
+    d.quest_uses = QuestUses(bot, it->GetEntry());
+    d.hearthstone = it->GetEntry() == kHearthstone;
+    d.busy = Busy(bot->GetGUID().GetCounter());
+    if (check_upgrades && Equippable(t))
+        d.upgrade = std::any_of(group.begin(), group.end(), [&](Player* p) { return (p == bot || Tradeable(it)) && UpgradeGain(p, it) > 0; });
+    return RG::KeptFromDelete(d);
+}
+
 uint32 Flags(Item const* it)
 {
     uint32 f = 0;
@@ -333,6 +366,8 @@ uint32 Flags(Item const* it)
         f |= FLAG_SOULBOUND;
     if (!it->IsSoulBound() && it->GetTemplate()->GetBonding() == BIND_ON_EQUIP)
         f |= FLAG_BOE;
+    if (it->GetQuality() >= ITEM_QUALITY_RARE)
+        f |= FLAG_RARE;
     return f;
 }
 
@@ -411,10 +446,10 @@ std::vector<uint32> ParseIds(std::string const& s, bool& bad)
     return out;
 }
 
-// SELL_ONE: exactly that stack of that bot, `count` of it.
-char const* PlanSellOne(WorldSession* sess, std::vector<std::string> const& f, Plan& plan)
+// SELL_ONE, DELETE_ONE (`del`): exactly that stack of that bot, `count` of it.
+char const* PlanOne(WorldSession* sess, std::vector<std::string> const& f, Plan& plan, bool del)
 {
-    if (!SellOneOn())
+    if (!(del ? DeleteOn() : SellOneOn()))
         return "noaction";
     uint64 const bot_low = ParseU64(f, 3);
     uint64 const item_low = ParseU64(f, 4);
@@ -437,7 +472,7 @@ char const* PlanSellOne(WorldSession* sess, std::vector<std::string> const& f, P
         l.reason = "amount";
     else
     {
-        l.reason = SaleBlock(a.bot, it, {}, false);
+        l.reason = del ? DeleteBlock(a.bot, it, {}, false) : SaleBlock(a.bot, it, {}, false);
         if (l.reason.empty())
         {
             uint32 const need = QuestNeed(a.bot, it->GetEntry());
@@ -449,20 +484,32 @@ char const* PlanSellOne(WorldSession* sess, std::vector<std::string> const& f, P
     l.run = l.reason.empty();
     if (l.run)
     {
-        l.reason = "sell";
-        l.value = int64(it->GetTemplate()->GetSellPrice()) * count;
+        l.reason = del ? "delete" : "sell";
+        l.value = del ? 0 : int64(it->GetTemplate()->GetSellPrice()) * count;
     }
     plan.lines.push_back(std::move(l));
     return nullptr;
 }
 
 // SELL_ALL: every copy of the picked items in the group bots' bags that may be sold; the quest need is kept first.
-char const* PlanSellAll(WorldSession* sess, std::vector<std::string> const& f, Plan& plan)
+// DELETE_ITEMS (`del`): the same for good, "<entry>:<count>" deletes so many over all bots.
+char const* PlanAll(WorldSession* sess, std::vector<std::string> const& f, Plan& plan, bool del)
 {
-    if (!SellAllOn())
+    if (!(del ? DeleteOn() : SellAllOn()))
         return "noaction";
     bool bad = false;
-    std::vector<uint32> const ids = ParseIds(f.size() > 3 ? f[3] : std::string(), bad);
+    std::vector<uint32> ids;
+    std::map<uint32, uint32> left;   // DELETE_ITEMS: how many of each still go
+    if (!del)
+        ids = ParseIds(f.size() > 3 ? f[3] : std::string(), bad);
+    else if (std::optional<std::vector<RG::Want>> const wants = RG::ParseWants(f.size() > 3 ? std::string_view(f[3]) : std::string_view()))
+        for (RG::Want const& w : *wants)
+        {
+            ids.push_back(w.entry);
+            left[w.entry] = w.count ? w.count : std::numeric_limits<uint32>::max();
+        }
+    else
+        bad = true;
     if (bad)
         return RI::Answer::BadArgs;
     if (ids.empty())
@@ -487,7 +534,9 @@ char const* PlanSellAll(WorldSession* sess, std::vector<std::string> const& f, P
             std::sort(stacks.begin(), stacks.end(), [](Item* x, Item* y) { return x->GetCount() < y->GetCount(); });
             for (Item* it : stacks)
             {
-                std::string why = SaleBlock(bot, it, group, true);
+                if (del && !left[entry])
+                    break;
+                std::string why = del ? DeleteBlock(bot, it, group, true) : SaleBlock(bot, it, group, true);
                 uint32 n = it->GetCount();
                 if (why.empty() && keep)
                 {
@@ -503,10 +552,15 @@ char const* PlanSellAll(WorldSession* sess, std::vector<std::string> const& f, P
                     if (!n)
                         continue;
                 }
+                if (del && why.empty())
+                {
+                    n = std::min(n, left[entry]);
+                    left[entry] -= n;
+                }
                 Line l = MakeLine(bot, it, n);
                 l.run = why.empty();
-                l.reason = l.run ? "sell" : why;
-                if (l.run)
+                l.reason = !l.run ? why : del ? "delete" : "sell";
+                if (l.run && !del)
                     l.value = int64(it->GetTemplate()->GetSellPrice()) * n;
                 plan.lines.push_back(std::move(l));
             }
@@ -971,7 +1025,7 @@ char const* PlanGet(WorldSession* sess, std::vector<std::string> const& f, Plan&
 }
 
 // ---- runs ----------------------------------------------------------------------------------------------------------------
-enum class Kind : uint8 { Sell, Give, Hand, Mail, Bank };   // Hand and Mail: GET_ITEMS, to a player (the owner or whom he named)
+enum class Kind : uint8 { Sell, Delete, Give, Hand, Mail, Bank };   // Hand and Mail: GET_ITEMS, to a player (the owner or whom he named)
 
 struct Task
 {
@@ -1053,7 +1107,7 @@ void Finish(Job& job, Task& t, char const* state, std::string reason)
         if (Player* b = BotByLow(t.bot); b && b->GetTradeData() && b->GetTradeData()->GetTrader() &&
             b->GetTradeData()->GetTrader()->GetGUID() == job.to)
             b->TradeCancel(true);
-    if (t.kind != Kind::Mail)   // a mail never held the bot
+    if (t.kind != Kind::Mail && t.kind != Kind::Delete)   // neither held the bot
         Release(t.bot);
     Tell(job.owner, t.bot, fmt::format("{}:{}:{}:{}:{}", job.plan, t.id, t.state, t.done, t.reason));
     TC_LOG_INFO("playerbot.v2", "[group_orders] plan {} task {} bot {} -> {} {} ({}/{})", job.plan, t.id, t.bot, t.state, t.reason, t.done,
@@ -1165,6 +1219,31 @@ void StepSell(Job& job, Task& t, Player* bot, uint32 now)
             return Finish(job, t, "failed", "refused");
         Finish(job, t, "done", sold < t.planned ? fmt::format("partial:{}:changed", sold) : std::string());
     }
+}
+
+// Destroys the items of the plan where the bot stands, as a player does who drops them out of the bags. Every one is looked at again
+// first: a quest taken since the preview keeps what it needs. The log names each of them, there is no other trace.
+void StepDelete(Job& job, Task& t, Player* bot)
+{
+    uint32 gone = 0;
+    for (Line const& l : t.lines)
+    {
+        Item* it = LineItem(bot, l);
+        if (!it || !DeleteBlock(bot, it, {}, false).empty())
+            continue;
+        uint32 const need = QuestNeed(bot, l.entry);
+        if (need && bot->GetItemCount(l.entry, true) < need + l.count)
+            continue;
+        TC_LOG_INFO("playerbot.v2", "[group_orders] plan {}: {} deletes {} x{} (entry {}, quality {}, guid {}) for player {}", job.plan, bot->GetName(),
+            it->GetTemplate()->GetName(DEFAULT_LOCALE), l.count, l.entry, uint32(it->GetQuality()), l.item, job.owner.ToString());
+        uint32 n = l.count;
+        bot->DestroyItemCount(it, n, true);
+        gone += l.count;
+    }
+    t.done = gone;
+    if (!gone)
+        return Finish(job, t, "skipped", "changed");
+    Finish(job, t, "done", gone < t.planned ? fmt::format("partial:{}:changed", gone) : std::string());
 }
 
 // Splits exactly `count` of a stack into an empty bag slot of its owner; the new stack, or null and why ("room", "mismatch").
@@ -1545,10 +1624,12 @@ void StepJob(Job& job, uint32 now)
             Finish(job, t, "failed", "timeout");
             continue;
         }
-        if (t.state == "planned" && (t.kind == Kind::Sell || t.kind == Kind::Mail || t.kind == Kind::Bank) && BotInJobs(t.bot))
+        if (t.state == "planned" && (t.kind == Kind::Sell || t.kind == Kind::Delete || t.kind == Kind::Mail || t.kind == Kind::Bank) && BotInJobs(t.bot))
             continue;   // its earlier task first
         if (t.kind == Kind::Sell)
             StepSell(job, t, bot, now);
+        else if (t.kind == Kind::Delete)
+            StepDelete(job, t, bot);
         else if (t.kind == Kind::Hand)
             StepHand(job, t, bot, now);
         else if (t.kind == Kind::Mail)
@@ -1587,6 +1668,7 @@ uint32 StartJob(Plan& plan, bool automatic)
     job.to_name = plan.to_name;
     job.action = plan.action;
     job.automatic = automatic;
+    bool const del = plan.action == "DELETE_ONE" || plan.action == "DELETE_ITEMS";
     bool const get = plan.action == "GET_ITEMS" || plan.action == "HAND_BACK";
     bool const hand = get && !plan.mail && !plan.bank && !plan.to_bot;   // one trade window after the other, up to six stacks in each
     bool const plain = plan.action == "SUPPLY_SHARE" || plan.action == "DISENCHANT" || plan.action == "DISENCHANT_ALL";
@@ -1604,7 +1686,7 @@ uint32 StartJob(Plan& plan, bool automatic)
             {
                 Task t;
                 t.id = next++;
-                t.kind = !get ? Kind::Sell : hand ? Kind::Hand : plan.bank ? Kind::Bank : Kind::Mail;
+                t.kind = del ? Kind::Delete : !get ? Kind::Sell : hand ? Kind::Hand : plan.bank ? Kind::Bank : Kind::Mail;
                 t.bot = l.bot;
                 t.entry = l.entry;
                 by_bot[l.bot] = job.tasks.size();
@@ -1650,7 +1732,7 @@ void HandleCaps(WorldSession* sess, uint32 seq, AddonRemote::Wire const& wire)
     if (!On())
         return reply(RI::Answer::Off, 0, "");
     std::string actions;
-    for (char const* a : { "SELL_ONE", "SELL_ALL", "GEAR_SHARE", "QUEST_SHARE", "GET_ITEMS", "SEND_ITEMS", "GO_LOOT", "FISH_HERE", "BANK_ITEMS", "DISENCHANT_ALL" })
+    for (char const* a : { "SELL_ONE", "SELL_ALL", "GEAR_SHARE", "QUEST_SHARE", "DELETE_ONE", "DELETE_ITEMS", "GET_ITEMS", "SEND_ITEMS", "GO_LOOT", "FISH_HERE", "BANK_ITEMS", "DISENCHANT_ALL" })
         if (ActionOn(a))
             actions += (actions.empty() ? "" : ",") + std::string(a);
     std::vector<Player*> const group = GroupBots(sess, true);
@@ -1816,9 +1898,13 @@ void HandlePlan(WorldSession* sess, uint32 seq, std::vector<std::string> const& 
     plan.created_ms = now;
     char const* why = nullptr;
     if (action == "SELL_ONE")
-        why = PlanSellOne(sess, f, plan);
+        why = PlanOne(sess, f, plan, false);
     else if (action == "SELL_ALL")
-        why = PlanSellAll(sess, f, plan);
+        why = PlanAll(sess, f, plan, false);
+    else if (action == "DELETE_ONE")
+        why = PlanOne(sess, f, plan, true);
+    else if (action == "DELETE_ITEMS")
+        why = PlanAll(sess, f, plan, true);
     else if (action == "GEAR_SHARE")
         why = PlanGear(sess, plan);
     else if (action == "QUEST_SHARE")

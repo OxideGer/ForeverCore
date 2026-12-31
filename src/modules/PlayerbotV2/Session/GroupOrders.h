@@ -14,10 +14,11 @@
 //            rec  L,<line>,<bot>,<item guid>,<entry>,<count>,<stack>,<container>,<slot>,<target bot>,<value>,<flags>,<run 0/1>,
 //                   <reason>,<variant>
 //            actions  SELL_ONE <bot>|<item guid>|<container>|<slot>|<count>      SELL_ALL <entry,entry,...> (at most 32)
+//                     DELETE_ONE (as SELL_ONE)                                  DELETE_ITEMS <entry[:count],...> (gone for good)
 //                     GEAR_SHARE                                                QUEST_SHARE
 //                     GET_ITEMS <entry[:count],...>|<trade/mail/bank>  (to you, or the guild bank; no count = all; at most 32 items)
 //                     DISENCHANT_ALL <enchanter>  (what nobody would wear goes to him; he takes it apart once everything is there)
-//            flags  1 better than grey, 2 soulbound, 4 binds when equipped. The same request id reads the same plan (pages).
+//            flags  1 better than grey, 2 soulbound, 4 binds when equipped, 8 rare or better. The same request id reads the same plan (pages).
 //   GROUP_RUN <token>|<plan id>       ->  GROUP_RUN_RESP <token>|<answer>|<plan id>|<tasks>
 //   GROUP_STATUS <plan id, 0 = last>|<page>
 //                                     ->  GROUP_STATUS_RESP <state>|<plan id>|<action>|<job>|<page>|<pages>|<rec>...

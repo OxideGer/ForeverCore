@@ -391,6 +391,7 @@ public:
     bool remote_sales_enable()      const { return remote_sales_enable_; }
     bool remote_sales_single()      const { return remote_sales_single_; }
     bool remote_sales_all()         const { return remote_sales_all_; }
+    bool remote_delete_enable() const { return remote_delete_enable_; }
     bool remote_gearshare_enable()  const { return remote_gearshare_enable_; }
     bool remote_gearshare_auto()    const { return remote_gearshare_auto_; }
     bool remote_questshare_enable() const { return remote_questshare_enable_; }
@@ -795,6 +796,7 @@ private:
     bool   remote_fishhere_outfit_ = false;
     bool   remote_goloot_enable_ = false, remote_wardrobe_enable_ = false, remote_wardrobe_altbots_ = false, remote_wardrobe_own_outfit_ = true;
     bool   remote_sales_enable_ = false, remote_sales_single_ = true, remote_sales_all_ = true;
+    bool   remote_delete_enable_ = false;
     bool   remote_gearshare_enable_ = false, remote_gearshare_auto_ = false;
     bool   remote_questshare_enable_ = false, remote_questshare_auto_ = false, remote_questloot_enable_ = false;
     bool   altbots_class_kit_ = false, class_quests_mark_done_ = false, region_pet_enable_ = false;

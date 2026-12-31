@@ -1166,6 +1166,8 @@ Playerbot.Remote.Prep.FishingPole = 0
 #   Playerbot.Remote.Sales.Enable            sell from the panel (Sell on one stack, Sell All for picked items). Default 0.
 #   Playerbot.Remote.Sales.Single.Enable     the single stack sale (under Sales.Enable). Default 1.
 #   Playerbot.Remote.Sales.All.Enable        Sell All on all group bots (under Sales.Enable). Default 1.
+#   Playerbot.Remote.Delete.Enable           delete picked items for good, also what no vendor buys. Every time a preview and your OK;
+#                                            what an open quest of the bot needs stays. Each deletion is written to the log. Default 0.
 #   Playerbot.Remote.GearShare.Enable        Distribute Gear: the weakest geared bot gets its best upgrade first. Default 0.
 #   Playerbot.Remote.GearShare.Auto.Enable   also by itself when the group is calm (at most every 15 s). Default 0.
 #   Playerbot.Remote.QuestShare.Enable       Share Quest Items: extra quest items go to bots that still need them. Default 0.
@@ -1176,6 +1178,7 @@ Playerbot.Remote.Prep.FishingPole = 0
 Playerbot.Remote.Sales.Enable = 0
 Playerbot.Remote.Sales.Single.Enable = 1
 Playerbot.Remote.Sales.All.Enable = 1
+Playerbot.Remote.Delete.Enable = 0
 Playerbot.Remote.GearShare.Enable = 0
 Playerbot.Remote.GearShare.Auto.Enable = 0
 Playerbot.Remote.QuestShare.Enable = 0

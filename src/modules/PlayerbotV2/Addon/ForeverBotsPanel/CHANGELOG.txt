@@ -1,6 +1,14 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta16
+  * "Delete" in Raid Inventory and on My Bots' Inventory page: gets rid of items no vendor buys, without logging in as the bot. Deleted
+    items are gone for good, so there is always a question first; for rare and better items you type the game's own word.
+  * What an open quest of the bot needs, its hearthstone, bags with something in them and worn gear are never deleted. "Delete" in Raid
+    Inventory also keeps what one of your bots would wear.
+  * Raid Inventory: the new filter "Cannot be sold" shows what you can only get rid of this way.
+  * Server: Playerbot.Remote.Delete.Enable (default 0). Every deletion is written to the log.
+
 v2.12.0-beta15
 -------
 ENGLISH

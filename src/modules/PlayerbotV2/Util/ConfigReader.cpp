@@ -250,6 +250,7 @@ void ConfigReader::apply_from_loaded_config()
     remote_sales_enable_      = c.GetBoolDefault("Playerbot.Remote.Sales.Enable", false, true);
     remote_sales_single_      = c.GetBoolDefault("Playerbot.Remote.Sales.Single.Enable", true, true);
     remote_sales_all_         = c.GetBoolDefault("Playerbot.Remote.Sales.All.Enable", true, true);
+    remote_delete_enable_ = c.GetBoolDefault("Playerbot.Remote.Delete.Enable", false, true);
     remote_gearshare_enable_  = c.GetBoolDefault("Playerbot.Remote.GearShare.Enable", false, true);
     remote_gearshare_auto_    = c.GetBoolDefault("Playerbot.Remote.GearShare.Auto.Enable", false, true);
     remote_questshare_enable_ = c.GetBoolDefault("Playerbot.Remote.QuestShare.Enable", false, true);

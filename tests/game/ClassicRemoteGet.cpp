@@ -77,3 +77,17 @@ TEST_CASE("RemoteGet: whole stacks go first and at most one is split", "[remoteg
         CHECK(split <= 1);
     }
 }
+
+TEST_CASE("Raid Inventory: what is never deleted", "[remoteget]")
+{
+    CHECK(std::string_view(KeptFromDelete({})).empty());
+    CHECK(std::string_view(KeptFromDelete({ .in_trade = true })) == "trade");
+    CHECK(std::string_view(KeptFromDelete({ .full_bag = true })) == "container");
+    CHECK(std::string_view(KeptFromDelete({ .indestructible = true })) == "nodestroy");
+    CHECK(std::string_view(KeptFromDelete({ .quest_uses = true })) == "need");
+    CHECK(std::string_view(KeptFromDelete({ .hearthstone = true })) == "keep");
+    CHECK(std::string_view(KeptFromDelete({ .busy = true })) == "reserved");
+    CHECK(std::string_view(KeptFromDelete({ .upgrade = true })) == "upgrade");
+    // the reason that cannot change by waiting comes first
+    CHECK(std::string_view(KeptFromDelete({ .indestructible = true, .busy = true, .upgrade = true })) == "nodestroy");
+}

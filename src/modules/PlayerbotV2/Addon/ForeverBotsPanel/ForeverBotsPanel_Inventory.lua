@@ -282,6 +282,64 @@ local function SellPreview(bot, it, n)
     end)
 end
 
+-- The last question before something is deleted, for this page and Raid Inventory. Rare and better: the game's own word has to be typed,
+-- as when you delete such an item of your own.
+local DELETE_WORD = DELETE_ITEM_CONFIRM_STRING or "DELETE"
+StaticPopupDialogs.FBPANEL_DELETE = {
+    text = "%s", button1 = OKAY or "OK", button2 = CANCEL or "Cancel",
+    OnAccept = function(self, data) if data then data.go() end end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+StaticPopupDialogs.FBPANEL_DELETE_RARE = {
+    text = "%s", button1 = OKAY or "OK", button2 = CANCEL or "Cancel",
+    hasEditBox = 1, maxLetters = 32,
+    OnShow = function(self)
+        local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
+        if eb then eb:SetText(""); eb:SetFocus() end
+    end,
+    OnAccept = function(self, data)
+        local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
+        if strupper(strtrim(eb and eb:GetText() or "")) ~= strupper(DELETE_WORD) then return true end   -- the box stays open
+        if data then data.go() end
+    end,
+    EditBoxOnEnterPressed = function(eb)
+        local parent = eb:GetParent()
+        local b1 = parent.button1 or (parent.GetButton1 and parent:GetButton1())
+        if b1 then b1:Click() end
+    end,
+    EditBoxOnEscapePressed = function(eb) eb:GetParent():Hide() end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+function ns.ConfirmDelete(text, rare, go)
+    if rare then text = text .. "\n\n" .. T("Rare or better: type \"%s\" to confirm."):format(DELETE_WORD) end
+    StaticPopup_Show(rare and "FBPANEL_DELETE_RARE" or "FBPANEL_DELETE", text, nil, { go = go })
+end
+
+-- Delete: the same way as a sale, but nobody has to walk (GROUP_PLAN DELETE_ONE).
+local function DeletePreview(bot, it, n)
+    R.GroupPlan("DELETE_ONE", { bot.id, it.guid, it.container, it.slot, n }, function(plan, why)
+        if not plan then Say(R.AnswerText(why), UI().THEME.bad); Redraw(); return end
+        local l = plan.lines[1]
+        if not (l and l.run) then
+            Say(T("Not deleted: %s"):format(ns.GroupReason and ns.GroupReason(l and l.reason or "?") or (l and l.reason or "?")), UI().THEME.bad)
+            Redraw()
+            return
+        end
+        local name = ItemName(it.entry) or T("Item %s"):format(tostring(it.entry))
+        ns.ConfirmDelete(T("Delete %d x %s? This cannot be undone."):format(l.count, name), math.floor((l.flags or 0) / 8) % 2 == 1, function()
+            R.GroupRun(plan.id, function(answer)
+                if R.IsOk(answer) then
+                    Say(T("Deleted."), UI().THEME.ok)
+                    K.After(1.0, function() local b = Bot(); if b then Request(b) end end)
+                else
+                    Say(R.AnswerText(answer), UI().THEME.bad)
+                end
+                Redraw()
+            end)
+        end)
+    end)
+end
+
 StaticPopupDialogs.FBPANEL_INV_SELL = {
     text = "%s", button1 = "", button2 = CANCEL or "Cancel", button3 = "",
     hasEditBox = 1, maxLetters = 4,
@@ -290,7 +348,7 @@ StaticPopupDialogs.FBPANEL_INV_SELL = {
         if eb and data then eb:SetText(tostring(data.it.count or 1)); eb:SetFocus(); eb:HighlightText() end
         local b1 = self.button1 or (self.GetButton1 and self:GetButton1())
         local b3 = self.button3 or (self.GetButton3 and self:GetButton3())
-        if b1 then b1:SetText(T("Sell")) end
+        if b1 then b1:SetText(T(data and data.del and "Delete" or "Sell")) end
         if b3 then b3:SetText(T("Full Stack")) end
     end,
     OnAccept = function(self, data)
@@ -301,10 +359,10 @@ StaticPopupDialogs.FBPANEL_INV_SELL = {
             Say(T("Type a number from 1 to %d."):format(max), UI().THEME.bad)
             return
         end
-        SellPreview(data.bot, data.it, math.floor(n))
+        (data.del and DeletePreview or SellPreview)(data.bot, data.it, math.floor(n))
     end,
     OnAlt = function(self, data)
-        if data then SellPreview(data.bot, data.it, data.it.count or 1) end
+        if data then (data.del and DeletePreview or SellPreview)(data.bot, data.it, data.it.count or 1) end
     end,
     EditBoxOnEnterPressed = function(eb)
         local parent = eb:GetParent()
@@ -331,8 +389,8 @@ StaticPopupDialogs.FBPANEL_INV_SELL_OK = {
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
 
-local function CanSell(bot, d, it)
-    return R.caps and R.caps.actions.SELL_ONE and bot and bot.online and d and d.state == "live" and not d.alt and it
+local function CanOne(action, bot, d, it)   -- SELL_ONE, DELETE_ONE
+    return R.caps and R.caps.actions[action] and bot and bot.online and d and d.state == "live" and not d.alt and it
         and it.container ~= nil and it.container >= 0 and it.container <= 4
 end
 
@@ -514,6 +572,16 @@ local function Build(p)
         end)
     p.sell:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 46)
     p.sell:Hide()
+    p.del = K.IconButton(p, 96, 22, "Delete", th.bad, I .. "INV_Misc_Bone_HumanSkull_01",
+        "Deletes the picked stack, or part of it, for good. For what no vendor buys. You are asked first; what a quest of the bot needs stays.",
+        function()
+            local bot, it = Bot(), inv.sel
+            if not (bot and it) then return end
+            if (it.count or 1) == 1 then return DeletePreview(bot, it, 1) end
+            StaticPopup_Show("FBPANEL_INV_SELL", T("How many of %d to delete?"):format(it.count), nil, { bot = bot, it = it, del = true })
+        end)
+    p.del:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -100, 46)
+    p.del:Hide()
     p.msgLine = UI().NewText(p, 9, th.muted)
     p.msgLine:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 35)
     p.msgLine:SetWidth(W)
@@ -641,9 +709,10 @@ function Refresh(bot)
     K.Enable(p.btns.enchant, live and it and FilterOf(it.entry) == "gear")
     K.Enable(p.btns.clear, it ~= nil)
     for _, b in ipairs(p.errands) do K.Enable(b, ErrandsAllowed(bot, d)) end
-    local sell = CanSell(bot, d, it) and true or false
+    local sell, del = CanOne("SELL_ONE", bot, d, it) and true or false, CanOne("DELETE_ONE", bot, d, it) and true or false
     p.sell:SetShown(sell)
-    p.selLine:SetWidth(sell and (K.PANE_W - 100) or K.PANE_W)
+    p.del:SetShown(del)
+    p.selLine:SetWidth(K.PANE_W - (del and 200 or sell and 100 or 0))
     if not R.caps then R.EnsureCaps(function() Redraw() end) end
 
     -- nothing of this bot here yet (the other copy of the page showed another one meanwhile): ask now, not at the next tick

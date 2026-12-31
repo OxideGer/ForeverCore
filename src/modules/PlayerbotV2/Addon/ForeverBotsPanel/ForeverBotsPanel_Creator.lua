@@ -52,7 +52,7 @@ local B_X, B_W = 318, 296                  -- class, role, look
 local P_X, P_W = 630, 274                  -- 3D preview
 local LOOK_ROWS, LOOK_ROW_H = 8, 24
 local CLASS_TEX = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
-local VERSION = ns.VERSION or "2.12.0-beta15"   -- the panel's version: the creator is part of it
+local VERSION = ns.VERSION or "2.12.0-beta16"   -- the panel's version: the creator is part of it
 
 local RACE_TOKEN = { [1] = "Human", [2] = "Orc", [3] = "Dwarf", [4] = "Night Elf", [5] = "Undead", [6] = "Tauren",
                      [7] = "Gnome", [8] = "Troll", [95] = "Skyborne", [96] = "Skyborne" }

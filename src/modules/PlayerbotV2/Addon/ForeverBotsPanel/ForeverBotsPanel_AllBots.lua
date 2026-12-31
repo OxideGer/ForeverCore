@@ -19,15 +19,18 @@ local T, I = K.T, K.I
 local ROW_H = 26
 local SLOT_SIZE, SLOT_STEP, COLS, ROWS = 30, 32, 15, 9   -- the grid of My Bots' Inventory page, three rows more
 local PLAN_TOP = 40
-local FILTERS, FILTER_LABEL = ns.InventoryPage.FILTERS, ns.InventoryPage.FILTER_LABEL
-local FLAG_NOT_GREY, FLAG_SOULBOUND, FLAG_BOE = 1, 2, 4
+local FILTERS, FILTER_LABEL = {}, { nosale = "Cannot be sold" }   -- the kinds of My Bots' Inventory page and one more
+for i, f in ipairs(ns.InventoryPage.FILTERS) do FILTERS[i], FILTER_LABEL[f] = f, ns.InventoryPage.FILTER_LABEL[f] end
+FILTERS[#FILTERS + 1] = "nosale"
+local FLAG_NOT_GREY, FLAG_SOULBOUND, FLAG_BOE, FLAG_RARE = 1, 2, 4, 8
 
-local ACTION_LABEL = { SELL_ALL = "Sell All", SELL_ONE = "Sell", GEAR_SHARE = "Distribute Gear", QUEST_SHARE = "Share Quest Items",
+local ACTION_LABEL = { SELL_ALL = "Sell All", SELL_ONE = "Sell", DELETE_ITEMS = "Delete", DELETE_ONE = "Delete", GEAR_SHARE = "Distribute Gear", QUEST_SHARE = "Share Quest Items",
                        GET_ITEMS = "Get Items", SUPPLY_SHARE = "Share Healing Supplies", DISENCHANT = "To the Enchanter", DISENCHANT_ALL = "Disenchant", HAND_BACK = "Your Materials" }
 local STATE_LABEL = { planned = "planned", moving = "moving", working = "working", done = "done", skipped = "skipped",
                       failed = "failed", cancelled = "cancelled" }
 -- why a copy is kept back or a task ended (the server's reason codes)
 local REASON = {
+    delete = "is deleted", nodestroy = "the game does not allow it", keep = "the bot needs it itself",
     sell = "sells", need = "your bot's quest needs it", quest = "quest item", place = "not in the bags", container = "a bag",
     trade = "in a trade", loot = "being looted", locked = "locked", noprice = "no sell price", reserved = "in another order",
     upgrade = "an upgrade for one of your bots", off = "selling is off", changed = "moved or changed", novendor = "no vendor near",
@@ -141,9 +144,7 @@ local function Preview(action, args)
     end)
 end
 
-local function Confirm()
-    local plan = ab.plan
-    if not plan then return end
+local function Run(plan)
     R.GroupRun(plan.id, function(answer, tasks)
         if R.IsOk(answer) then
             ab.statusId, ab.plan = plan.id, nil
@@ -155,6 +156,22 @@ local function Confirm()
         end
         Refresh()
     end)
+end
+
+local function Confirm()
+    local plan = ab.plan
+    if not plan then return end
+    local count, rare = 0, false
+    if plan.action == "DELETE_ITEMS" then
+        for _, l in ipairs(plan.lines) do
+            if l.run then
+                count = count + (l.count or 0)
+                rare = rare or math.floor((l.flags or 0) / FLAG_RARE) % 2 == 1
+            end
+        end
+    end
+    if not rare then return Run(plan) end   -- the preview was the question
+    ns.ConfirmDelete(T("Delete %d items? This cannot be undone."):format(count), true, function() if ab.plan == plan then Run(plan) end end)
 end
 
 local function Stop()
@@ -231,6 +248,11 @@ local function SetRow(r, entry, quality, name, sub, right, on, tip)
 end
 
 ---------------------------------------------------------------------------------------------------- the items
+local function InFilter(it)
+    if ab.filter == "all" then return true end
+    if ab.filter == "nosale" then return it.sellable == 0 and (it.reasons.noprice or it.reasons.quest) and true or false end
+    return ns.InventoryPage.FilterOf(it.entry) == ab.filter
+end
 -- What the grid shows: one square per item, of all bots or of the one picked on the left ("have": how many of it that is).
 local function ItemsView()
     local list, want = {}, ab.search:lower()
@@ -240,7 +262,7 @@ local function ItemsView()
             have = 0
             for _, h in ipairs(it.perBot) do if h.bot == ab.bot then have = have + h.count end end
         end
-        if have > 0 and (ab.filter == "all" or ns.InventoryPage.FilterOf(it.entry) == ab.filter)
+        if have > 0 and InFilter(it)
             and (want == "" or ItemName(it.entry):lower():find(want, 1, true)) then
             list[#list + 1] = { it = it, have = have, name = ItemName(it.entry) }
         end
@@ -430,6 +452,15 @@ local function BuildItems(p, pane)
     p.selLine:SetWidth(W - 90)
     p.selLine:SetJustifyH("LEFT")
     p.selLine:SetWordWrap(false)
+    p.del = K.IconButton(pane, 88, 20, "Delete", th.bad, I .. "INV_Misc_Bone_HumanSkull_01",
+        "A preview of deleting the picked items for good, also what no vendor buys. \"Amount\" counts here too. What a quest of a bot needs stays.", function()
+            local ids = PickedIds()
+            if #ids == 0 then return end
+            local parts = {}
+            for _, e in ipairs(ids) do parts[#parts + 1] = ab.amount > 0 and (e .. ":" .. ab.amount) or tostring(e) end
+            Preview("DELETE_ITEMS", { table.concat(parts, ","), CanSend() and ab.bot or nil })
+        end)
+    p.del:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 74)
     p.msgLine = UI().NewText(pane, 9, th.muted)
     p.msgLine:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, 63)
     p.msgLine:SetWidth(W)
@@ -630,7 +661,10 @@ local function RefreshItems(p)
     p.mail:SetShown(get)
     p.bank:SetShown(get)   -- grey on a server without it
     K.Enable(p.bank, ready and Can("BANK_ITEMS") and true or false)
-    p.amount:SetShown(get)
+    local del = Can("DELETE_ITEMS") and true or false
+    p.amount:SetShown(get or del)
+    p.del:SetShown(del)
+    K.Enable(p.del, ready)
     p.to:SetShown(send)
     p.choose:SetShown(send and MenuUtil ~= nil and MenuUtil.CreateContextMenu ~= nil)
     p.sellAll:SetShown(sell)
@@ -666,6 +700,7 @@ local function RefreshPlan(p)
         if nBound > 0 then w[#w + 1] = T("%d soulbound"):format(nBound) end
         if nBoe > 0 then w[#w + 1] = T("%d bind when equipped"):format(nBoe) end
         warn = #w > 0 and (T("Check: %s"):format(table.concat(w, ", "))) or ""
+        if plan.action == "DELETE_ITEMS" then warn = T("Deleted items are gone for good.") .. (warn ~= "" and "  ·  " .. warn or "") end
         if plan.action == "DISENCHANT_ALL" then warn = T("Items taken apart are gone for good.") end
     elseif st then
         local copper, done = 0, 0
