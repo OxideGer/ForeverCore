@@ -2229,6 +2229,23 @@ SnapRecyclePool& RecyclePool()
 
 } // anonymous
 
+// A dummy a real player of the bot's group is fighting is the group's target like any mob: that player tests his group on it. The bots
+// took his target and dropped it as a no-XP kill the next tick, over and over, and the tank never took it (Stormwind, 2026-12-31).
+// Nobody else's dummy counts: a bot alone, or a group of bots, still leaves every dummy alone.
+static bool IsDummyOfGroupPlayer(Player const* bot, Creature const* c, std::vector<Unit const*> const& members)
+{
+    std::string const& name = c->GetName();
+    if (name.find("Dummy") == std::string::npos && name.find("dummy") == std::string::npos)
+        return false;
+    for (Unit const* member : members)
+    {
+        Player const* player = member ? member->ToPlayer() : nullptr;
+        if (player && player != bot && player->GetSession() && !player->GetSession()->IsBot() && player->IsInCombatWith(c))
+            return true;
+    }
+    return false;
+}
+
 // No school of damage hurts the unit right now (NearbyUnit::damage_immune): each school is immune, or its damage taken is cut to
 // nothing. The same reading as the raid brain's EnemySchoolMasks, all seven schools at once.
 static bool TakesNoDamage(Unit const* u)
@@ -5240,7 +5257,8 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
             // State_InCombat's skip_target filter can reject environmental
             // hazards that enter m_attackers via aura damage (e.g. Glubtok
             // Firewall Platters — encounter mechanics the bot can't kill).
-            u.no_xp_kill = !ac->CanGiveExperience() && !ac->GetVictim();   // one hitting somebody is no prop (nearby_enemies below)
+            u.no_xp_kill = !ac->CanGiveExperience() && !ac->GetVictim()   // one hitting somebody is no prop (nearby_enemies below)
+                && !IsDummyOfGroupPlayer(p, ac, threat_members);
             u.is_pacified = ac->HasUnitFlag(UNIT_FLAG_PACIFIED);
             u.damage_immune = TakesNoDamage(ac);
             // Uninteractible (NOT_SELECTABLE) attackers can never be acquired as a
@@ -5911,6 +5929,8 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                         nm.find("dummy") != std::string::npos)
                         u.no_xp_kill = true;
                 }
+                if (u.no_xp_kill && IsDummyOfGroupPlayer(p, c, threat_members))
+                    u.no_xp_kill = false;
                 // Pacified creatures cannot attack -> never a real threat. The
                 // robust catch for mis-flagged Training Dummies that lack the
                 // NO_XP static flag (so no_xp_kill is false) yet are immortal:
