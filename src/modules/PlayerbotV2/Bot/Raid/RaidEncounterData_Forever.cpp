@@ -73,7 +73,8 @@ namespace Playerbot::Raid {
         r.priority.push_back({ 275929, 4 });
         // Mave's Tranquility 1280634 heals every member for 18000 every 2 s; it is kicked before any other cast.
         r.interruptFirst.push_back(1280634);
-
+        // Barkskin 1289128 (75% less damage, 30 s) goes to one of the four every 20 s.
+        r.shieldSwitch.push_back({ { 250082, 250083, 250084, 250085 }, 1289128 });
         // ELDER MINDEREL (253861). The Restoration of Ala'ro 250073: she starts at a quarter of her health, the adds hit her, and he fights only
         // once she is healed to full. Until then he takes no part, so his Huntresses and adds count too. Four healers, as the world first raid.
         r.healAlly.push_back({ { 253861, 254160, 254161, 270731, 270764, 270765 }, 250073, 4, 253861, { 254160, 254161 } });

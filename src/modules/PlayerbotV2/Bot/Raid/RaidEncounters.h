@@ -351,6 +351,10 @@ inline bool InTankSpot(TankSpot const& rule, uint32_t entry)
     return entry == rule.enemy || std::find(rule.also.begin(), rule.also.end(), entry) != rule.also.end();
 }
 
+// <enemies> fight together and share their health: the kill focus leaves the one that carries <aura> (it takes far less damage) for one
+// that does not.
+struct ShieldSwitch { std::vector<uint32_t> enemies; uint32_t aura; };
+
 // While <enemy> is alive and fighting, matching bots stand in the sector behind it: <halfAngleDeg> either side of the line
 // straight behind where it faces, between <minDist> and <maxDist> yards. A bot outside walks to the nearest such spot on its
 // own side. Pair with FaceAway so the tank decides which way "behind" is.
@@ -438,6 +442,7 @@ struct RaidRules
     std::vector<FaceAway> faceAway;
     std::vector<LeadAway> leadAway;
     std::vector<TankSpot> tankSpot;
+    std::vector<ShieldSwitch> shieldSwitch;
     std::vector<StandBehind> standBehind;
     std::vector<TankGap> tankGap;
     std::vector<GuardRise> guardRise;

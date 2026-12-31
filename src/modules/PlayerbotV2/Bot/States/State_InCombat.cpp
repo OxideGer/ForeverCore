@@ -2349,6 +2349,21 @@ bool SightSpotMove(BotSnapshotView const& s, NearbyUnit const& victim, bool mele
     return SightSpotMoveImpl(s, victim, melee, pack_safe, emit, ox, oy, oz, oradius);
 }
 
+// An enemy within the fight's reach of a raid boss that is on a raid member: the boss' add, and as much the raid's fight as he is.
+static bool AddOfRaidBossFight(BotSnapshotView const& s, std::vector<GroupMemberSummary> const& members, NearbyUnit const& add)
+{
+    for (NearbyUnit const& boss : s.raw().combat.nearby_enemies)
+    {
+        if (boss.hp <= 0 || boss.victim.IsEmpty() || !Classic::IsBossUnit(boss))
+            continue;
+        float const dx = boss.x - add.x, dy = boss.y - add.y;
+        if (dx * dx + dy * dy <= CompanionLeash::kGroupFightYd * CompanionLeash::kGroupFightYd &&
+            std::any_of(members.begin(), members.end(), [&](GroupMemberSummary const& m) { return m.guid == boss.victim; }))
+            return true;
+    }
+    return false;
+}
+
 // CompanionLeash.h: a led bot's target 30 y or more from the player it follows (its owner, else the human in the group).
 static bool CompanionChaseLeashed(BotAI const& ai, BotSnapshotView const& s, GroupSnapshotView const& g, NearbyUnit const& v)
 {
@@ -2385,9 +2400,9 @@ static bool CompanionChaseLeashed(BotAI const& ai, BotSnapshotView const& s, Gro
                 float const ox = v.x - vx, oy = v.y - vy;
                 // ...and fighting him there: an unreachable add far off with the member on its threat list is no fight of the group's.
                 // The tank he sent to pull stands for him (GroupControl::SentPullActive).
+                bool const raid_fight = on_member && s.is_in_raid() && (Classic::IsBossUnit(v) || AddOfRaidBossFight(s, *mems, v));
                 in.on_member_near_leader = CompanionLeash::OnMemberNearLeader((on_member && m.sent_to_pull) ? 0.f : std::sqrt(mx * mx + my * my),
-                                                                              std::sqrt(ox * ox + oy * oy),
-                                                                              on_member && s.is_in_raid() && Classic::IsBossUnit(v));
+                                                                              std::sqrt(ox * ox + oy * oy), raid_fight);
                 break;
             }
     }

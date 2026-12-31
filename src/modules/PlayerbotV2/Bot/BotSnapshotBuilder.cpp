@@ -5219,6 +5219,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
             // not kicks; it returned true for nearly every cast and made kick rules fire
             // on uninterruptible boss casts.
             u.is_interruptible = casting->m_spellInfo->CanBeInterrupted(p, a, false);
+            u.is_channeling    = casting->getState() == SPELL_STATE_CHANNELING;
             const int32 rem    = casting->GetRemainingCastTime();
             u.cast_remaining   = Ms{rem > 0 ? rem : 0};
         }
@@ -5861,6 +5862,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                 u.is_casting       = true;
                 u.casting_spell_id = casting->m_spellInfo->Id;
                 u.is_interruptible = casting->m_spellInfo->CanBeInterrupted(p, t, false);
+                u.is_channeling    = casting->getState() == SPELL_STATE_CHANNELING;
                 const int32 rem    = casting->GetRemainingCastTime();
                 u.cast_remaining   = Ms{rem > 0 ? rem : 0};
                 // Detect interrupt casts (Counterspell / Pummel / Kick /
@@ -6251,6 +6253,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
                 u.is_casting       = true;
                 u.casting_spell_id = casting->m_spellInfo->Id;
                 u.is_interruptible = casting->m_spellInfo->CanBeInterrupted(p, t, false);
+                u.is_channeling    = casting->getState() == SPELL_STATE_CHANNELING;
                 const int32 rem    = casting->GetRemainingCastTime();
                 u.cast_remaining   = Ms{rem > 0 ? rem : 0};
             }
