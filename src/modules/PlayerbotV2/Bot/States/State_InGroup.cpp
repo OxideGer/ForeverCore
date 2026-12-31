@@ -1524,6 +1524,22 @@ void DispatchInGroup(BotAI& ai,
     // follow, formation and follow distance are out-of-combat behaviour (rule 6). Not for a bot far off, which still rejoins.
     if (ai.group_fight() && dist < kDetourMaxRange)
         fight_owns_movement = true;
+    // A raid boss fight keeps its bots wherever the player stands. A bot that has not hit him yet, or dropped out of combat stepping out of
+    // his breath, is not in the combat state, so the follow took it: the leader watched Nythus from 120 y and ten of twelve damage bots
+    // walked up the slope to him with the boss as their target (31 Dec 2026). A follow order given during the fight still calls them out.
+    {
+        constexpr float kBossFightYd = 80.0f;
+        bool boss_near = false;
+        if (snapshot.is_in_raid() && snapshot.in_raid_group() && snapshot.is_encounter_in_progress() && snapshot.is_alive())
+            for (NearbyUnit const& u : snapshot.raw().combat.nearby_enemies)
+                if (u.hp > 0 && !u.victim.IsEmpty() && Classic::IsBossUnit(u) && DistanceXY(bx, by, u.x, u.y) <= kBossFightYd)
+                {
+                    boss_near = true;
+                    break;
+                }
+        if (ai.boss_fight_holds(boss_near))
+            fight_owns_movement = true;
+    }
     // A mob on a bot that is not fighting it back (a healer, a damage bot held off by the tank-first wait or a Passive stance, a caster
     // whose target is another mob): the follow above did not stand down, so the bot kept walking after its leader with the mob behind it,
     // and the tank, standing by the leader, never got near enough to pick it up (Discord 2026-12-06, _barselon_: "a bot that pulls a mob

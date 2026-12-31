@@ -4317,9 +4317,15 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
                 if (Matches(rule.who, other, plan.mainTank))
                     ++index;
             }
-            if ((index & 1u) != (rule.share == 2 ? 1u : 0u))
+            if (rule.share >= 3 ? (index == 0) != (rule.share == 3) : (index & 1u) != (rule.share == 2 ? 1u : 0u))
                 continue;
         }
+        // While adds hold players (RaidRules::splitHeld) the DPS are on them, the post waits. Not asked of the bot's victim: that is empty
+        // for a moment at every change of target, and the walk back to the post began each time.
+        if (!self.healer && !self.tank &&
+            std::any_of(plan.enemies.begin(), plan.enemies.end(), [&](Unit const* e) { return e->IsAlive() && e->GetVictim() &&
+                std::any_of(rules.splitHeld.begin(), rules.splitHeld.end(), [&](SplitHeld const& held) { return held.enemy == e->GetEntry(); }); }))
+            continue;
         if (rule.who == Who::Healer)
         {
             // Healer camp positions only make sense when there are two tanks to be healed at two camps.
@@ -4337,7 +4343,7 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
             if (rule.needOtherEnemy && enemy->GetEntry() == rule.needOtherEnemy && (!rule.needVictimIsMe || enemy->GetVictim() == bot))
                 other = enemy;
         }
-        if (!boss)
+        if (!boss || (rule.notHolder && boss->GetVictim() == bot))
             continue;
         if (rule.maxFromEnemy > 0.0f && Dist2D(boss->GetPositionX(), boss->GetPositionY(), rule.x, rule.y) > rule.maxFromEnemy)
             continue;
@@ -5819,6 +5825,41 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
                                 enemy->GetGUID().GetCounter(), enemy->GetVictim()->GetName(), closest[i].second->p->GetExactDist2d(enemy));
                 last = enemy->GetGUID();
             }
+        }
+    }
+    // Adds that hold one player each (RaidRules::splitHeld): everyone held hits its own, the others spread over them.
+    for (SplitHeld const& rule : rules.splitHeld)
+    {
+        std::vector<std::pair<Unit*, uint32_t>> held;   // the add and how many are on it
+        for (Unit* enemy : plan.enemies)
+            if (enemy->IsAlive() && enemy->GetEntry() == rule.enemy && enemy->GetVictim())
+                held.push_back({ enemy, 0u });
+        if (held.empty())
+            continue;
+        std::vector<Member const*> free;
+        for (Member const& m : plan.members)
+        {
+            if (!m.bot || m.tank || m.healer || !m.p->IsAlive() || peel.count(m.p->GetGUID().GetCounter()))
+                continue;
+            auto const own = std::find_if(held.begin(), held.end(), [&](auto const& a) { return a.first->GetVictim() == m.p; });
+            if (own == held.end())
+            {
+                free.push_back(&m);
+                continue;
+            }
+            peel[m.p->GetGUID().GetCounter()] = own->first;
+            ++own->second;
+        }
+        // Whoever is on one already chooses first, so a newcomer never sends it elsewhere.
+        std::stable_partition(free.begin(), free.end(), [&](Member const* m)
+            { return std::any_of(held.begin(), held.end(), [&](auto const& a) { return a.first == m->p->GetVictim(); }); });
+        for (Member const* m : free)
+        {
+            auto const cost = [&](std::pair<Unit*, uint32_t> const& a)
+            { return m->p->GetExactDist2d(a.first) + rule.crowdYards * float(a.second) - (m->p->GetVictim() == a.first ? 20.0f : 0.0f); };
+            auto const pick = std::min_element(held.begin(), held.end(), [&](auto const& a, auto const& c) { return cost(a) < cost(c); });
+            peel[m->p->GetGUID().GetCounter()] = pick->first;
+            ++pick->second;
         }
     }
     for (Member const& m : plan.members)
