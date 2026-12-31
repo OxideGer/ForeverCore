@@ -1,3 +1,7 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+-- Parts ported from the ForeverBots add-on by Karrz (GPL-2.0), see below.
+
 --[[
 ForeverBots Panel: what the TEAM tab and the Positions sections do.
   * ".bot" lines (add, call saved, save, dismiss, regear, delete, quick party, dungeon finder) without chat:

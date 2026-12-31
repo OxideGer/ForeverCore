@@ -1,3 +1,6 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+
 --[[
 ForeverBots Panel: the remote management's requests (ForeverBots Remote, server module PlayerbotV2 Session/AddonRemote*,
 RemoteCamp, RemoteSupply, RemotePrep). The wire format is the server's (see its headers); this file only asks, gathers the

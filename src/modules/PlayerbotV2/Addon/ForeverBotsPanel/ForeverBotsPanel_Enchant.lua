@@ -1,3 +1,6 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+
 -- ForeverBots Panel: a bot with Enchanting works for you (ENCH_* of the server module PlayerbotV2, Session/EnchantDesk).
 --
 -- Enchant: pick the bot and one of its enchants; it walks up, opens a trade, and you lay the piece into the slot at the bottom that is

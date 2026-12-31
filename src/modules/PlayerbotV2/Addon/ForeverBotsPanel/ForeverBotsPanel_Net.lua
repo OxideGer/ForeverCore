@@ -1,3 +1,7 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+-- Parts ported from the ForeverBots add-on by Karrz (GPL-2.0), see below.
+
 --[[
 ForeverBots Panel: hidden requests to the server's bot module (roster, gear, quests, dungeon finder, positions).
 
@@ -15,7 +19,8 @@ ns.Net = Net
 
 Net.PREFIX = "PBC"
 Net.CHUNK = 200          -- payload bytes per part; the envelope adds about 30, the client limit is 255
-Net.TIMEOUT = 6          -- seconds before a request's callback gets (nil, "timeout")
+Net.TIMEOUT = 6          -- seconds without an answer, from the last part sent, before a request's callback gets (nil, "timeout")
+Net.QUEUE_WAIT = 30      -- seconds a request may wait for its turn to be sent; then it is dropped unsent: (nil, "not sent")
 Net.GAP, Net.WAIT, Net.TRIES = 0.15, 1.0, 10
 
 local prefixOk = false
@@ -87,7 +92,7 @@ local ANSWERS = { ROSTER_RESP = true, BOT_DETAIL_RESP = true, STATS_RESP = true,
 Net.ANSWERS = ANSWERS
 
 Net.seq = math.random(1, 0x3fffffff)
-Net.pending = {}         -- seq -> { cb, mtype, at }
+Net.pending = {}         -- seq -> { cb, mtype, queued, at }; at = when its last part went out, nil while it waits in the queue
 Net.parts = {}           -- seq -> { total, got, mtype, [i] = text, at }
 Net.queue, Net.pumping = {}, false
 
@@ -113,6 +118,13 @@ end
 
 -- The client lets about ten add-on messages out at once, then one a second (result 3 or 8 = throttled): parts wait their turn.
 local THROTTLED = { [3] = true, [8] = true }
+-- Takes the unsent parts of a request out of the queue: the server must not act on what the window has given up.
+local function Drop(seq)
+    for i = #Net.queue, 1, -1 do
+        if Net.queue[i].seq == seq then table.remove(Net.queue, i) end
+    end
+end
+
 function Net.Pump()
     local head = Net.queue[1]
     if not head then Net.pumping = false return end
@@ -123,8 +135,11 @@ function Net.Pump()
         return
     end
     table.remove(Net.queue, 1)
-    if not sent then
-        local p = Net.pending[head.seq]
+    local p = Net.pending[head.seq]
+    if sent then
+        if p and head.last then p.at = Now() end     -- the wait for the answer starts here
+    else
+        Drop(head.seq)
         Net.pending[head.seq] = nil
         if p and p.cb then pcall(p.cb, nil, "not sent" .. (code and (" (" .. code .. ")") or "")) end
     end
@@ -149,10 +164,10 @@ function Net.Request(mtype, fields, cb)
     local total = math.max(1, math.ceil(#body / Net.CHUNK))
     for i = 1, total do
         local piece = body:sub((i - 1) * Net.CHUNK + 1, i * Net.CHUNK)
-        Net.queue[#Net.queue + 1] = { seq = seq, tries = 0,
+        Net.queue[#Net.queue + 1] = { seq = seq, tries = 0, last = i == total,
             text = string.format("1|%08x|%d|%d|%s|%s", seq, i, total, mtype, piece) }
     end
-    if cb then Net.pending[seq] = { cb = cb, mtype = mtype, at = Now() } end
+    if cb then Net.pending[seq] = { cb = cb, mtype = mtype, queued = Now() } end
     if not Net.pumping then
         Net.pumping = true
         Net.Pump()
@@ -218,12 +233,13 @@ function Net.Sweep()
     local now = Now()
     local late = {}
     for seq, p in pairs(Net.pending) do
-        if now - p.at > Net.TIMEOUT then late[#late + 1] = seq end
+        if now - (p.at or p.queued) > (p.at and Net.TIMEOUT or Net.QUEUE_WAIT) then late[#late + 1] = seq end
     end
     for _, seq in ipairs(late) do
         local p = Net.pending[seq]
         Net.pending[seq] = nil
-        if p and p.cb then pcall(p.cb, nil, "timeout") end
+        if p and not p.at then Drop(seq) end
+        if p and p.cb then pcall(p.cb, nil, p.at and "timeout" or "not sent") end
     end
     for seq, buf in pairs(Net.parts) do
         if now - buf.at > Net.TIMEOUT then Net.parts[seq] = nil end

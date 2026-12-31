@@ -1,3 +1,6 @@
+-- Copyright (C) 2026 Tempritscher (OxideGer)
+-- Licensed under GPL-2.0. Keep this notice, mark your changes and share your source code under the same license.
+
 --[[
 ForeverBots Panel: the bot window's Inventory page (ForeverBots Remote, phase 2 and 3 of the server). For the bot picked on
 the left: its bags, worn gear, bank and key ring as the server has them (INV_REQ): live while it is logged in as a bot, else

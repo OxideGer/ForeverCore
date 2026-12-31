@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: ForeverBots Panel |cff9fd4ffv2.12.0-beta14|r
+## Title: ForeverBots Panel |cff9fd4ffv2.12.0-beta15|r
 ## Notes: Movable bot orders panel for ForeverBots / PlayerbotV2 in 12 languages. |n/fbp — show/hide; minimap button — settings, mini bar.
 ## Notes-deDE: Verschiebbares Befehlspanel für ForeverBots / PlayerbotV2 in 12 Sprachen. |n/fbp – anzeigen/verstecken; Minimap-Button – Einstellungen, Mini-Leiste.
 ## Notes-esES: Panel de órdenes movible para ForeverBots / PlayerbotV2 en 12 idiomas. |n/fbp: mostrar/ocultar; botón del minimapa: ajustes, mini barra.
@@ -12,9 +12,11 @@
 ## Notes-zhCN: ForeverBots / PlayerbotV2 的可移动命令面板,支持12种语言。|n/fbp 显示/隐藏,小地图按钮:设置、迷你条。
 ## Notes-zhTW: ForeverBots / PlayerbotV2 的可移動命令面板,支援12種語言。|n/fbp 顯示/隱藏,小地圖按鈕:設定、迷你條。
 ## Author: Tempritscher
+## X-Copyright: Copyright (C) 2026 Tempritscher (OxideGer)
+## X-License: GPL-2.0
 ## X-Credits: Tempritscher
 ## X-Discord: https://discord.gg/QJBM6tR3E4
-## Version: 2.12.0-beta14
+## Version: 2.12.0-beta15
 ## SavedVariables: ForeverBotsPanelDB, FBPanelENDB
 
 ForeverBotsPanel_Locales.lua
