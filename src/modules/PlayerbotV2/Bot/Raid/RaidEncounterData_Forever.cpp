@@ -77,6 +77,8 @@ namespace Playerbot::Raid {
         r.onlyAttackers.push_back({ 275929, Who::Ranged });
         // But one on a healer is killed at once: in both kills the healers took next to nothing from them, in four lost fights 53000 to
         // 108000 (cou25 to cou31, 31 Dec 2026). The add tank paladin has no taunt.
+        // Not those on the melee, not even in a raid without ranged DPS: everybody lived longer, but the bosses fell too slowly and the healers ran
+        // dry (4 of 9 won with it, 6 of 6 without, cou43 to cou47, 31 Dec 2026).
         r.peelHealers.push_back({ 275929, 3, 6, 35.0f });
         // Starsong's Moonfire on her tank, about 1800 every 3 s: off before anything else is healed.
         r.dispel.push_back({ 1280468, DispelKind::Magic, true });
@@ -92,7 +94,12 @@ namespace Playerbot::Raid {
         // Her Rejuvenation on a member is magic: a priest strips it.
         r.purge.push_back({ 1280564 });
         // Barkskin 1289128 (75% less damage, 30 s) goes to one of the four every 20 s.
-        r.shieldSwitch.push_back({ { 250082, 250083, 250084, 250085 }, 1289128, 250082, 1289143 });
+        // Nor on one that stands in Sendariel's Hurricane 1289129: Starsong stood in it for 30 s and the melee waited at its rim, 3000 raid damage
+        // a second instead of 30000 (beta, 31 Dec 2026).
+        // Starsong first: Baelin ran after a fury at the pull and took the melee east into the Hurricane, twice (beta, 31 Dec 2026).
+        // Only until the first Hurricane at 33 s: she stands 40 y from Sendariel, the others 48. New ones hit the whole melee nearly every time they
+        // were on her and seldom on Baelin or Mave (21 fights, 31 Dec 2026).
+        r.shieldSwitch.push_back({ { 250082, 250083, 250084, 250085 }, 1289128, 250082, 1289143, 1289129, 8.0f, 250083, 95.0f });
         // One pool: a dot on any of the four counts in full.
         r.sharedPool.insert(r.sharedPool.end(), { 250082u, 250083u, 250084u, 250085u });
         // Sendariel (250082) throws Hurricane 1289129 at a random player within 40 y of her, every 49 s, and plants the Treants the same way. In the

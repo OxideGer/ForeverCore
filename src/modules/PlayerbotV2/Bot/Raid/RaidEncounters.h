@@ -359,7 +359,11 @@ struct PeelHealers { uint32_t enemy; uint32_t perEnemy; uint32_t most; float rea
 // <enemies> fight together and share their health: the kill focus leaves the one that carries <aura> (it takes far less damage) for one
 // that does not. last: only when nothing else is left (the one the second tank holds apart).
 // weakAura: while one carries it (Baelin's stun, 25% more damage taken) the raid goes there first.
-struct ShieldSwitch { std::vector<uint32_t> enemies; uint32_t aura; uint32_t last = 0; uint32_t weakAura = 0; };
+// hazard: a ground area one of <enemies> lays; while one stands within <hazardReach> of its middle the melee cannot reach it, so the focus goes
+// to another one of the pile.
+// opener: the focus of the first seconds, above <openerHpMin> percent health: one that stands and casts does not run after a bot that got
+// over the tank before he had his lead. Below that she comes after the others, like one in the hazard: she stands within its thrower's range.
+struct ShieldSwitch { std::vector<uint32_t> enemies; uint32_t aura; uint32_t last = 0; uint32_t weakAura = 0; uint32_t hazard = 0; float hazardReach = 8.0f; uint32_t opener = 0; float openerHpMin = 94.0f; };
 
 // Several bosses that must stand apart: the main tank holds every one of <mainBosses> at (mainX, mainY), the next tank <offBoss> at
 // (offX, offY), from the pull on. Neither touches the other's, and adds only when they are on him or within <addYards>: a tank that runs

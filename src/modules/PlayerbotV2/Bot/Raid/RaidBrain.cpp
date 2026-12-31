@@ -5513,14 +5513,23 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
         ObjectGuid& last = s_open[(uint64_t(plan.groupLow) << 32) | plan.mapId];
         Unit* pick = nullptr;
         int best = -1;
+        std::vector<AreaTrigger*> areas;
+        if (rule.hazard)
+            for (Unit* enemy : plan.enemies)
+                for (AreaTrigger* at : enemy->GetAreaTriggers(rule.hazard))
+                    areas.push_back(at);
         for (Unit* enemy : plan.enemies)
         {
             if (!enemy->IsAlive() || enemy->HasAura(rule.aura) ||
                 std::find(rule.enemies.begin(), rule.enemies.end(), enemy->GetEntry()) == rule.enemies.end())
                 continue;
             bool const tanked = std::any_of(plan.members.begin(), plan.members.end(), [&](Member const& m) { return m.tank && m.p == enemy->GetVictim(); });
+            bool const inHazard = std::any_of(areas.begin(), areas.end(), [&](AreaTrigger* at)
+                { return Dist2D(at->GetPositionX(), at->GetPositionY(), enemy->GetPositionX(), enemy->GetPositionY()) < rule.hazardReach; });
+            // Behind the others of the pile, still before <last>: she stands 40 y off with the second tank.
             int const score = (tanked ? 2 : 0) + (enemy->GetGUID() == last ? 1 : 0) + (enemy->GetEntry() != rule.last ? 4 : 0) +
-                              (rule.weakAura && enemy->HasAura(rule.weakAura) ? 8 : 0);
+                              (enemy->GetEntry() == rule.opener && enemy->GetHealthPct() > rule.openerHpMin ? 4 : 0) +
+                              (inHazard || (enemy->GetEntry() == rule.opener && enemy->GetHealthPct() <= rule.openerHpMin) ? -3 : rule.weakAura && enemy->HasAura(rule.weakAura) ? 8 : 0);
             if (score > best)
             {
                 best = score;
