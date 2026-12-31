@@ -224,15 +224,67 @@ namespace Playerbot::Raid {
         r.noTank.push_back(256746);
         // Chain Lightning 1269904 jumps to 15 players, each jump 30 percent harder (client data). A jump reaches 10 y plus both combat
         // reaches, 13 y: with 10 y between them it ran through the ranged into the melee and killed eight (hy_wildking, 28 Dec 2026).
-        r.spread.push_back({ 250079, 14.0f, Who::Ranged });
-        r.spread.push_back({ 250079, 14.0f, Who::Healer });
-        r.avoidEnemy.push_back({ 250079, 20.0f, Who::Ranged });
-        r.avoidEnemy.push_back({ 250079, 20.0f, Who::Healer });
+        r.spread.push_back({ 250079, 14.0f, Who::Ranged, 100.0f, 45.01f });
+        r.spread.push_back({ 250079, 14.0f, Who::Healer, 100.0f, 45.01f });
+        r.spread.push_back({ 250079, 8.0f, Who::Ranged, 45.0f, 0.0f });
+        r.spread.push_back({ 250079, 8.0f, Who::Healer, 45.0f, 0.0f });
+        r.avoidEnemy.push_back({ 250079, 22.0f, Who::Ranged, 100.0f, 45.01f });
+        r.avoidEnemy.push_back({ 250079, 22.0f, Who::Healer, 100.0f, 45.01f });
         // Wild Spirits 256654 run at one player and explode (1269508, 10 y): killed on the way. Dire Laceration 1269603 (bleed, half the
         // healing, 30 s) stacks on the tank. Malignancy 1269624 is a poison.
+        // Melee that ran after them stood in the blast together: the ranged shoot them, the player they run at goes to meet them alone
+        // (wk7: 87 hits of 3300 in one fight, seven dead at once).
+        // One on its way to a tank goes off beside the boss, 14 hit (wk18): everybody on it once it is near him. Any other is hit as it passes him
+        // (mobalytics.gg: the spirits are led through the boss, the melee take them there).
+        r.priority.push_back({ 256654, 8, Who::Melee, 250079, 100.0f, 0.0f, 14.0f, true });
+        r.priority.push_back({ 256654, 6, Who::Melee, 250079, 100.0f, 0.0f, 9.0f });
         r.priority.push_back({ 256654, 5, Who::Ranged });
+        r.priority.push_back({ 256654, -1 });
+        // Met in the middle of the melee it hit up to 13 (wk11): led to a place where nobody else stands within the blast.
+        // Measured (wk22): it goes off 8.5 y from its target, middle to middle, and hits up to 14 y from there (both with the combat reach).
+        r.meetRunner.push_back({ 256654, Who::Anyone, 14.5f, 8.5f });
         r.noTank.push_back(256654);
-        r.tankSwap.push_back({ 250079, 1269603, 2 });
+        // Taken over from the side he turned round, and the chain 0 to 2 s later ran over the second tank into the melee (wk12, all three fights).
+        r.tankSwap.push_back({ 250079, 1269603, 1, 0, false, 0, 15.0f, 3 });
+        // Savage Slam: he charges a player, casts 1269868 for 3 s and stuns everybody within 15 y. Everybody leaves, the tanks too.
+        r.avoidEnemyAura.push_back({ 250079, 1269868, 17.0f, Who::Anyone, true });
+        // Chain Lightning starts at his tank (method.gg, 20 Dec 2026). The melee stand behind him, and while he casts it nobody is within a
+        // jump of the tank: the eighth jump killed the melee with 20,000 to 117,000 (hy_wildking, 31 Dec 2026).
+        // A jump reaches 13 y between two players (10 y and both hit boxes) and melee range on him is 6.9 y: only the edge of it on both sides,
+        // exactly opposite, is out of the chain. The tanks that wait stand off to the side, or they are the bridge.
+        {
+            StandBehind melee{ 250079, Who::Melee, 6.55f, 6.72f, 17.0f };
+            melee.stepMs = 1000;
+            melee.circleMargin = 0.2f;
+            melee.freeForAdds = true;   // wk9: called back every second from the webs, 25 s without damage on web or boss
+            r.standBehind.push_back(melee);
+            // Healers and ranged on the melee's side, a jump behind them: a web on one of them behind the tank cannot be reached without
+            // crossing the chain, and one behind the melee is a few steps away (wk15).
+            r.standBehind.push_back({ 250079, Who::Healer, 23.0f, 31.0f, 75.0f, 100.0f, 45.01f });
+            r.standBehind.push_back({ 250079, Who::Ranged, 23.0f, 31.0f, 75.0f, 100.0f, 45.01f });
+            // In Wild Form the pools lie 18 to 30 y from him (measured, wk18; talentsforever.com says 30): inside that ring, no slam comes any more.
+            r.standBehind.push_back({ 250079, Who::Healer, 14.0f, 19.0f, 80.0f, 45.0f, 0.0f });
+            r.standBehind.push_back({ 250079, Who::Ranged, 14.0f, 19.0f, 80.0f, 45.0f, 0.0f });
+            // Waiting tanks: on the holding tank's line, a jump behind it, so he keeps facing the same way when they take over.
+            StandBehind waiting{ 250079, Who::OffTank, 22.0f, 25.0f, 10.0f };
+            waiting.front = true;
+            waiting.stepMs = 1000;   // the one that just gave him away is the bridge to the melee until it has left (wk11)
+            r.standBehind.push_back(waiting);
+        }
+        // As long as he can cast it (lizard, Wild Form) the ground a jump round the tank is closed to everybody else. Leaving it only for the
+        // cast was too late: it is instant and comes right after a swap or a slam, when nobody stands right (wk6: 6 to 15 hit, eight dead).
+        r.avoidEnemyAura.push_back({ 250079, 1268826, 13.05f, Who::NonTank, false, true });
+        r.avoidEnemyAura.push_back({ 250079, 1269150, 13.05f, Who::NonTank, false, true });
+        // Fought in the middle of the platform (every guide): it reaches from x -4840 to -4747 and y 14226 to 14322, he starts at its southern edge.
+        r.tankGap.push_back({ 250079, 6.6f, 6.75f, 1269525, 6.6f, 12.0f, -4793.0f, 14274.0f, 16000 });
+        // Assimilation, three pools at a time in Wild Form: without the rule the general step-out sent the melee toward the tank, into the
+        // chain, and from 36 percent on they hardly reached him any more (wk11: 1 percent in 30 s).
+        r.avoidAreaTrigger.push_back({ 250079, 1269525, 6.6f, Who::Anyone });
+        // The next chain follows the slam at once, while tank and melee still stand together at the edge of the circle: they part during
+        // the 3 s cast (wk3: 9 dead 15 to 21 y from him).
+        r.avoidEnemyAura.push_back({ 250079, 1269868, 20.0f, Who::NonTank, false, true });
+        r.avoidEnemyAura.push_back({ 250079, 1269904, 15.0f, Who::NonTank, false, true });
+        r.avoidEnemyAura.push_back({ 250079, 1269904, 15.0f, Who::Tank, false, true });
         r.dispel.push_back({ 1269624, DispelKind::Poison });
     }
 

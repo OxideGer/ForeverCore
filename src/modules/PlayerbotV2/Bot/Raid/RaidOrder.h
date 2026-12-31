@@ -50,6 +50,11 @@ struct RaidOrder
     // Melee bot whose target stands inside a hazard that applies to it
     // (Inferno, Blast Wave): pause the rotation so it does not chase back in.
     bool hold_melee = false;
+    bool  hold_place = false;   // with hold_melee: also when the victim is forbidden (a tank that waits for its turn away from the enemy)
+
+    // No kick: the enemy is on its way to its place after the pull (TankGap::gatherMs). A shaman's Earth Shock on the opening cast had him
+    // run after the shaman through the whole room (hy_wildking wk22).
+    bool no_interrupt = false;
 
     // One elected cast for this bot (no two bots get the same job).
     CastKind   cast_kind = CastKind::None;

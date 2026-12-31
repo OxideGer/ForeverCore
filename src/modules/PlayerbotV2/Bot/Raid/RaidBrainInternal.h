@@ -36,7 +36,7 @@ struct Member
     bool mana = false;
 };
 
-struct Circle { float x, y, r; };
+struct Circle { float x, y, r; bool keepsApart = false; };   // keepsApart: round a player the others keep away from (AvoidEnemyAura::roundVictim), no danger on the ground
 
 // Where a rule of the player's strategy (RaidStrategy.h) wants one bot: its own spot inside a place, and the place's middle.
 struct StrategySpot { uint8_t place = 0; float x = 0.f, y = 0.f, cx = 0.f, cy = 0.f, z = 0.f; };

@@ -1367,18 +1367,18 @@ private:
 //     1270178 on his target for 20 s, then the first form (3 s cast). After each form he is a man again: 11 to 12 s of Cosmic Wrath,
 //     or 3 s of Dreamfall or Convoke when their health mark was passed, then the next form.
 //   Phase 1 (100-45%): animal forms of 30 s in random order, never the same twice in a row: Dread Raven 1268774 (Dreadful
-//     Screech 1269585 fear about 15 s in), Spider 1268815 (Malignancy 1269624 on the raid, Silken Tomb 1269767 cocoons on two
+//     Screech 1269585 fear about 15 s in, Dire Laceration), Spider 1268815 (Malignancy 1269624 on the raid, Silken Tomb 1269767 cocoons on five
 //     non-tanks near the end of the form; the web 256746 must be killed to free them), Thunder Lizard 1268826 (Savage Slam:
 //     charges a random player, casts 1269868 for 3 s, then 1269877 hits and stuns everyone within 15 yd, 13 and 23 s into the
-//     form; Chain Lightning 1269904, on a player away from him: the video shows no chain through the melee group).
+//     form; Chain Lightning 1269904 on his target, 15 jumps: method.gg, 20 Dec 2026; the melee stand opposite the tank, a jump away).
 //     From 85%: Dreamfall 1269185 on the raid every 2 s, to the end. From 65%: Convoke the Spirits, a Wild Spirit 256654 every
-//     10 s (aura 1269910) from the edge of the room that fixates a player and detonates (1269508) on reaching them.
-//   Phase 2 (45%): Wild Form 1269150 (15 s cast, Kingly Conviction 1294510 makes him immune while he casts), permanent; he
-//     keeps Malignancy, Screech, Dire Laceration and Chain Lightning, and Assimilation drops 3 pools (1269525) that drain
-//     players to heal him.
-//   Dire Laceration 1269603 (tank bleed, -50% healing taken) every 12-14 s all fight. Berserk 1289125 at 10 minutes.
-// INFERRED: every timer inside a form, the Wild Form rotation (Screech, Tomb, Slam every 12 s; Assimilation every 15 s),
-// Chain Lightning 9-11 s, the berserk.
+//     8 s (aura 1269910) from the edge of the room that fixates a player and detonates (1269508) on reaching them.
+//   Phase 2 (45%): Wild Form 1269150 (15 s cast, Kingly Conviction 1294510 makes him immune while he casts), permanent. One
+//     Screech at once, then Chain Lightning every 13 s, Malignancy and Dire Laceration every 20 s, and Assimilation drops 3 pools
+//     (1269525) every 10 s that drain players to heal him. No Slam and no cocoons any more (method.gg, classicwowforever.com and
+//     talentsforever.com, read 31 Dec 2026).
+//   Dire Laceration 1269603 (tank bleed, -50% healing taken) in Dread Raven form and in Wild Form. Berserk 1289125 at 10 minutes.
+// INFERRED: every timer inside an animal form, the first use of each spell in Wild Form, the berserk.
 struct classic_boss_hyjal_wild_king : public ScriptedAI
 {
     enum
@@ -1418,7 +1418,6 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         EVENT_CHAIN_LIGHTNING,
         EVENT_DREAMFALL,
         EVENT_ASSIMILATION,
-        EVENT_WILD_ROTATION,
         EVENT_BERSERK,
 
         POINT_SAVAGE_SLAM = 1
@@ -1441,7 +1440,6 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         _summons.DespawnAll();
         _form = FORM_NONE;
         _lastAnimalForm = FORM_NONE;
-        _wildRotation = 0;
         _wildFormStarted = false;
         _dreamfall = MARK_AHEAD;
         _convoke = MARK_AHEAD;
@@ -1453,7 +1451,6 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
         DoZoneInCombat();
         _events.ScheduleEvent(EVENT_COSMIC_WRATH, 500ms);
         _events.ScheduleEvent(EVENT_NEXT_FORM, 20s);
-        _events.ScheduleEvent(EVENT_LACERATION, 8s, 10s);
         _events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
 
@@ -1557,31 +1554,47 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                     me->RemoveAurasDueToSpell(SPELL_KINGLY_CONVICTION);
                     _form = FORM_WILD;
                     _events.ScheduleEvent(EVENT_ASSIMILATION, 4s);
-                    _events.ScheduleEvent(EVENT_WILD_ROTATION, 8s);
+                    _events.ScheduleEvent(EVENT_SCREECH, 2s);
+                    _events.ScheduleEvent(EVENT_LACERATION, 8s);
                     _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 6s);
                     _events.ScheduleEvent(EVENT_MALIGNANCY, 10s);
                     break;
                 case EVENT_CONVOKE:
-                    // from the edge of the fight: 20-30 yd out (INFERRED, kept on his platform)
-                    me->SummonCreature(NPC_WILD_SPIRIT, me->GetRandomNearPosition(frand(20.0f, 30.0f)), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5s);
-                    _events.Repeat(10s);
+                {
+                    // from the edge of the fight: 20-30 yd out (INFERRED, kept on his platform). GetRandomNearPosition takes any point inside that
+                    // radius: every third spirit rose among the melee and went off at once.
+                    Position place = me->GetPosition();
+                    for (uint8 tries = 0; tries < 8; ++tries)
+                    {
+                        Position const at = me->GetNearPosition(frand(20.0f, 30.0f), rand_norm() * static_cast<float>(2 * M_PI));
+                        if (me->GetExactDist2d(at) > me->GetExactDist2d(place) && std::abs(at.GetPositionZ() - me->GetPositionZ()) < 3.0f)
+                            place = at;
+                        if (me->GetExactDist2d(place) >= 19.0f)
+                            break;
+                    }
+                    me->SummonCreature(NPC_WILD_SPIRIT, place, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5s);
+                    _events.Repeat(8s);
                     break;
+                }
                 case EVENT_LACERATION:
                     DoCastVictim(SPELL_DIRE_LACERATION);
-                    _events.Repeat(12s, 14s);
+                    if (_form == FORM_WILD)
+                        _events.Repeat(20s);
+                    else
+                        _events.Repeat(12s, 14s);
                     break;
                 case EVENT_SCREECH:
                     DoCastSelf(SPELL_DREADFUL_SCREECH);
                     break;
                 case EVENT_SILKEN_TOMB:
-                    for (uint8 i = 0; i < 2; ++i)
+                    for (uint8 i = 0; i < 5; ++i)
                         if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 40.0f, true, true, -int32(SPELL_SILKEN_TOMB)))
                             DoCast(target, SPELL_SILKEN_TOMB, true);
                     break;
                 case EVENT_MALIGNANCY:
                     DoCastSelf(SPELL_MALIGNANCY);
                     if (_form == FORM_WILD)
-                        _events.Repeat(25s, 30s);
+                        _events.Repeat(20s);
                     break;
                 case EVENT_SAVAGE_SLAM:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
@@ -1601,10 +1614,11 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                 case EVENT_CHAIN_LIGHTNING:
                     if (_form == FORM_LIZARD || _form == FORM_WILD)
                     {
-                        // someone more than 10 yd away (INFERRED, see above), his own target only when all stand close
-                        Unit* target = SelectTarget(SelectTargetMethod::Random, 0, -10.0f, true);
-                        DoCast(target ? target : me->GetVictim(), SPELL_CHAIN_LIGHTNING);
-                        _events.Repeat(9s, 11s);
+                        DoCastVictim(SPELL_CHAIN_LIGHTNING);
+                        if (_form == FORM_WILD)
+                            _events.Repeat(13s);
+                        else
+                            _events.Repeat(9s, 11s);
                     }
                     break;
                 case EVENT_DREAMFALL:
@@ -1614,16 +1628,7 @@ struct classic_boss_hyjal_wild_king : public ScriptedAI
                 case EVENT_ASSIMILATION:
                     for (uint8 i = 0; i < 3; ++i)
                         DoCastSelf(SPELL_ASSIMILATION_POOL, true);
-                    _events.Repeat(15s);
-                    break;
-                case EVENT_WILD_ROTATION:
-                    switch (_wildRotation++ % 3)
-                    {
-                        case 0: _events.ScheduleEvent(EVENT_SCREECH, 0s); break;
-                        case 1: _events.ScheduleEvent(EVENT_SILKEN_TOMB, 0s); break;
-                        default: _events.ScheduleEvent(EVENT_SAVAGE_SLAM, 0s); break;
-                    }
-                    _events.Repeat(12s);
+                    _events.Repeat(10s);
                     break;
                 case EVENT_BERSERK:
                     DoCastSelf(SPELL_BERSERK, true);
@@ -1677,6 +1682,7 @@ private:
         {
             case FORM_RAVEN:
                 DoCastSelf(SPELL_RAVEN_FORM);
+                _events.ScheduleEvent(EVENT_LACERATION, 8s, 10s);
                 _events.ScheduleEvent(EVENT_SCREECH, 18s);
                 break;
             case FORM_SPIDER:
@@ -1701,6 +1707,7 @@ private:
         _events.CancelEvent(EVENT_SILKEN_TOMB);
         _events.CancelEvent(EVENT_MALIGNANCY);
         _events.CancelEvent(EVENT_SAVAGE_SLAM);
+        _events.CancelEvent(EVENT_LACERATION);
         _events.CancelEvent(EVENT_CHAIN_LIGHTNING);
     }
 
@@ -1721,10 +1728,25 @@ private:
     SummonList _summons;
     Form _form = FORM_NONE;
     Form _lastAnimalForm = FORM_NONE;
-    uint32 _wildRotation = 0;
     bool _wildFormStarted = false;
     HealthMark _dreamfall = MARK_AHEAD;
     HealthMark _convoke = MARK_AHEAD;
+};
+
+// Chain Lightning (1269904): a Grounding Totem that takes it takes all of it, the jumps too (mobalytics.gg and method.gg, read 31 Dec 2026). The
+// core only moves the first target to the totem and lets it jump on from there, into the melee round the totem.
+class classic_spell_hyjal_wild_king_chain_lightning : public SpellScript
+{
+    void StopAtTotem(std::list<WorldObject*>& targets)
+    {
+        if (Unit const* first = GetExplTargetUnit(); first && first->IsTotem())
+            targets.clear();
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(classic_spell_hyjal_wild_king_chain_lightning::StopAtTotem, EFFECT_0, TARGET_UNIT_TARGET_ENEMY);
+    }
 };
 
 // Wild Spirit (256654), summoned by Convoke the Spirits: "these spirits will close in on the Wild King's enemies and
@@ -4360,6 +4382,7 @@ void AddSC_classic_instance_forever_raids()
     RegisterAreaTriggerAI(classic_at_hyjal_fight_ground);
     RegisterAreaTriggerAI(classic_at_hyjal_anara_singularity);
     RegisterSpellScript(classic_spell_hyjal_gloomlurker_beseech_the_mists);
+    RegisterSpellScript(classic_spell_hyjal_wild_king_chain_lightning);
     RegisterSpellScript(classic_spell_hyjal_nythus_brambles);
     RegisterCreatureAI(classic_npc_hyjal_crushing_bramble);
     RegisterSpellScript(classic_aura_hyjal_nythus_brambles);

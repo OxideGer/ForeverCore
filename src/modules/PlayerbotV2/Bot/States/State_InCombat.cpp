@@ -5007,7 +5007,7 @@ void DispatchInCombat(BotAI& ai,
         if (vu)
         {
             // In melee by the server's own reach (MeleeReach.h): a flat 5 y counted a bot swinging at a big creature as out of reach.
-            const float kMeleeRange = MeleeReach::Of(vu->combat_reach);
+            const float kMeleeRange = MeleeReach::Of(vu->combat_reach, vu->entry);
             float bx, by, bz;
             snapshot.position(bx, by, bz);
             const float dx = vu->x - bx;
@@ -5047,7 +5047,7 @@ void DispatchInCombat(BotAI& ai,
             {
                 chase_hazard = true;
                 const float d2d = std::sqrt(dx * dx + dy * dy);
-                const float stand = std::max(kMeleeRange - 1.0f, 1.0f);
+                const float stand = std::max(kMeleeRange - (MeleeReach::FoughtFromTheEdge(vu->entry) ? 0.15f : 1.0f), 1.0f);
                 if (d2d > stand + 0.5f)
                 {
                     stop_x = vu->x - dx / d2d * stand;

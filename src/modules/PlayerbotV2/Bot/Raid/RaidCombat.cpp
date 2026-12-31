@@ -197,7 +197,7 @@ bool DispatchRaidOrder(BotAI& ai, BotSnapshotView const& s, BotIntentEmitter& em
     // pack's reach, left for one it can reach: naxx_kelthuzad 0072, the melee held on the Soul Weavers for 90 s).
     bool const victimForbidden = !s.victim().IsEmpty() &&
         std::find(o.forbidden_targets.begin(), o.forbidden_targets.end(), s.victim()) != o.forbidden_targets.end();
-    if (o.hold_melee && o.cast_kind == RaidOrder::CastKind::None && !victimForbidden)
+    if (o.hold_melee && o.cast_kind == RaidOrder::CastKind::None && (!victimForbidden || o.hold_place))
     {
         // The victim stays selected: the brain raises the flag only while the victim stands in the hazard, so dropping it would clear the flag
         // and the rotation would walk back in on the next plan.

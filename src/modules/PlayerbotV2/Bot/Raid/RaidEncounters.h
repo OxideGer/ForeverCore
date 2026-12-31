@@ -54,7 +54,8 @@ enum class CcKind : uint8_t { Banish, Polymorph, Shackle, Hibernate };
 // While <enemy> carries <aura>, the matching bots stay outside <radius> of that enemy (e.g. Baron Geddon's Inferno).
 // standsStill: the enemy is rooted while it lasts. Once the aura is over the circle stays open where it was for its last tick and does not
 // follow the enemy, or its tank runs from it out of the healers' range (Huntress Sylandris, 30 Dec 2026: 29 y, dead).
-struct AvoidEnemyAura { uint32_t enemy; uint32_t aura; float radius; Who who; bool standsStill = false; };
+// roundVictim: the circle lies round the player the enemy is hitting, who stays (a chain that starts at the tank: The Wild King's Chain Lightning).
+struct AvoidEnemyAura { uint32_t enemy; uint32_t aura; float radius; Who who; bool standsStill = false; bool roundVictim = false; };
 
 // Everybody (matching) stays outside <radius> of any raid member that carries <aura> (e.g. Living Bomb).
 struct AvoidCarrier { uint32_t aura; float radius; Who who; };
@@ -62,6 +63,11 @@ struct AvoidCarrier { uint32_t aura; float radius; Who who; };
 // A bot that carries <aura> runs until it is at least <clearDistance> from every other raid member (e.g. Living Bomb).
 // who: which carriers run (a tank carrying it stays on the boss and the off tank taunts if needed).
 struct CarrierRun { uint32_t aura; float clearDistance; Who who = Who::NonTank; };
+
+// An add that runs at one player and explodes on reaching them: that player goes to meet it, so the blast hits one and not the group they stand in
+// (The Wild King's Wild Spirits).
+// clearOf > 0: the bot leads it to a near place with the fewest others within that many yards instead, or waits if it is as good as alone.
+struct MeetRunner { uint32_t enemy; Who who = Who::NonTank; float clearOf = 0.0f; float goesOffAt = 6.0f; };
 
 // Frontal cone (breath, Wing Buffet, Shadow Flame, cleaves): matching bots stay out of the sector in front of <enemy> that is
 // <radius> yards deep and <halfAngleDeg> degrees either side of where it faces. Use Who::NonTank so the tank keeps the boss.
@@ -186,7 +192,8 @@ struct CrowdControl { uint32_t enemy; CcKind kind; uint32_t skipIfAura; uint32_t
 // living enemy of that entry is inside the health window (Onyxia's whelps outrank her for the melee in phase 2, not for the casters).
 // A gateEnemy equal to enemy reads the window on that one enemy's own health instead (a Zombie Chow at 5% after Decimate, not a fresh one).
 // The first matching entry per enemy wins, so list the specific ones first. Only unconditional entries feed the synchronized kill focus.
-struct Priority { uint32_t enemy; int value; Who who = Who::Anyone; uint32_t gateEnemy = 0; float hpMax = 100.0f; float hpMin = 0.0f; };
+// gateWithin: > 0: only while <enemy> is within this many yards of the gate enemy; onTank: only while <enemy> is after a tank.
+struct Priority { uint32_t enemy; int value; Who who = Who::Anyone; uint32_t gateEnemy = 0; float hpMax = 100.0f; float hpMin = 0.0f; float gateWithin = 0.0f; bool onTank = false; };
 
 // A boss that cuts its tank's threat on a schedule (Onyxia's Knock Away: -25 percent on its victim). Non-tank damage holds at the
 // remaining share of the tank's threat, so the cut leaves the tank level with the raid and never under it: a ranged bot only needs
@@ -221,7 +228,10 @@ inline bool SpareNow(Spare const& rule, float enemyHpPct, bool gateAlive) { retu
 // other's horseman and dragged their own out of the corners; not one taunt was cast in 219 s).
 // <leadMs>: the next tank walks up this long before its own debuff runs out, so it stands at the enemy when it may taunt. For a debuff that
 // outlasts one blow and ends just before the one after it (Kathris: 15 s, a bolt every 8 to 12 s).
-struct TankSwap { uint32_t enemy; uint32_t debuffAura; uint32_t stacks; uint32_t takerStacks = 0; bool takerFree = false; uint32_t leadMs = 0; };
+// <lineDeg>: only a tank within this many degrees of the holder's bearing from the enemy takes over (0 = from anywhere), so the enemy does not
+// turn and the raid's places stay right. From <lineStacks> stacks on the holder it may come from anywhere.
+struct TankSwap { uint32_t enemy; uint32_t debuffAura; uint32_t stacks; uint32_t takerStacks = 0; bool takerFree = false; uint32_t leadMs = 0;
+                  float lineDeg = 0.0f; uint32_t lineStacks = 3; };
 
 // While <enemy> is alive and fighting, matching bots stay at least <radius> yards from it (point-blank AoE such as Blast Wave).
 // Do not use Who::Tank / Anyone for melee-range bosses: only bots that do not have to stand next to the enemy.
@@ -393,9 +403,19 @@ struct GuardRise { uint32_t boss; uint32_t bones; float hpMax; float hpMin; floa
 
 // The tank that holds <enemy> and stands nearer than <minDist> to its centre steps back to <standDist>, straight out from it. For a boss whose blows
 // splash round his victim: a tank pushed on top of him puts the melee on his far side inside the splash (Tracker Stillwind's wind, 30 Dec 2026).
-struct TankGap { uint32_t enemy; float minDist; float standDist; };
+// patch: area triggers of this spell (<patchRadius> y) must cover neither the tank nor the place opposite it, where the melee stand: the tank
+// walks round the enemy until both are free, and the enemy turns with it.
+struct TankGap { uint32_t enemy; float minDist; float standDist; uint32_t patch = 0; float patchRadius = 0.0f;
+                 // > 0: the holder brings the enemy back within this many yards of (homeX, homeY) when a charge has left him further off
+                 float homeRadius = 0.0f; float homeX = 0.0f, homeY = 0.0f;
+                 // > 0: at the pull everybody but the tanks waits, neither attacking nor taking its place, until a tank holds the enemy there (at
+                 // most this long)
+                 uint32_t gatherMs = 0; };
 
-struct StandBehind { uint32_t enemy; Who who; float minDist; float maxDist; float halfAngleDeg; float hpMax = 100.0f; float hpMin = 0.0f; };
+// front: the sector before the enemy instead (a waiting tank far out on the line of the holding one). stepMs: the least time between two steps.
+struct StandBehind { uint32_t enemy; Who who; float minDist; float maxDist; float halfAngleDeg; float hpMax = 100.0f; float hpMin = 0.0f; bool front = false; uint32_t stepMs = 4000;
+                     float circleMargin = 1.0f;      // how far outside every hazard circle the place has to be
+                     bool freeForAdds = false; };    // no such place for a bot that is after another enemy (a web to cut open away from the boss)
 
 // While <enemy> is alive and fighting (in the hp window), matching bots stand on its flank: <halfAngleDeg> either side of the line
 // <centerDeg> off where it faces, on the side they are already on, between <minDist> and <maxDist> yards. For a boss that hits the
@@ -430,6 +450,7 @@ struct RaidRules
     std::vector<AvoidEnemyAura> avoidEnemyAura;
     std::vector<AvoidCarrier> avoidCarrier;
     std::vector<CarrierRun> carrierRun;
+    std::vector<MeetRunner> meetRunner;
     std::vector<AvoidGroundEffect> avoidGroundEffect;
     std::vector<AvoidGameObject> avoidGameObject;
     std::vector<AvoidCreature> avoidCreature;
