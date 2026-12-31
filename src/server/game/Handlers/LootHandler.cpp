@@ -152,7 +152,6 @@ void WorldSession::HandleLootMoneyOpcode(WorldPackets::Loot::LootMoney& /*packet
         ObjectGuid guid = loot->GetOwnerGUID();
         bool shareMoney = loot->loot_type == LOOT_CORPSE;
 
-        loot->NotifyMoneyRemoved(player->GetMap());
         if (shareMoney && player->GetGroup())      //item, pickpocket and players can be looted only single player
         {
             Group* group = player->GetGroup();
@@ -166,6 +165,14 @@ void WorldSession::HandleLootMoneyOpcode(WorldPackets::Loot::LootMoney& /*packet
 
                 if (player->IsAtGroupRewardDistance(member))
                     playersNear.push_back(member);
+            }
+
+            // Nobody of the group qualifies for a share: the looter takes it alone if the loot is theirs, else the money stays.
+            if (playersNear.empty())
+            {
+                if (!loot->HasAllowedLooter(player->GetGUID()))
+                    continue;
+                playersNear.push_back(player);
             }
 
             uint64 goldPerPlayer = uint64(loot->gold / playersNear.size());
@@ -200,6 +207,7 @@ void WorldSession::HandleLootMoneyOpcode(WorldPackets::Loot::LootMoney& /*packet
             SendPacket(packet.Write());
         }
 
+        loot->NotifyMoneyRemoved(player->GetMap());
         loot->LootMoney();
 
         // Delete the money loot record from the DB

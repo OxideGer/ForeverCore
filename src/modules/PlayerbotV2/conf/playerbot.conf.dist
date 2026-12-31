@@ -331,12 +331,12 @@ Playerbot.World.HomeFriendlyPct = 100
 #            warlock Corruption, priest Shadow Word: Pain, druid Moonfire, paladin Judgement / Hammer of Justice, shaman Earth
 #            Shock / Lightning Bolt, hunter Serpent Sting, rogue from stealth (Cheap Shot / Ambush). AttackBots = 1: enemy world bots too.
 #   Everyone else never starts a fight with a player; it fights back when attacked.
-# Never a companion or bot in a group; never in a battleground, dungeon, raid, capital or sanctuary. On free-for-all
+# Never a companion, hired bot or bot in a group; never in a battleground, dungeon, raid, capital or sanctuary. On free-for-all
 # realms hunters also jump bots and players of their own faction. Log lines: [world_pvp] in Playerbot.log.
 # BorderFriendlyPct / ContestedFriendlyPct: on those realms the share of the player's own faction among the bots around him in
 # border and contested zones is at most this (so enemies are about); home zones and capitals keep the numbers above.
 # Enable = 0 switches all of it off.
-Playerbot.World.Pvp.Enable = 0
+Playerbot.World.Pvp.Enable = 1
 Playerbot.World.Pvp.FlaggedPct = 50
 Playerbot.World.Pvp.HunterPct = 30
 Playerbot.World.Pvp.AttackPct = 40

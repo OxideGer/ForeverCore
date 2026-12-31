@@ -766,7 +766,7 @@ end
 -- saved settings are loaded (ADDON_LOADED of this add-on).
 local PARTS = { list = {}, start = {} }
 -- Parts listed here start switched off: "/fb part <name> on" stores false in partsOff, which turns one on.
-PARTS.defaultOff = { movekeys = true }
+PARTS.defaultOff = {}
 function PARTS.On(name)
     local off = ForeverBotsDB.partsOff and ForeverBotsDB.partsOff[name]
     if off == nil then return not PARTS.defaultOff[name] end
@@ -785,9 +785,9 @@ do
         end
         if name ~= ADDON then return end
         self:UnregisterEvent("ADDON_LOADED")
-        -- movekeys' snapshot often held the client's turn/strafe preset rather than the player's keys, and putting it back undid them
-        -- (2026-12-16). The part is off by default now; while it is off, drop the old snapshot so turning it on starts from the keys of then.
-        if not PARTS.On("movekeys") then ForeverBotsDB.moveKeys = nil end
+        -- left over from the old movekeys part, which keepkeys replaced
+        ForeverBotsDB.moveKeys = nil
+        if ForeverBotsDB.partsOff then ForeverBotsDB.partsOff.movekeys = nil end
         for _, part in ipairs(PARTS.list) do
             if PARTS.On(part) then
                 local ok, err = pcall(PARTS.start[part])
@@ -3277,6 +3277,10 @@ SlashCmdList.FOREVERBOTS = function(msg)
         for _, l in ipairs(lines) do Print("  " .. l) end
         return
     end
+    if verb == "keys" then
+        for _, l in ipairs(PARTS.KeysReport()) do Print(l) end
+        return
+    end
     if verb == "part" then
         local known = {}
         for _, part in ipairs(PARTS.list) do known[part] = true end
@@ -3788,101 +3792,242 @@ do
 end
 
 ------------------------------------------------------------------------------------------------------ movement keys kept
--- "I set strafe left/right to Q and E, and every time I reopen the game (or after a loading screen) they are back to default"
--- (fdshiga, pennywhi, cruborg and others, 2026-11-08). The server keeps the key bindings like any other (the rest of them stay), and
--- the WTF file has Q and E: it is the client's own turn/strafe code (Blizzard_RPE_TurnStrafe calls
--- C_KeyBindings.UpdateTurnStrafeBindingsForCharacter after PLAYER_ENTERING_WORLD) that puts its turn/strafe style back on A, D, Q, E
--- and the arrow keys each time the world loads. This keeps what the player chose: the keys below and the keys of the movement
--- actions are remembered whenever the bindings change outside a loading screen (per binding set: account, or character when
--- "Character Specific Key Bindings" is ticked), and put back once the world has loaded. Never in combat (SetBinding is protected
--- there): then it waits for the fight to end. Off by default: its snapshot could hold the client's preset instead of the player's
--- keys and then undid them after every loading screen (2026-12-16). "/fb part movekeys on" and /reload switch it on.
+-- The client puts its own turn/strafe keys back over the player's (A, D, Q, E, the arrows) without being asked, mostly after a loading
+-- screen (reported 2026-11-08, 12-18, 12-30). The saved keys stay right; only the keys in use change. This part puts the player's
+-- back. Nothing is remembered from one login to the next, so it can never bring back an old set (the "movekeys" part before it did).
+--   * A change made through the game's Lua functions (the key bindings window, another add-on, a turn/strafe button) is the player's:
+--     it is taken over at once. The client's own change goes through none of them.
+--   * Only a watched key that turned into a movement key is put back (and what became empty with it). Anything else is accepted.
+--   * In a fight keys can't be set. So a watched key that holds something else than a movement key (Q = an ability) also gets a temporary
+--     override with the same action before any fight: that one is above the saved keys, and the client's change does not reach it. Keys
+--     another add-on overrides are left to it. Movement keys that were swapped are put back when the fight ends.
+-- "/fb keys" shows what it did, "/fb part keepkeys off" and /reload switch it off.
 -- (A function, not a do block: the file's main chunk is at Lua's limit of 200 local variables.)
 ;(function()
-    local MOVE_ACTIONS = { "MOVEFORWARD", "MOVEBACKWARD", "TURNLEFT", "TURNRIGHT", "STRAFELEFT", "STRAFERIGHT" }
+    local MOVE_ACTIONS = { MOVEFORWARD = true, MOVEBACKWARD = true, TURNLEFT = true, TURNRIGHT = true, STRAFELEFT = true, STRAFERIGHT = true }
     local WATCH_KEYS = { "W", "S", "A", "D", "Q", "E", "UP", "DOWN", "LEFT", "RIGHT" }
-    local GUARD_SECONDS = 10           -- after a loading screen, binding changes are the client's, not the player's
-    local guardUntil, restorePending = 0, false
+    local SETTLE_SECONDS = 15          -- after a login the client still loads and downloads the saved keys: whatever they are then is right
+    local RELOAD_SECONDS = 180         -- keys handed over a /reload are used only if it just happened
     local frame = CreateFrame("Frame")
+    local kept, keptSet                -- key -> action ("" when unbound), and the binding set they belong to
+    local settled, ownChange, checkQueued, savedMeanwhile = false, false, false, false
+    local worldAt, quietUntil = 0, 0   -- no judging of keys while a world loads: the client empties and refills them
+    local putBack, stopped = {}, false
+    local owner, armed, released = CreateFrame("Frame"), {}, {}    -- the overrides: key -> action, and keys left to other add-ons
+    local lastEvent, lastEventAt, cause = "login", 0, nil
 
-    local function SetKey()
-        local ok, set = pcall(GetCurrentBindingSet)
-        if ok and Enum and Enum.BindingSet and set == Enum.BindingSet.Character then
-            return "char:" .. (SafeName("player") or "?") .. "-" .. (GetRealmName and (SafeStr(GetRealmName()) or "") or "")
+    local function After(sec, fn) C_Timer.After(sec, fn) end
+    local function InFight() return InCombatLockdown and InCombatLockdown() end
+    local function Action(key) return GetBindingAction(key) or "" end
+
+    -- true when there were keys to read: all of them empty means the client has not loaded them, and that must never be "put back"
+    local Arm
+    local function Take()
+        local map, any = {}, false
+        for _, key in ipairs(WATCH_KEYS) do
+            map[key] = Action(key)
+            any = any or map[key] ~= ""
         end
-        return "account"
+        if not any then return false end
+        for action in pairs(MOVE_ACTIONS) do
+            for _, key in ipairs({ GetBindingKey(action) }) do map[key] = action end
+        end
+        kept, keptSet = map, GetCurrentBindingSet()
+        After(0, function() Arm() end)
+        return true
     end
 
-    -- key -> action ("" when the key is unbound) for the watched keys and every key bound to a movement action
-    local function Snapshot()
-        local map = {}
-        for _, key in ipairs(WATCH_KEYS) do map[key] = GetBindingAction(key) or "" end
-        for _, action in ipairs(MOVE_ACTIONS) do
-            local keys = { GetBindingKey(action) }
-            for _, key in ipairs(keys) do
-                if type(key) == "string" and key ~= "" then map[key] = action end
+    local function Settle()
+        if not settled then settled = Take() end
+    end
+
+    -- the overrides follow the kept keys. An action bar add-on's own override on the key is seen and left alone.
+    function Arm()
+        if not (SetOverrideBinding and ClearOverrideBindings) or InFight() then return end
+        local want, same = {}, true
+        if kept and settled and not stopped then
+            for _, key in ipairs(WATCH_KEYS) do
+                local action = kept[key]
+                if action ~= "" and not MOVE_ACTIONS[action] and not released[key] then
+                    local effective = GetBindingAction(key, true) or ""
+                    if effective == action or effective == armed[key] or effective == Action(key) then want[key] = action end
+                end
             end
         end
-        return map
+        for _, key in ipairs(WATCH_KEYS) do same = same and want[key] == armed[key] end
+        if same then return end
+        ownChange = true
+        ClearOverrideBindings(owner)
+        armed = want
+        for key, action in pairs(want) do SetOverrideBinding(owner, false, key, action) end
+        ownChange = false
     end
 
-    local function Remember()
-        ForeverBotsDB.moveKeys = ForeverBotsDB.moveKeys or {}
-        ForeverBotsDB.moveKeys[SetKey()] = Snapshot()
+    -- another add-on (or the client) puts its own override on a key: ours goes
+    local function OtherOverride(other, _, key)
+        if other == owner or type(key) ~= "string" then return end
+        key = key:upper()
+        if kept and kept[key] then released[key] = true end
+        if armed[key] then Arm() end   -- in a fight it goes with the check at the end of it
     end
 
-    local function Restore()
-        restorePending = false
-        local saved = ForeverBotsDB.moveKeys and ForeverBotsDB.moveKeys[SetKey()]
-        if not saved then Remember(); return end
-        if InCombatLockdown and InCombatLockdown() then
-            restorePending = true
-            frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    -- the keys the client changed by itself, or nil
+    local function Changed()
+        local list, movement = {}, false
+        for key, action in pairs(kept) do
+            local now = Action(key)
+            if now ~= action then
+                if MOVE_ACTIONS[now] then movement = true elseif now ~= "" then return nil end
+                list[#list + 1] = key
+            end
+        end
+        return movement and list or nil
+    end
+
+    local function Check()
+        checkQueued = false
+        if not settled or stopped or GetTime() < quietUntil then return end
+        if GetCurrentBindingSet() ~= keptSet then Take() return end
+        local keys = Changed()
+        if not keys then
+            cause = nil
+            if not InFight() then Take() end
             return
         end
-        local changed = 0
-        for key, action in pairs(saved) do
-            local now = GetBindingAction(key) or ""
-            if now ~= action then
-                local ok = pcall(SetBinding, key, action ~= "" and action or nil)
-                if ok then changed = changed + 1 end
-            end
+        if InFight() then return end   -- PLAYER_REGEN_ENABLED comes back here
+        -- something that keeps changing them back is not worth a fight over the keys
+        local recent = 0
+        for _, p in ipairs(putBack) do if GetTime() - p.at < 60 then recent = recent + 1 end end
+        if recent >= 5 then stopped = true Arm() return end
+        table.sort(keys)
+        local report = {}
+        ownChange = true
+        for _, key in ipairs(keys) do
+            report[#report + 1] = key .. " (" .. Action(key) .. ")"
+            pcall(SetBinding, key, kept[key] ~= "" and kept[key] or nil)
         end
-        if changed > 0 then
-            -- keep the guard up while our own change fires UPDATE_BINDINGS, then save the set the player uses
-            guardUntil = math.max(guardUntil, GetTime() + 1)
-            pcall(SaveBindings, GetCurrentBindingSet())
-            Debug("movement keys: " .. changed .. " key(s) put back after the client changed them")
+        -- The saved keys are still the player's, so there is nothing to save, unless something was saved while the wrong ones were in use
+        if savedMeanwhile then pcall(SaveBindings, keptSet) end
+        ownChange, savedMeanwhile = false, false
+        cause = cause or { clock = date("%H:%M:%S"), after = GetTime() - worldAt, event = "?", ago = 0, by = "?" }
+        putBack[#putBack + 1] = { at = GetTime(), cause = cause, keys = table.concat(report, ", ") }
+        cause = nil
+        if #putBack > 20 then table.remove(putBack, 1) end
+        Debug("movement keys put back: " .. table.concat(report, ", "))
+    end
+
+    -- who changed the keys, noted the moment it happens: an add-on shows in the call stack, the client itself leaves it empty
+    local function NoteCause()
+        if cause or ownChange or not settled or not Changed() then return end
+        local stack = debugstack and SafeStr(debugstack(3, 4, 0)) or ""
+        local first = stack:match("[^\n]*[Ii]nterface[^\n]*")
+        cause = { clock = date("%H:%M:%S"), after = GetTime() - worldAt, event = lastEvent, ago = GetTime() - lastEventAt,
+            by = first and first:sub(1, 120) or "the game itself" }
+    end
+
+    local function QueueCheck()
+        if checkQueued then return end
+        checkQueued = true
+        After(0, Check)                -- the event comes before the hooks below have seen the player's own change
+    end
+
+    -- the player (or an add-on for the player) set one key
+    local function PlayerSetKey(key)
+        if ownChange or not kept or InFight() or type(key) ~= "string" then return end
+        key = key:upper()
+        local action = Action(key)
+        if kept[key] or MOVE_ACTIONS[action] then
+            kept[key] = action
+            released[key] = nil
+            Arm()
         end
     end
 
-    local function After(sec, fn) if C_Timer and C_Timer.After then C_Timer.After(sec, fn) else fn() end end
-
-    local function WorldLoaded()
-        guardUntil = GetTime() + GUARD_SECONDS
-        -- the client's change comes right after the world is shown; check a few times while it settles
-        After(1, Restore); After(3, Restore); After(GUARD_SECONDS - 1, Restore)
+    -- the player loaded a whole set: Cancel, Defaults, character specific keys, a turn/strafe button
+    local function PlayerLoadedSet()
+        if not ownChange and settled then Take() end
     end
 
-    AddPart("movekeys", function()
-        if not (GetBindingAction and GetBindingKey and SetBinding and SaveBindings and GetCurrentBindingSet) then return end
+    local function PlayerSaved()
+        if ownChange or not settled then return end
+        if GetCurrentBindingSet() ~= keptSet then Take() elseif Changed() then savedMeanwhile = true end
+    end
+
+    function PARTS.KeysReport()
+        if not PARTS.On("keepkeys") then return { "keeping A/D/Q/E is off (/fb part keepkeys on, then /reload)" } end
+        local lines = {}
+        if not kept then
+            lines[1] = "keys not read yet"
+        else
+            lines[1] = "keeping A = " .. kept.A .. ", D = " .. kept.D .. ", Q = " .. kept.Q .. ", E = " .. kept.E
+        end
+        local list = {}
+        for _, key in ipairs(WATCH_KEYS) do if armed[key] then list[#list + 1] = key end end
+        lines[2] = "protected in fights: " .. (#list > 0 and table.concat(list, ", ") or "none needed")
+        if #putBack == 0 then lines[3] = "nothing has changed them since you logged in" end
+        for _, p in ipairs(putBack) do
+            local c = p.cause
+            lines[#lines + 1] = ("%s put back %s. Changed by: %s. %d s after a loading screen, %.1f s after %s"):format(c.clock, p.keys, c.by,
+                c.after, c.ago, c.event)
+        end
+        if stopped then lines[#lines + 1] = "stopped: the keys were changed back five times in a minute" end
+        return lines
+    end
+
+    AddPart("keepkeys", function()
+        if not (hooksecurefunc and C_Timer and GetBindingAction and GetBindingKey and SetBinding and GetCurrentBindingSet) then return end
+        for _, name in ipairs({ "SetBinding", "SetBindingClick", "SetBindingSpell", "SetBindingItem", "SetBindingMacro" }) do
+            if _G[name] then hooksecurefunc(name, PlayerSetKey) end
+        end
+        for _, name in ipairs({ "SetOverrideBinding", "SetOverrideBindingClick", "SetOverrideBindingSpell", "SetOverrideBindingItem",
+            "SetOverrideBindingMacro" }) do
+            if _G[name] then hooksecurefunc(name, OtherOverride) end
+        end
+        if LoadBindings then hooksecurefunc("LoadBindings", PlayerLoadedSet) end
+        if SaveBindings then hooksecurefunc("SaveBindings", PlayerSaved) end
+        if C_KeyBindings and C_KeyBindings.SetTurnStrafeStyle then hooksecurefunc(C_KeyBindings, "SetTurnStrafeStyle", PlayerLoadedSet) end
+
         frame:RegisterEvent("PLAYER_ENTERING_WORLD")
         frame:RegisterEvent("LOADING_SCREEN_ENABLED")
         frame:RegisterEvent("UPDATE_BINDINGS")
-        pcall(frame.RegisterEvent, frame, "NOTIFY_TURN_STRAFE_CHANGE")
-        frame:SetScript("OnEvent", function(self, event)
-            if event == "LOADING_SCREEN_ENABLED" then
-                guardUntil = GetTime() + 600   -- until the world is loaded (PLAYER_ENTERING_WORLD sets the real end)
+        frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+        frame:RegisterEvent("PLAYER_LOGOUT")
+        -- only noted, for the report of what came just before a change
+        for _, name in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "PLAYER_LEVEL_UP", "PLAYER_ALIVE",
+            "PLAYER_UNGHOST", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "PLAYER_REGEN_DISABLED", "UPDATE_SHAPESHIFT_FORM", "ACTIONBAR_PAGE_CHANGED",
+            "UPDATE_OVERRIDE_ACTIONBAR", "UPDATE_BONUS_ACTIONBAR", "UPDATE_VEHICLE_ACTIONBAR", "ACTIVE_TALENT_GROUP_CHANGED", "SPELLS_CHANGED",
+            "PLAYER_MOUNT_DISPLAY_CHANGED", "CVAR_UPDATE", "UPDATE_MACROS", "VARIABLES_LOADED", "BINDINGS_LOADED", "NOTIFY_TURN_STRAFE_CHANGE",
+            "DISPLAY_SIZE_CHANGED", "PLAYER_FLAGS_CHANGED", "CINEMATIC_STOP" }) do
+            pcall(frame.RegisterEvent, frame, name)
+        end
+        frame:SetScript("OnEvent", function(_, event, _, isReload)
+            if event ~= "UPDATE_BINDINGS" then lastEvent, lastEventAt = event, GetTime() end
+            if event == "UPDATE_BINDINGS" then
+                NoteCause()
+                QueueCheck()
             elseif event == "PLAYER_ENTERING_WORLD" then
-                WorldLoaded()
-            elseif event == "NOTIFY_TURN_STRAFE_CHANGE" then
-                guardUntil = math.max(guardUntil, GetTime() + 2)
-                After(0.5, Restore)
+                worldAt, quietUntil = GetTime(), GetTime() + 0.9
+                if isReload then
+                    -- a /reload starts this file anew: take over the keys from the moment before it
+                    local r = ForeverBotsDB.reloadKeys
+                    if type(r) == "table" and r.who == UnitGUID("player") and time() - r.at < RELOAD_SECONDS and r.set == GetCurrentBindingSet() then
+                        kept, keptSet, settled = r.keys, r.set, true
+                        After(1, function() Arm() end)
+                    end
+                end
+                ForeverBotsDB.reloadKeys = nil
+                if not settled then After(SETTLE_SECONDS, Settle) end
+                After(1, QueueCheck); After(3, QueueCheck); After(9, QueueCheck)
+            elseif event == "LOADING_SCREEN_ENABLED" then
+                if worldAt > 0 then
+                    Settle()
+                    quietUntil = GetTime() + 600   -- PLAYER_ENTERING_WORLD sets the real end
+                end
             elseif event == "PLAYER_REGEN_ENABLED" then
-                self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-                if restorePending then Restore() end
-            elseif event == "UPDATE_BINDINGS" then
-                if GetTime() >= guardUntil and not restorePending then Remember() end
+                QueueCheck()
+                After(0, function() Arm() end)
+            elseif event == "PLAYER_LOGOUT" then
+                ForeverBotsDB.reloadKeys = settled and not stopped and { at = time(), who = UnitGUID("player"), set = keptSet, keys = kept } or nil
             end
         end)
     end)

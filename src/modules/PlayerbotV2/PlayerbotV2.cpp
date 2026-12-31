@@ -5020,6 +5020,11 @@ void Module::OnPlayerJoinedBgQueue(Player* player, uint32 bg_type_id, uint8 brac
         // fall through: bot premade leader — fill both factions below
     }
 
+    // The battleground fill below fills two sides with solo bots and does not fit an arena queue.
+    if (BattlegroundTemplate const* tmpl = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(bg_type_id));
+        tmpl && tmpl->IsArena())
+        return;
+
     // A real player waiting for a place: MakeRoomForRealPlayers watches the wait.
     Fleet::BotQueueFiller::NoteHumanBgQueue(player, bg_type_id, bracket);
     // A running battleground of this type that has or can make room: the human joins it (a bot leaves), no second
@@ -5214,8 +5219,18 @@ namespace
 // queue's BattlemasterListId only, so a queue id built from that type reaches the same instance.
 Battleground* FindInvitedBattleground(uint32 bg_instance_id, uint32 bg_type_id)
 {
-    return sBattlegroundMgr->GetBattleground(bg_instance_id,
-        BattlegroundMgr::BGQueueTypeId(uint16(bg_type_id), BattlegroundQueueIdType::Battleground, false, 0));
+    if (Battleground* bg = sBattlegroundMgr->GetBattleground(bg_instance_id,
+            BattlegroundMgr::BGQueueTypeId(uint16(bg_type_id), BattlegroundQueueIdType::Battleground, false, 0)))
+        return bg;
+    // An arena match is queued through "All Arenas" (6) with its team size, so its queue id is not built from
+    // the match type. Without this the bots of an arena with a real player waited for a player they never saw and did not port in.
+    if (BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(bg_type_id)); bgTemplate && bgTemplate->IsArena())
+        for (uint8 teamSize : { uint8(2), uint8(3), uint8(5) })
+            for (bool rated : { true, false })
+                if (Battleground* bg = sBattlegroundMgr->GetBattleground(bg_instance_id,
+                        BattlegroundMgr::BGQueueTypeId(uint16(BATTLEGROUND_AA), BattlegroundQueueIdType::Arena, rated, teamSize)))
+                    return bg;
+    return nullptr;
 }
 }
 
