@@ -169,21 +169,34 @@ namespace Playerbot::Raid {
 
         // NYTHUS (250078). Breath of Decay 1315237: a 90 degree cone, 40 y deep, nature damage plus a stacking debuff (client data). Only
         // his tank stands in front of him; bots stood in it and died to it (hy_nythus, 28 Dec 2026).
-        r.avoidFrontal.push_back({ 250078, 42.0f, 45.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
+        r.avoidFrontal.push_back({ 250078, 42.0f, 45.0f, Who::NonTank, 0.0f, 100.0f, 0.0f, true, 3.0f });
         // The debuff makes the next breath hit 60 percent harder and runs 30 s, the breath comes every 17 s: the clean tank takes him after
         // each one, and the tank that does not hold him stands clear of the cone.
         r.avoidFrontal.push_back({ 250078, 42.0f, 45.0f, Who::OffTank, 0.0f, 100.0f, 0.0f, true, 10.0f });
         r.tankSwap.push_back({ 250078, 1315237, 1 });
         // He is rooted, so whoever holds him stands on one spot, away from the raid's side of the platform. Without it the tank that
         // took over from the flank turned the breath onto twelve of the raid.
-        r.tankSpot.push_back({ 250078, 250078, 0.0f, 3.0f, true, -5035.0f, 5056.0f, 0.0f });
+        // The place needs sight for the healers: from (-5031, 5058) only 41 percent of the platform sees the tank, from here 95 percent
+        // (measured on the server, 31 Dec 2026). The main tank died within 40 s with the healers at full mana.
+        r.tankSpot.push_back({ 250078, 250078, 0.0f, 3.0f, true, -5033.0f, 5054.0f, 0.0f });
         // Emerald Lightning 1270262 jumps to 20 players, each jump 20 percent harder (client data). A jump reaches 10 y plus both combat
         // reaches, 13 y. With 10 y between them it killed nine (hy_nythus, 28 Dec 2026).
-        r.spread.push_back({ 250078, 13.0f, Who::Ranged });
-        r.spread.push_back({ 250078, 13.0f, Who::Healer });
+        // It is thrown at the player farthest from him. So the guides stack the raid on one side of him, the tank on the other, and leave a bait
+        // or two out alone: the brambles then grow side by side in the pile and nobody walks to them (method.gg, warcrafttavern.com, Dec 2026).
+        // With everybody 13 y apart a wave took 20 s and more to kill, the held ones died, and three tries ended at 58 to 65 percent. The bait
+        // is a healer, so that a raid without ranged damage has one too.
+        r.stand.push_back({ 250078, Who::Healer, -5072.0f, 5040.0f, 1041.7f, 3.0f, false, 0, 100.0f, 0.0f, 3 });
+        r.stand.push_back({ 250078, Who::Healer, -5065.0f, 5052.0f, 1041.7f, 3.0f, false, 0, 100.0f, 0.0f, 4 });
+        r.stand.push_back({ 250078, Who::Ranged, -5065.0f, 5052.0f, 1041.7f, 3.0f, false, 0 });
+        r.stand.push_back({ 250078, Who::Melee, -5063.0f, 5051.5f, 1041.7f, 4.0f, false, 0 });
+        // The tank that waits stands between the two, straight south of him: outside the breath that goes at the tank spot, and when it taunts
+        // from there the breath still passes the pile. Waiting in the pile it turned the breath on the pile with every swap: up to nine DPS
+        // hit at once, the others ran from the cone, and the brambles lived 30 s.
+        r.stand.push_back({ 250078, Who::Tank, -5047.5f, 5048.0f, 1041.7f, 2.0f, false, 0, 100.0f, 0.0f, 0, 0, 0.0f, false, 0.0f, true });
         // Crushing Brambles: each held player's bramble (257210) kills them with a 20 s cast unless the raid kills it first.
         r.priority.push_back({ 257210, 7 });
         r.noTank.push_back(257210);
+        r.splitHeld.push_back({ 257210 });
 
         // KATHRIS THE HAUNTED (250077). Soul Rip 1269555 / 1286298 / 1286299 marks 5, 8, then 10 players for 5 s: each second it hurts
         // everybody within 5 y, and at the end it takes 30 percent of their health from everybody within 5 y (client data). Marked bots that

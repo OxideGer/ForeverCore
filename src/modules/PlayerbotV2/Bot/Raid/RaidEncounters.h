@@ -133,12 +133,15 @@ struct Spread { uint32_t enemy; float radius; Who who; float hpMax = 100.0f; flo
 // needVictimIsMe: only when the enemy is attacking this bot - the <needOtherEnemy> creature when one is given, else <enemy>.
 struct Stand { uint32_t enemy; Who who; float x, y, z; float tolerance; bool needVictimIsMe; uint32_t needOtherEnemy; float hpMax = 100.0f; float hpMin = 0.0f;
               uint8_t share = 0;      // share 1 / 2: only the even / odd numbered of the members this rule matches (by guid order), so one rule list can split e.g. the off-tanks between two posts
+                                       // share 3: only the first of them, share 4: all but the first (one bait, the others in the pile)
               uint32_t endEnemy = 0;   // the post ends once this enemy is in the fight (EnemyInFight): a phase's layout that the next phase must not keep
               float maxFromEnemy = 0.0f;      // > 0: the post holds only while the enemy is within this many yards of it (a boss pulled
                                              // somewhere else is fought where he is, not from posts across the room); 0 = always
               bool endAfterEnemy = false;     // endEnemy ends the post only once no <enemy> is left alive in the fight (StandEnded)
-              float fightTolerance = 0.0f; }; // > 0: once endEnemy is in the fight (the post kept by endAfterEnemy), the post holds within
+              float fightTolerance = 0.0f;    // > 0: once endEnemy is in the fight (the post kept by endAfterEnemy), the post holds within
                                              // this many yards instead, and a bot past it walks back to just inside it (room to spread)
+              bool notHolder = false; };      // the tank the enemy is hitting has no such post: its place is the tank spot. Two rules that
+                                             // both claim it send it to and fro, and the enemy's front swings over the raid
 
 // While <enemy> is alive and fighting, a member carrying <aura> stands <distance> yards from the enemy's live position
 // along the fixed world bearing <bearing> (radians) and holds within <tolerance> (Thaddius' Positive / Negative Charge
@@ -354,6 +357,10 @@ inline bool InTankSpot(TankSpot const& rule, uint32_t entry)
 
 // An <enemy> on a healer is the melee's: the <perEnemy> nearest melee DPS within <reach> leave their target and kill it, <most> of them at
 // the same time. Over onlyAttackers and the shield switch.
+// Adds that each hold one player in place and kill it unless they die first (Nythus' Crushing Brambles): a held damage dealer hits its own,
+// the free ones split up over them by distance and by how many are on each already, <crowdYards> of walk for every bot there. The whole
+// raid on one at a time walked more than it hit: 24 s for a wave that kills after 23 s (hy_nythus, 31 Dec 2026).
+struct SplitHeld { uint32_t enemy; float crowdYards = 8.0f; };
 struct PeelHealers { uint32_t enemy; uint32_t perEnemy; uint32_t most; float reach; };
 
 // <enemies> fight together and share their health: the kill focus leaves the one that carries <aura> (it takes far less damage) for one
@@ -465,6 +472,7 @@ struct RaidRules
     std::vector<TankSpot> tankSpot;
     std::vector<ShieldSwitch> shieldSwitch;
     std::vector<PeelHealers> peelHealers;
+    std::vector<SplitHeld> splitHeld;
     std::vector<SplitTanks> splitTanks;
     std::vector<StandBehind> standBehind;
     std::vector<TankGap> tankGap;
