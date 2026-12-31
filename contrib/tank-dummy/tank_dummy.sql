@@ -20,8 +20,9 @@ INSERT INTO `creature_template` (`entry`, `name`, `subname`, `faction`, `speed_w
 DELETE FROM `creature_template_difficulty` WHERE `Entry` = @ENTRY;
 INSERT INTO `creature_template_difficulty` (`Entry`, `DifficultyID`, `HealthModifier`, `StaticFlags1`) VALUES (@ENTRY, 0, 10000, 0x10E);
 
+-- 3019: the wooden post with sword and shield, as the Theramore Combat Dummy; half as big again
 DELETE FROM `creature_template_model` WHERE `CreatureID` = @ENTRY;
-INSERT INTO `creature_template_model` (`CreatureID`, `Idx`, `CreatureDisplayID`, `DisplayScale`, `Probability`) VALUES (@ENTRY, 0, 100781, 1, 1);
+INSERT INTO `creature_template_model` (`CreatureID`, `Idx`, `CreatureDisplayID`, `DisplayScale`, `Probability`) VALUES (@ENTRY, 0, 3019, 1.5, 1);
 
 -- Level, health and armor of a level 63 boss (3731 armor), health times 10000
 DELETE FROM `creature_classic_level` WHERE `entry` = @ENTRY;
