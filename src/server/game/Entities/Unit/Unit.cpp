@@ -14490,6 +14490,10 @@ bool Unit::UpdatePosition(float x, float y, float z, float orientation, bool tel
         return false;
     }
 
+    // A spline that faces a spot hands over std::atan2, -pi..pi, while GetOrientation() is 0..2*pi. The turn check below only holds for
+    // two angles less than 2*pi apart: without this a unit facing 5.99 and asked to face 4.47 (-1.81) was taken as not turning at all.
+    orientation = Position::NormalizeOrientation(orientation);
+
     // Check if angular distance changed
     bool const turn = G3D::fuzzyGt(M_PI - fabs(fabs(GetOrientation() - orientation) - M_PI), 0.0f);
 
