@@ -367,6 +367,8 @@ struct NearbyUnit
     // never grants XP, so a bot that opens on one wedges InCombat forever
     // (observed live: L22 Emashen + L34 Toroek perma-fighting dummies).
     bool       no_xp_kill = false;
+    // A dummy that the real player of the bot's group is not fighting: no target, even while it hits the bot.
+    bool       other_dummy = false;
     // UNIT_FLAG_PACIFIED (0x20000): the unit cannot attack. Training dummies,
     // event props and friendly-quest captives carry it — they are NEVER a real
     // threat, so threat-pull / engage rules MUST skip them. This is the robust

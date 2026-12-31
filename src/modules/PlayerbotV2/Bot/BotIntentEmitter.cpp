@@ -815,6 +815,19 @@ bool BotIntentEmitter::start_attack(ObjectGuid target, std::source_location wher
         }
         return false;
     }
+    // A dummy the group's player is not fighting (NearbyUnit::other_dummy), unless he ordered this bot onto it. Checked here since many
+    // rules copy a target from another member.
+    if (school_snap_)
+    {
+        auto other_dummy_in = [&](std::vector<NearbyUnit> const& units)
+        {
+            return std::any_of(units.begin(), units.end(), [&](NearbyUnit const& u) { return u.guid == target && u.other_dummy; });
+        };
+        bool const ordered = ai_ && ai_->is_manual_mode(school_snap_->published_at_ms)
+            && ai_->owner_command() == BotAI::OwnerCommand::Engage && ai_->owner_target() == target;
+        if (!ordered && (other_dummy_in(school_snap_->combat.attackers) || other_dummy_in(school_snap_->combat.nearby_enemies)))
+            return false;
+    }
     // Outside the raid's school hints the same holds for any mob the snapshot sees taking no damage of any school
     // (NearbyUnit::damage_immune): the warded Blackthorne Pact in Hyjal, a bubbled or banished mob. Every engage path starts its
     // attack here (grind, quest kill, pull, the combat state's own picks), so no rule opens on one. Hyjal, dev 2026-12-06: bots
