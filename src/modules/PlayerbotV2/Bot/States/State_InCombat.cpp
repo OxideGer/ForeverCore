@@ -2559,7 +2559,7 @@ static bool GroupFightPick(BotAI& ai, BotSnapshotView const& s, GroupSnapshotVie
     std::vector<NearbyUnit const*> units;
     auto consider = [&](NearbyUnit const& u)
     {
-        if (u.hp <= 0 || u.is_player || u.no_xp_kill || u.is_pacified || u.untargetable)
+        if (u.hp <= 0 || u.is_player || (u.no_xp_kill && u.guid != ordered) || u.is_pacified || u.untargetable)
             return;
         for (NearbyUnit const* seen : units)
             if (seen->guid == u.guid)
@@ -3377,7 +3377,7 @@ void DispatchInCombat(BotAI& ai,
                 // 27 deaths). Props and dummies hit nobody.
                 const bool fighting_us = (snapshot.is_in_instance() &&
                     ((!vu->is_pacified && !vu->victim.IsEmpty()) || vu->is_dungeon_boss || vu->is_boss_rank))
-                    || (!vu->is_pacified && vu->victim == snapshot.guid());
+                    || (!vu->is_pacified && !vu->other_dummy && vu->victim == snapshot.guid());
                 // A target the owner ordered us onto (Attack / Engage) is never dropped for giving no XP: the order is the reason, and
                 // dropping it every tick restarted the rotation (damage_parity 2026-10-11: ~590 drops a leg, white swings and Overpower only).
                 const bool ordered = ai.is_manual_mode(now_ms) && ai.owner_command() == BotAI::OwnerCommand::Engage && ai.owner_target() == vg;
