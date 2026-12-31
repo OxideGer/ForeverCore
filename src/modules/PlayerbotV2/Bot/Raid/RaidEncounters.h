@@ -215,7 +215,9 @@ inline bool SpareNow(Spare const& rule, float enemyHpPct, bool gateAlive) { retu
 // last pick, which is right where the other enemies are adds that die with the boss (Gluth's chows), wrong where each is a boss of its own
 // held in its own place (the Four Horsemen: naxx_horsemen r29, at the third mark at 44 s all four horse tanks were sent to take each
 // other's horseman and dragged their own out of the corners; not one taunt was cast in 219 s).
-struct TankSwap { uint32_t enemy; uint32_t debuffAura; uint32_t stacks; uint32_t takerStacks = 0; bool takerFree = false; };
+// <leadMs>: the next tank walks up this long before its own debuff runs out, so it stands at the enemy when it may taunt. For a debuff that
+// outlasts one blow and ends just before the one after it (Kathris: 15 s, a bolt every 8 to 12 s).
+struct TankSwap { uint32_t enemy; uint32_t debuffAura; uint32_t stacks; uint32_t takerStacks = 0; bool takerFree = false; uint32_t leadMs = 0; };
 
 // While <enemy> is alive and fighting, matching bots stay at least <radius> yards from it (point-blank AoE such as Blast Wave).
 // Do not use Who::Tank / Anyone for melee-range bosses: only bots that do not have to stand next to the enemy.

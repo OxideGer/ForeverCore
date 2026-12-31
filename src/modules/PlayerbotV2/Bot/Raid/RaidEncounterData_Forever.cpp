@@ -155,6 +155,18 @@ namespace Playerbot::Raid {
         r.carrierRun.push_back({ 1286299, 8.0f, Who::NonTank });
         r.spread.push_back({ 250077, 7.0f, Who::Ranged });
         r.spread.push_back({ 250077, 7.0f, Who::Healer });
+        // Shadow Vent 1289431: a dark patch at a random player, 4 y, there until she is dead. No rule named it, and the raid walked into six of them
+        // 24 times in two minutes (beta, 31 Dec 2026).
+        r.avoidAreaTrigger.push_back({ 250077, 1289431, 5.5f, Who::Anyone });
+        // Shrouding Bolt 1269404 comes every 8 to 12 s and doubles the next one on its target for 15 s: 11000, then 22000 on a tank with 14600
+        // health. It also jumps to two more within 10 y for 40 percent. All three tank deaths of that try. The clean tank takes her after
+        // each bolt, the other one waits out of the jump's reach and walks up 3.5 s before its own debuff ends.
+        r.tankSwap.push_back({ 250077, 1269404, 1, 0, false, 3500 });
+        r.avoidEnemy.push_back({ 250077, 18.0f, Who::OffTank });
+        // The melee stand on her far side, out of the jump's reach: beside the tank each jump doubled the next, 14000 on a rogue.
+        r.standBehind.push_back({ 250077, Who::Melee, 4.0f, 8.5f, 60.0f });
+        // Tortured Mind 1289435 is a curse on seven players: whoever still has it after 12 s fights for her for 15 s.
+        r.dispel.push_back({ 1289435, DispelKind::Curse, true });
 
         // THE WILD KING (250079), spider form: a Silken Tomb web (256746) holds a player until it is killed.
         r.priority.push_back({ 256746, 7 });
