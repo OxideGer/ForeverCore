@@ -5288,6 +5288,38 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
         if (plan.ruleFocus.IsEmpty())
             plan.ruleFocus = healthiest->GetGUID();
     }
+    // Shield switch: the kill focus stays on an unshielded one until it gets the shield, then goes to the next unshielded one, a tanked one first.
+    for (ShieldSwitch const& rule : rules.shieldSwitch)
+    {
+        static std::unordered_map<uint64_t, ObjectGuid> s_open;
+        ObjectGuid& last = s_open[(uint64_t(plan.groupLow) << 32) | plan.mapId];
+        Unit* pick = nullptr;
+        int best = -1;
+        for (Unit* enemy : plan.enemies)
+        {
+            if (!enemy->IsAlive() || enemy->HasAura(rule.aura) ||
+                std::find(rule.enemies.begin(), rule.enemies.end(), enemy->GetEntry()) == rule.enemies.end())
+                continue;
+            bool const tanked = std::any_of(plan.members.begin(), plan.members.end(), [&](Member const& m) { return m.tank && m.p == enemy->GetVictim(); });
+            int const score = (tanked ? 2 : 0) + (enemy->GetGUID() == last ? 1 : 0);
+            if (score > best)
+            {
+                best = score;
+                pick = enemy;
+            }
+        }
+        if (!pick)
+            continue;
+        if (last != pick->GetGUID())
+            TC_LOG_INFO("playerbot.v2.raid", "[raid_shield_switch] group={} kill focus -> {} ({}), the others are shielded or not tanked", plan.groupLow,
+                        pick->GetName(), pick->GetGUID().GetCounter());
+        last = pick->GetGUID();
+        // Adds keep their place on the priority list: a rule focus would go over it.
+        bool const adds = std::any_of(plan.enemies.begin(), plan.enemies.end(), [&](Unit* e)
+            { return e->IsAlive() && std::find(rule.enemies.begin(), rule.enemies.end(), e->GetEntry()) == rule.enemies.end(); });
+        if (plan.ruleFocus.IsEmpty() && !adds)
+            plan.ruleFocus = last;
+    }
     // Spare rules: an add near death is left alone by everybody while its boss lives.
     for (Spare const& rule : rules.spare)
     {

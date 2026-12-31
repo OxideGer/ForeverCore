@@ -331,7 +331,7 @@ public:
     // reads as 0. Shared with the Classic interrupt helper (ApInterrupt.h),
     // which applies it to per-mob assignments and to group-engaged casters
     // outside `attackers`.
-    bool interrupt_window_open(int64_t remaining_ms, uint8 rank) const;
+    bool interrupt_window_open(int64_t remaining_ms, uint8 rank, bool channeling = false) const;
     // PvP-priority interrupt target. Walks nearby_enemies (NOT just
     // attackers) for the closest enemy whose role is Healer AND who is
     // currently casting an interruptible spell. Returns nullptr if no

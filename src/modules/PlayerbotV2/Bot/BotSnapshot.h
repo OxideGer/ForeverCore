@@ -294,6 +294,7 @@ struct NearbyUnit
     uint32     casting_spell_id;
     Ms         cast_remaining;
     bool       is_interruptible;
+    bool       is_channeling = false;   // the cast is a running channel: it already works, every second it goes on counts
     // True when the unit's currently-casting spell carries
     // SPELL_EFFECT_INTERRUPT_CAST (Counterspell / Pummel / Kick / etc).
     // Drives the cast-fake rule: bot cancels its own cast just before
