@@ -71,6 +71,7 @@
 #include "World.h"
 #include "WorldSession.h"
 
+#include <limits>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -235,6 +236,28 @@ bool Ready(Player* p, uint32_t spellId, Unit* target, bool hostile)
     if (Creature const* c = target->ToCreature(); c && c->CanIgnoreLineOfSightWhenCastingOnMe())
         return true;
     return target->IsWithinLOSInMap(p, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2);
+}
+
+// A tank that may take the enemy over (TankSwap): it carries no more of the debuff than the rule lets a taker carry.
+bool CleanForSwap(Player* p, TankSwap const& rule)
+{
+    return Stacks(p, rule.debuffAura) <= rule.takerStacks;
+}
+
+// The same, or its debuff runs out within the rule's leadMs: it walks up already.
+bool NearlyCleanForSwap(Player* p, TankSwap const& rule)
+{
+    if (CleanForSwap(p, rule))
+        return true;
+    Aura const* a = p->GetAura(rule.debuffAura);
+    return rule.leadMs && a && a->GetDuration() >= 0 && uint32_t(a->GetDuration()) <= rule.leadMs;
+}
+
+// A taunt with melee range is refused at a distance Ready() still accepts (it adds a flat 5 y to both hit boxes, melee range is 1.3 y). The
+// refused cast is not tried again for a second or two, and the next blow came first (Kathris, 31 Dec 2026).
+bool MeleeSpell(SpellInfo const* info)
+{
+    return info && info->RangeEntry && (info->RangeEntry->Flags & SPELL_RANGE_MELEE);
 }
 
 bool Busy(Player* p) { return p->IsNonMeleeSpellCast(false); }
@@ -1393,13 +1416,30 @@ std::vector<Circle> HazardsFor(Plan const& plan, Member const& self, uint32_t no
         return cast && cast->GetSpellInfo() && cast->GetSpellInfo()->HasAura(SPELL_AURA_MOD_POSSESS);
     };
     bool const holdsCharm = bot->GetCharmed() || possessing(CURRENT_GENERIC_SPELL) || possessing(CURRENT_CHANNELED_SPELL);
+    // Who::OffTank: every tank that does not hold the enemy now, the raid's main tank after a swap too (as ConeFor). The one that is to
+    // take it over next comes in: the holder carries the swap's debuff and this bot does not.
+    auto keepsAway = [&](AvoidEnemy const& rule, Unit* enemy)
+    {
+        if (rule.who != Who::OffTank)
+            return Matches(rule.who, self, plan.mainTank);
+        if (!self.tank)
+            return false;
+        Unit* const holder = enemy->GetVictim();
+        if (!holder)
+            return true;
+        return std::none_of(rules.tankSwap.begin(), rules.tankSwap.end(), [&](TankSwap const& swap)
+        {
+            return swap.enemy == rule.enemy && NearlyCleanForSwap(bot, swap) &&
+                Stacks(holder, swap.debuffAura) >= swap.stacks;
+        });
+    };
     for (AvoidEnemy const& rule : rules.avoidEnemy)
-        if (Matches(rule.who, self, plan.mainTank) && !holdsCharm)
+        if (!holdsCharm)
             for (Unit* enemy : plan.enemies)
                 // Spacing from an enemy that hits someone else. One that is hitting this bot cannot be outrun: running
                 // only drags it through the raid and into the next pack (MC 2026-10-06, loose Molten Giants chased their
                 // casters across the room). The bot stays for a tank's taunt instead.
-                if (enemy->GetEntry() == rule.enemy && enemy->GetVictim() != bot && InPhase(enemy, rule.hpMax, rule.hpMin))
+                if (enemy->GetEntry() == rule.enemy && enemy->GetVictim() != bot && InPhase(enemy, rule.hpMax, rule.hpMin) && keepsAway(rule, enemy))
                     circles.push_back({ enemy->GetPositionX(), enemy->GetPositionY(), rule.radius });
     for (AvoidOnStacks const& rule : rules.avoidOnStacks)
         if (Matches(rule.who, self, plan.mainTank))
@@ -4293,6 +4333,50 @@ bool Election::Assign(Unit* target, std::vector<Ranks const*> const& families, b
     return false;
 }
 
+// The way of the next tank (TankSwap::leadMs) to a spot in melee reach round the enemy that touches none of its hazards: straight, or by one
+// waypoint. A straight walk into a Shadow Vent between the two was undone by the way out of it every half second, 20 s long, until the
+// other tank died (hy_kathris, 31 Dec 2026). False: no clear way.
+bool SwapWayRound(Player* p, Unit* enemy, float stand, std::vector<Circle> const& circles, float& outX, float& outY)
+{
+    constexpr float kMargin = 0.5f, kStep = float(M_PI) / 12.0f;
+    float const bx = p->GetPositionX(), by = p->GetPositionY(), ex = enemy->GetPositionX(), ey = enemy->GetPositionY();
+    float const straight = std::atan2(by - ey, bx - ex);
+    auto const clear = [&](float ax, float ay, float cx, float cy)
+    {
+        for (Circle const& c : circles)
+            if (Dist2D(ax, ay, c.x, c.y) > c.r && SegmentDist2D(ax, ay, cx, cy, c.x, c.y) < c.r + kMargin)
+                return false;
+        return true;
+    };
+    float best = std::numeric_limits<float>::max();
+    for (int k = 0; k < 24; ++k)
+    {
+        float const a = straight + float(k) * kStep;
+        float const sx = ex + stand * std::cos(a), sy = ey + stand * std::sin(a);
+        if (InsideAny(circles, sx, sy, kMargin))
+            continue;
+        if (clear(bx, by, sx, sy))
+        {
+            float const way = Dist2D(bx, by, sx, sy);
+            if (way < best) { best = way; outX = sx; outY = sy; }
+            continue;
+        }
+        for (float out : { 6.0f, 12.0f })
+            for (int j = 0; j < 24; ++j)
+            {
+                float const b = straight + float(j) * kStep;
+                float const wx = ex + (stand + out) * std::cos(b), wy = ey + (stand + out) * std::sin(b);
+                float const way = Dist2D(bx, by, wx, wy) + Dist2D(wx, wy, sx, sy);
+                if (way >= best || InsideAny(circles, wx, wy, kMargin) || !clear(bx, by, wx, wy) || !clear(wx, wy, sx, sy))
+                    continue;
+                best = way;
+                outX = wx;
+                outY = wy;
+            }
+    }
+    return best < std::numeric_limits<float>::max();
+}
+
 void ElectTankSwaps(Election& e)
 {
     Plan& plan = e.plan;
@@ -4352,7 +4436,7 @@ void ElectTankSwaps(Election& e)
                 for (Ranks const* family : { &kTaunt, &kGrowl })
                 {
                     uint32_t const id = KnownRank(m.p, *family);
-                    if (!Ready(m.p, id, enemy, true))
+                    if (!Ready(m.p, id, enemy, true) || (MeleeSpell(sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE)) && !m.p->IsWithinMeleeRange(enemy)))
                         continue;
                     if (RaidOrder* o = e.OrderOf(m.p))
                     {
@@ -4386,7 +4470,7 @@ void ElectTankSwaps(Election& e)
             float nearestDist = 0.0f;
             for (Member& m : plan.members)
             {
-                if (m.p == holder || !m.tank || !m.bot || Stacks(m.p, rule.debuffAura) > rule.takerStacks || e.busy.count(m.p->GetGUID().GetCounter()))
+                if (m.p == holder || !m.tank || !m.bot || !NearlyCleanForSwap(m.p, rule) || e.busy.count(m.p->GetGUID().GetCounter()))
                     continue;
                 if (rule.takerFree && holdsOthers(&m))
                     continue;
@@ -4404,7 +4488,8 @@ void ElectTankSwaps(Election& e)
             float const tauntReach = std::clamp(tauntInfo ? tauntInfo->GetMaxRange(false) : 0.0f, 4.0f, 10.0f);
             // In reach and in sight it only waits for the taunt's cooldown. One waiting out of the enemy's sight (BreakSight) is walked out
             // even when it is close: round the corner it can never taunt.
-            if (nearestDist < tauntReach && nearest->p->IsWithinLOSInMap(enemy))
+            bool const melee = MeleeSpell(tauntInfo);
+            if ((melee ? nearest->p->IsWithinMeleeRange(enemy) : nearestDist < tauntReach) && nearest->p->IsWithinLOSInMap(enemy))
                 continue;
             RaidOrder* o = e.OrderOf(nearest->p);
             if (!o || (o->move && !IsSightMove(*o)))
@@ -4414,9 +4499,11 @@ void ElectTankSwaps(Election& e)
             bool const hidden = !nearest->p->IsWithinLOSInMap(enemy);
             Player* const from = hidden ? holder : nearest->p;
             float const angle = std::atan2(from->GetPositionY() - enemy->GetPositionY(), from->GetPositionX() - enemy->GetPositionX());
-            float const stand = tauntReach < 10.0f ? enemy->GetCombatReach() + nearest->p->GetCombatReach() + tauntReach * 0.5f : 8.0f;
-            float const px = enemy->GetPositionX() + stand * std::cos(angle);
-            float const py = enemy->GetPositionY() + stand * std::sin(angle);
+            float const stand = melee ? nearest->p->GetMeleeRange(enemy) - 1.0f : tauntReach < 10.0f ? enemy->GetCombatReach() + nearest->p->GetCombatReach() + tauntReach * 0.5f : 8.0f;
+            float px = enemy->GetPositionX() + stand * std::cos(angle);
+            float py = enemy->GetPositionY() + stand * std::sin(angle);
+            if (rule.leadMs && melee && !hidden)
+                SwapWayRound(nearest->p, enemy, stand, HazardsFor(plan, *nearest, GameTime::GetGameTimeMS()), px, py);
             float pz = 0.0f;
             if (hidden)
             {
