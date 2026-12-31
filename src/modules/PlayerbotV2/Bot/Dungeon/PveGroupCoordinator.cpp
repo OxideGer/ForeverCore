@@ -1099,6 +1099,7 @@ void PveGroupCoordinator::PlanInterrupts(uint64 bkey, std::vector<Member> const&
         bool          busy = false;   // mid own cast: cannot kick before it finishes (a pet's Spell Lock does not wait for its master)
         float         x = 0.f, y = 0.f, z = 0.f;
         ObjectGuid    victim;
+        BotSnapshot const* snap = nullptr;
         PveOrder*     o = nullptr;
     };
     std::vector<Kicker> kickers;
@@ -1117,7 +1118,10 @@ void PveGroupCoordinator::PlanInterrupts(uint64 bkey, std::vector<Member> const&
         k.low = e.guid_low;
         k.name = e.src ? e.src->name : std::to_string(e.guid_low);
         k.a = a;
-        k.ready = Kick::Ready(v, a);
+        // The global cooldown does not count: the plan changed the kicker every half second because each had just used something, and ten
+        // seconds of Tranquility ran out (Council of Thorns, 31 Dec 2026). The chosen one waits it out (Kick::CastElected).
+        k.ready = Kick::Ready(v, a, true);
+        k.snap = it->second;
         k.busy = !a.pet && it->second->cast.is_casting && it->second->cast.current_cast_remaining.count() > 0;
         k.x = it->second->position.x; k.y = it->second->position.y; k.z = it->second->position.z;
         k.victim = v.victim();
@@ -1163,10 +1167,17 @@ void PveGroupCoordinator::PlanInterrupts(uint64 bkey, std::vector<Member> const&
             if (!Kick::Affects(k.a, *c.u)) continue;   // a bear's Bash on a stun-immune mob
             const float dx = c.x - k.x, dy = c.y - k.y, dz = c.z - k.z;
             const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const bool reach = (k.a.melee && k.victim == c.guid) || d <= k.a.range + (k.a.melee ? 2.5f : 0.f);
+            // The reach the kick itself is checked with (Kick::InRange), so nobody is chosen who then stands a step short.
+            const bool reach = k.a.pet ? d <= k.a.range : BotSnapshotView(*k.snap).in_spell_range(k.a.spell, *c.u);
             if (reach) cand.emplace_back(Raid::Kicks::Kicker{ k.busy, d, k.low }, &k);
         }
         std::sort(cand.begin(), cand.end(), [](auto const& a, auto const& b) { return Raid::Kicks::KickerBefore(a.first, b.first); });
+        // Whoever had this kick in the last plan and still can keeps it.
+        std::stable_partition(cand.begin(), cand.end(), [&](auto const& p)
+        {
+            auto const was = orders_.find(p.second->low);
+            return !p.first.busy && was != orders_.end() && was->second.interrupt_target == c.guid && was->second.interrupt_target_rank == 0;
+        });
         // A listed cast (the Healers' Dark Mending) is logged once per cast with who takes it, or that nobody can: the kick
         // rotation is the Majordomo fight's key, and only a log line says whether it happened.
         if (c.order != Raid::kNotInterruptFirst)

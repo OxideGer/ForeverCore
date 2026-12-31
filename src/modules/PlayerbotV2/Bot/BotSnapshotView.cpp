@@ -106,7 +106,7 @@ bool BotSnapshotView::has_reagents(uint32 spell_id) const
     return true;
 }
 
-bool BotSnapshotView::is_ready(uint32 spell_id) const
+bool BotSnapshotView::is_ready(uint32 spell_id, bool ignore_gcd) const
 {
     if (uint32 known = resolve_rank(spell_id)) spell_id = known;   // cooldowns are keyed by the rank actually known
     // Don't even try to cast spells the bot hasn't learned. Distribution-
@@ -134,7 +134,7 @@ bool BotSnapshotView::is_ready(uint32 spell_id) const
     // server-side Spell::CheckCast reject magic-school casts the proper way
     // (mapped to ServerRefused). Stuns stay gated since nothing escapes them.
     if (s_->vitals.is_stunned) return false;
-    if (gcd_active()) return false;
+    if (!ignore_gcd && gcd_active()) return false;
     // A hard-cast (cast time > 0) spell cannot start while the bot moves
     // (Spell::CheckCast SPELL_FAILED_MOVING) and a silenced bot cannot cast a
     // non-physical spell (API_SILENCED). Both used to reach the core and fail

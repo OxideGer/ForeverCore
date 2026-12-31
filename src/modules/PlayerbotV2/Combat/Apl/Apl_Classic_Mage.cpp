@@ -27,6 +27,7 @@
 #include "ApCrowdControl.h"
 #include "ApInterrupt.h"
 #include "ApSchoolHint.h"
+#include "Bot/Raid/RaidEncounters.h"
 #include "Bot/BotIntentEmitter.h"
 #include "Bot/BotSnapshotView.h"
 #include "Bot/ThreatDiscipline.h"
@@ -91,7 +92,8 @@ bool VictimIsBossLike(ApPredicateContext const& ctx)
 // drink to 60%), and casts down to 8% against a boss or when it holds no wand.
 int32 NukeManaFloor(ApPredicateContext const& ctx)
 {
-    return ctx.bot.raw().consumables.wand_school_mask != 0 && !VictimIsBossLike(ctx) ? 35 : 8;
+    // The adds of a boss fight are the boss fight: under 35% the casters shot wands at the Council of Thorns' Treants (cou16, 31 Dec 2026).
+    return ctx.bot.raw().consumables.wand_school_mask != 0 && !VictimIsBossLike(ctx) && !Classic::BossFight(ctx.bot) ? 35 : 8;
 }
 
 uint32 IceBlockSpell(ApPredicateContext const&)
@@ -294,7 +296,10 @@ constexpr int kBlizzardMinTargets = 3;
 bool ShouldBlizzard(ApPredicateContext const& ctx)
 {
     NearbyUnit const* v = ctx.bot.victim_info();
+    // Not on bosses that share one health pool, though every tick counts there: the nuke does twice as much (cou21 against cou20, 31 Dec 2026).
     if (!v || !HasLiveTarget(ctx) || !ctx.bot.in_combat() || ctx.bot.is_moving() || ManaPct(ctx) < 40)
+        return false;
+    if (ctx.bot.is_in_raid() && Raid::SharesPool(ctx.bot.map_id(), v->entry))
         return false;
     if (ctx.bot.raw().raid_order.no_aoe || !(Ready(ctx, BLIZZARD) && ctx.bot.victim_in_spell_range(BLIZZARD)))
         return false;

@@ -21,6 +21,7 @@
 #include "ApCrowdControl.h"
 #include "ApSchoolHint.h"
 #include "ApInterrupt.h"
+#include "ApPoolDots.h"
 #include "ApThreatDump.h"
 #include "Bot/ThreatDiscipline.h"
 #include "Bot/BotIntentEmitter.h"
@@ -585,6 +586,13 @@ bool ShouldShadowPain(ApPredicateContext const& ctx)
         && !ctx.bot.has_aura(SHADOW_WORD_PAIN, ctx.bot.victim());
 }
 
+// Shadow Word: Pain on the other bosses of one health pool.
+bool ShouldPoolPain(ApPredicateContext const& ctx)
+{
+    return ManaPct(ctx) >= 25 && Ready(ctx, SHADOW_WORD_PAIN) && ::Playerbot::Combat::PoolDots::Target(ctx.bot, SHADOW_WORD_PAIN);
+}
+void DoPoolPain(ApPredicateContext const& ctx, BotIntentEmitter& e) { ::Playerbot::Combat::PoolDots::Cast(ctx.bot, e, SHADOW_WORD_PAIN, 18000u); }
+
 // Starshards (Night Elf): 156 x 6 ticks for 350 mana at rank 7 against Mind Flay's 142 x 3 for 205 (SpellAudit 19305 / 18807 and the
 // classic_spell_value rows): 2.7 damage per mana against 2.1, no cast time, and it ticks while Mind Blast and Mind Flay are cast.
 // Kept up whenever the victim does not carry it.
@@ -652,6 +660,7 @@ ApRule const kShadowRules[] = {
     { ShouldVampiricEmbrace,  DoVampiricEmbrace,  "classic_shadow:vampiric_embrace" },
     { ShouldShadowSchoolNuke, DoShadowSchoolNuke, "classic_shadow:school_nuke" },
     { ShouldShadowPain,       DoPain,             "classic_shadow:shadow_word_pain" },
+    { ShouldPoolPain,         DoPoolPain,         "classic_shadow:pain_pool" },
     { ShouldStarshards,       DoStarshards,       "classic_shadow:starshards" },
     { ShouldMindBlast,        DoMindBlast,        "classic_shadow:mind_blast" },
     { ShouldMindFlay,         DoMindFlay,         "classic_shadow:mind_flay" },

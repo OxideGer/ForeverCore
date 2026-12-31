@@ -795,28 +795,25 @@ void RemoveAuraFromPlayers(Creature* me, std::initializer_list<uint32> spellIds)
 // 250085 (live ids, names, displays and health from EG Link 71427). All four fight at once and share one health pool: each
 // puts Emerald Communion (1289122, 100% of damage taken is copied to the caster) on the other three when the fight starts, so
 // a hit on one hits all four, and they die together.
-// Proximity buffs, the heart of the fight (client spells 1289126-1289139; 20 yd per the mobalytics guide of the live fight;
-// the live logs show Savage Guidance on Sendariel, Starsong and Mave and Lunar Guidance on Baelin):
-//   Mave:     players within 20 yd take 15% less healing (Emerald Weakness 1289126).
-//   Starsong: players within 20 yd take 25% more damage (Astral Weakness 1289131); members within 20 yd deal 15% more damage
-//             (Lunar Guidance 1289135).
-//   Baelin:   members within 20 yd take 5% less damage (Savage Guidance 1289139).
-// So the raid pulls them apart. The tanks hold Starsong and Baelin away from the others, the healers stay out of Mave's 20 yd.
-// Spells and timers (INFERRED, client spells only):
-//   Sendariel: Barkskin 1289128 (-75% damage taken, 30 s) on one member from 10 s, then every 20 s (live; with the shared
-//              pool the raid switches to another member); Entangling Roots 1281781 on a random player every 18-22 s; Hurricane
-//              1289129 (area trigger, 45 nature every 2 s and -50% speed) at a random player every 33.5 s (world first video,
-//              https://www.youtube.com/watch?v=x1_Rr0X6v10&t=11180); Force of Nature: 6 Treants (275929, live count) at a
-//              random player after 26 s and every 33.5 s (video), gone 30 s later.
-//   Starsong:  Arcane Wrath 1280471 at her target as filler, Starsurge 1280472 every 8-10 s, Moonfire 1280468 on a random
-//              player every 12-15 s, Mass Insect Swarm 1289133 (raid damage over time) every 25-30 s.
-//   Mave:      Sunfire 1280669 at her target as filler, Rejuvenation 1280564 on the council every 15-18 s, Tranquility 1280634
-//              (8 s channel, heals the council) every 45-50 s.
-//   Baelin:    Dire Bear Form 1289137 and Dire Cat Form 1289136, 30 s each in turn (live). Bear: Maul 1289144 every 6-8 s,
-//              Empowering Roar 1289145 once a bear phase (removed when he turns cat); at the end of bear he stuns himself for
-//              10 s and takes 25% more damage (Stun 1289143, live). Cat: Rake 1289140, Rip 1289141,
-//              Ferocious Bite 1289142. Tiger's Fury 1289238 (enrage, can be tranquilized) on its own timer, first 22.1 s,
-//              then every 70.3 s, in either form (DBM-Vanilla 4e8e90068).
+// Auras and timers follow the guides of the live fight after the 16 December 2026 nerfs (read 31 Dec 2026):
+//   https://classicwowforever.com/boss-guides/council-of-thorns/ , https://www.neverff.com/wow-forever/raids/hyjal-summit/council-of-thorns ,
+//   https://muscalab.com/boss-strategies/hyjal-summit/council-of-thorns (logged kills), https://www.warcrafttavern.com/forever/guides/council-of-thorns/
+// Proximity auras, 20 yd (client spells 1289126-1289139):
+//   Sendariel: players take 15% less healing (Emerald Weakness 1289126).
+//   Starsong:  players take 25% more arcane and nature damage (Astral Weakness 1289131).
+//   Mave:      members deal 15% more damage (Lunar Guidance 1289135).
+//   Baelin:    members take 5% less damage (Savage Guidance 1289139).
+//   Sendariel: Force of Nature, a seed at 16 s and every 40 s, 6 Treants (275929) 5 s later that stay until they are killed; Hurricane
+//              1289129 at a random player within 40 yd at 33 s, every 49 s; Barkskin 1289128 (-75% damage taken, 30 s) on a member or a
+//              Treant every 20 s. No guide and no log lists the Entangling Roots 1281781 this script used to cast, so they are gone.
+//   Starsong:  Arcane Wrath 1280471 at her target about every 2.4 s, Starsurge 1280472 at 16 s and every 23 s, Moonfire 1280468 on her
+//              target every 16 s, Mass Insect Swarm 1289133 on five players at 47 s and every 46 s.
+//   Mave:      Sunfire 1280669 at her target every 6-7 s, Tranquility 1280634 (1.5 s cast, 10 s channel) at 20 s and every 21 s,
+//              Rejuvenation 1280564 every 15-18 s (INFERRED timer).
+//   Baelin:    a 70 s loop: cat (1289136), from 36 s bear (1289137) for 26 s, then Empowering Roar 1289145 (stacks until the end), a 10 s
+//              stun with 25% more damage taken (1289143), cat again. Bear: Maul 1289144 every 5-6 s. Cat: Rake 1289140, Rip 1289141,
+//              Ferocious Bite 1289142 (INFERRED timers). Tiger's Fury 1289238 (can be tranquilized) at 22.1 s, then every 70.3 s
+//              (DBM-Vanilla 4e8e90068).
 //   All four:  Berserk 1289125 at 9 minutes.
 struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
 {
@@ -835,7 +832,6 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
         SPELL_SAVAGE_GUIDANCE   = 1289139,
         SPELL_BERSERK           = 1289125,
 
-        SPELL_ENTANGLING_ROOTS  = 1281781,
         SPELL_HURRICANE         = 1289129,
         SPELL_ARCANE_WRATH      = 1280471,
         SPELL_STARSURGE         = 1280472,
@@ -857,7 +853,7 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
 
         EVENT_PROXIMITY = 1,
         EVENT_BERSERK,
-        EVENT_ROOTS,
+        EVENT_TREANTS,
         EVENT_HURRICANE,
         EVENT_FORCE_OF_NATURE,
         EVENT_FILLER,
@@ -884,6 +880,7 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
     {
         _events.Reset();
         _summons.DespawnAll();
+        me->RemoveAurasDueToSpell(SPELL_EMPOWERING_ROAR);
         _bear = false;
         _formsDone = 0;
     }
@@ -907,22 +904,20 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
         switch (me->GetEntry())
         {
             case NPC_SENDARIEL:
-                _events.ScheduleEvent(EVENT_ROOTS, 10s, 14s);
-                _events.ScheduleEvent(EVENT_HURRICANE, 36s);
-                _events.ScheduleEvent(EVENT_FORCE_OF_NATURE, 26s);
+                _events.ScheduleEvent(EVENT_HURRICANE, 33s);
+                _events.ScheduleEvent(EVENT_FORCE_OF_NATURE, 16s);
                 _events.ScheduleEvent(EVENT_BARKSKIN, 10s);
                 break;
             case NPC_STARSONG:
                 _events.ScheduleEvent(EVENT_FILLER, 2s);
-                _events.ScheduleEvent(EVENT_STARSURGE, 6s, 8s);
-                _events.ScheduleEvent(EVENT_MOONFIRE, 4s, 6s);
-                // World first video: the raid turns poison green 51 s after the pull, again 46 s and 139 s (3 x 46.5) after that.
-                _events.ScheduleEvent(EVENT_INSECT_SWARM, 51s);
+                _events.ScheduleEvent(EVENT_STARSURGE, 16s);
+                _events.ScheduleEvent(EVENT_MOONFIRE, 6s);
+                _events.ScheduleEvent(EVENT_INSECT_SWARM, 47s);
                 break;
             case NPC_MAVE:
                 _events.ScheduleEvent(EVENT_FILLER, 2s);
                 _events.ScheduleEvent(EVENT_REJUVENATION, 10s, 12s);
-                _events.ScheduleEvent(EVENT_TRANQUILITY, 40s, 45s);
+                _events.ScheduleEvent(EVENT_TRANQUILITY, 20s);
                 break;
             case NPC_BAELIN:
                 _events.ScheduleEvent(EVENT_FORM_SWAP, 1s);
@@ -983,28 +978,41 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                 case EVENT_BERSERK:
                     DoCastSelf(SPELL_BERSERK, true);
                     break;
-                case EVENT_ROOTS:
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 40.0f, true))
-                        DoCast(target, SPELL_ENTANGLING_ROOTS);
-                    _events.Repeat(18s, 22s);
-                    break;
                 case EVENT_HURRICANE:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
                         me->CastSpell(target->GetPosition(), SPELL_HURRICANE, CastSpellExtraArgs());
-                    _events.Repeat(33500ms);
+                    _events.Repeat(49s);
                     break;
                 case EVENT_FORCE_OF_NATURE:
+                    // the seed: the wave comes out where it was planted
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
-                        for (uint8 i = 0; i < 6; ++i)
-                            me->SummonCreature(NPC_THORNS_TREANT, target->GetRandomNearPosition(5.0f), TEMPSUMMON_TIMED_DESPAWN, 30s);
-                    _events.Repeat(33500ms);
+                    {
+                        _seed = target->GetPosition();
+                        _events.ScheduleEvent(EVENT_TREANTS, 5s);
+                    }
+                    _events.Repeat(40s);
+                    break;
+                case EVENT_TREANTS:
+                    for (uint8 i = 0; i < 6; ++i)
+                    {
+                        Position pos = _seed;
+                        pos.m_positionX += frand(-4.0f, 4.0f);
+                        pos.m_positionY += frand(-4.0f, 4.0f);
+                        me->SummonCreature(NPC_THORNS_TREANT, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
+                    }
                     break;
                 case EVENT_BARKSKIN:
                 {
-                    std::vector<Creature*> alive;
+                    std::vector<Unit*> alive;
                     for (Creature* member : Members())
                         if (member->IsAlive())
                             alive.push_back(member);
+                    for (ObjectGuid const& guid : _summons)
+                        if (Creature* treant = ObjectAccessor::GetCreature(*me, guid); treant && treant->IsAlive())
+                        {
+                            alive.push_back(treant);
+                            break;
+                        }
                     if (!alive.empty())
                         me->AddAura(SPELL_BARKSKIN, Trinity::Containers::SelectRandomContainerElement(alive));
                     _events.Repeat(20s);
@@ -1012,20 +1020,22 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                 }
                 case EVENT_FILLER:
                     DoCastVictim(me->GetEntry() == NPC_STARSONG ? SPELL_ARCANE_WRATH : SPELL_SUNFIRE);
-                    _events.Repeat(3s);
+                    if (me->GetEntry() == NPC_STARSONG)
+                        _events.Repeat(2400ms);
+                    else
+                        _events.Repeat(6s, 7s);
                     break;
                 case EVENT_STARSURGE:
                     DoCastVictim(SPELL_STARSURGE);
-                    _events.Repeat(8s, 10s);
+                    _events.Repeat(23s);
                     break;
                 case EVENT_MOONFIRE:
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
-                        DoCast(target, SPELL_MOONFIRE);
-                    _events.Repeat(12s, 15s);
+                    DoCastVictim(SPELL_MOONFIRE);
+                    _events.Repeat(16s);
                     break;
                 case EVENT_INSECT_SWARM:
                     DoCastVictim(SPELL_MASS_INSECT_SWARM);
-                    _events.Repeat(46500ms);
+                    _events.Repeat(46s);
                     break;
                 case EVENT_REJUVENATION:
                     DoCastSelf(SPELL_REJUVENATION);
@@ -1033,11 +1043,11 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                     break;
                 case EVENT_TRANQUILITY:
                     DoCastSelf(SPELL_TRANQUILITY);
-                    _events.Repeat(45s, 50s);
+                    _events.Repeat(21s);
                     break;
                 case EVENT_FORM_SWAP:
                     SwapForm();
-                    _events.Repeat(30s);
+                    _events.Repeat(_bear ? 26s : _formsDone == 1 ? 35s : 44s);
                     break;
                 case EVENT_TIGERS_FURY:
                     if (me->HasUnitState(UNIT_STATE_STUNNED))   // his own end-of-bear stun: right after it
@@ -1052,7 +1062,7 @@ struct classic_boss_hyjal_council_of_thorns : public ScriptedAI
                     if (_bear)
                     {
                         DoCastVictim(SPELL_MAUL);
-                        _events.Repeat(6s, 8s);
+                        _events.Repeat(5s, 6s);
                     }
                     break;
                 case EVENT_ROAR:
@@ -1100,8 +1110,9 @@ private:
         uint32 allyAura = 0;
         switch (me->GetEntry())
         {
-            case NPC_MAVE:     playerAura = SPELL_EMERALD_WEAKNESS; break;
-            case NPC_STARSONG: playerAura = SPELL_ASTRAL_WEAKNESS; allyAura = SPELL_LUNAR_GUIDANCE; break;
+            case NPC_SENDARIEL: playerAura = SPELL_EMERALD_WEAKNESS; break;
+            case NPC_STARSONG: playerAura = SPELL_ASTRAL_WEAKNESS; break;
+            case NPC_MAVE:     allyAura = SPELL_LUNAR_GUIDANCE; break;
             case NPC_BAELIN:   allyAura = SPELL_SAVAGE_GUIDANCE; break;
             default: return;
         }
@@ -1123,16 +1134,13 @@ private:
 
     void SwapForm()
     {
-        _bear = !_bear;
+        _bear = _formsDone > 0 && !_bear;   // cat first
         me->RemoveAurasDueToSpell(_bear ? SPELL_DIRE_CAT_FORM : SPELL_DIRE_BEAR_FORM);
-        if (!_bear)
-            for (Creature* member : Members())
-                member->RemoveAurasDueToSpell(SPELL_EMPOWERING_ROAR);
         DoCastSelf(_bear ? SPELL_DIRE_BEAR_FORM : SPELL_DIRE_CAT_FORM, true);
         if (_bear)
         {
             _events.RescheduleEvent(EVENT_MAUL, 3s);
-            _events.RescheduleEvent(EVENT_ROAR, 5s, 8s);
+            _events.RescheduleEvent(EVENT_ROAR, 25s);
         }
         else
         {
@@ -1149,6 +1157,7 @@ private:
 
     EventMap _events;
     SummonList _summons;
+    Position _seed;
     bool _bear = false;
     uint32 _formsDone = 0;
 };

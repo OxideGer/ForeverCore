@@ -4667,8 +4667,12 @@ void SpellMgr::LoadSpellInfoCorrections()
 
     // Hyjal Summit, Council of Thorns: each of the four puts Emerald Communion on the other three, so that all damage reaches all four.
     // Without this the aura of one member replaced that of the others and the damage was copied to a single member only.
+    // INFERRED: the copied damage makes no threat. The World First video (youtube x1_Rr0X6v10, 3:02:14 and 3:11:34) shows Elder
+    // Sendariel's threat list: neither the tanks of Mave and Baelin nor the two druids who lead the damage meter are among its first
+    // seven. With threat from the copies each tank pulled the others' bosses.
     ApplySpellFix({ 1289122 }, [](SpellInfo* spellInfo)
     {
+        spellInfo->AttributesEx |= SPELL_ATTR1_NO_THREAT;
         spellInfo->AttributesEx3 |= SPELL_ATTR3_DOT_STACKING_RULE;
     });
 

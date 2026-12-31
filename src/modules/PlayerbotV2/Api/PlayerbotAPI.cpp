@@ -1506,7 +1506,17 @@ Result API::cast_spell(uint32 spell_id, ObjectGuid target, bool exact_rank)
     // rule re-emits once the move has finished and the bot is turned.
     if (tu != p_ && (!CastFacingEnabled() || (info->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT)))
         if (!FaceUnitForCast(p_, tu) && CastFacingEnabled())
-            return last_cast_fail_ = 0, Result::Locked;
+        {
+            // A kick does not wait for the walk to end: the cast it is for is over by then. Council of Thorns, 31 Dec 2026: five kicks on one
+            // Tranquility, each deferred here without a word because the kicker was on its way somewhere, and the council healed itself up.
+            // A player turns on the run; the bot halts for the kick, its next move goes out right after.
+            if (!info->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || p_->HasUnitState(UNIT_STATE_LOST_CONTROL | UNIT_STATE_CHARGING | UNIT_STATE_JUMPING)
+                || SelfKeepsFacing(p_))
+                return last_cast_fail_ = 0, Result::Locked;
+            p_->StopMoving();
+            if (!FaceUnitForCast(p_, tu))
+                return last_cast_fail_ = 0, Result::Locked;
+        }
     // Spells that do not need the target in front (heals, buffs) still turn the caster to a target that is behind it when it
     // can (playtest, Deadmines 2026-10-10: the priest healed with her back to the target). Best effort: a caster that is moving
     // keeps its heading and the cast goes out anyway.

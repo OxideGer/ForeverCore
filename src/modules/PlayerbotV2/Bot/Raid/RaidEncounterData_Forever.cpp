@@ -68,13 +68,43 @@ namespace Playerbot::Raid {
         // ANARA CHILLWIND (249787). Singularity 1293989: 25 yd round the middle of her platform for 15 s, a hidden marker stands there.
         r.avoidCreature.push_back({ 8387226, 27.0f, Who::Anyone });
 
-        // COUNCIL OF THORNS. Six Treants 275929 every 33.5 s fall on a random player and live 30 s: they killed seven bots of the cloth and
+        // COUNCIL OF THORNS. Six Treants 275929 every 40 s come out on a random player and stay until they are killed: they killed seven bots of the cloth and
         // leather in one try (hy_council, 28 Dec 2026).
-        r.priority.push_back({ 275929, 4 });
+        // Everyone at range burns them, the rogues stay on the council: with the whole raid on them the rogues spent the fight running, with
+        // the mages and warlocks alone a wave lived until the next one, and their blows were the most damage on the raid by far (240000 of a
+        // 170 s fight, hy_council cou15, 31 Dec 2026).
+        r.priority.push_back({ 275929, 4, Who::Ranged });
+        r.onlyAttackers.push_back({ 275929, Who::Ranged });
+        // But one on a healer is killed at once: in both kills the healers took next to nothing from them, in four lost fights 53000 to
+        // 108000 (cou25 to cou31, 31 Dec 2026). The add tank paladin has no taunt.
+        r.peelHealers.push_back({ 275929, 3, 6, 35.0f });
+        // Starsong's Moonfire on her tank, about 1800 every 3 s: off before anything else is healed.
+        r.dispel.push_back({ 1280468, DispelKind::Magic, true });
+        // Mass Insect Swarm on five players, about 1300 every 3 s (skipped when the client data gives it no dispel type).
+        r.dispel.push_back({ 1289133, DispelKind::Poison, true });
+        // No tank leaves its boss for them: whoever has one stands and fights. Bots ran 28 y to the tank with them, into the bosses' circles,
+        // and stopped casting (cou5, 31 Dec 2026).
+        r.noTank.push_back(275929);
+        // No Banish on them, though they are elementals: a banished one takes no area damage, comes back 30 s later into the next wave, and the
+        // warlocks pay for it with their casts (cou18, 31 Dec 2026: 46% without, 66 and 69% with it).
         // Mave's Tranquility 1280634 heals every member for 18000 every 2 s; it is kicked before any other cast.
         r.interruptFirst.push_back(1280634);
+        // Her Rejuvenation on a member is magic: a priest strips it.
+        r.purge.push_back({ 1280564 });
         // Barkskin 1289128 (75% less damage, 30 s) goes to one of the four every 20 s.
-        r.shieldSwitch.push_back({ { 250082, 250083, 250084, 250085 }, 1289128 });
+        r.shieldSwitch.push_back({ { 250082, 250083, 250084, 250085 }, 1289128, 250082, 1289143 });
+        // One pool: a dot on any of the four counts in full.
+        r.sharedPool.insert(r.sharedPool.end(), { 250082u, 250083u, 250084u, 250085u });
+        // Sendariel (250082) throws Hurricane 1289129 at a random player within 40 y of her, every 49 s, and plants the Treants the same way. In the
+        // pile it nearly always fell on the melee: 1.8 of them there in the bot kills, 3.2 in the lost fights (cou33 to cou36, 31 Dec 2026).
+        // So she stands alone with the second tank in the east, more than 40 y from everybody but the tanks (the guides put her on her own
+        // side of the arena, too), and the other three are fought where Starsong (250083) stands and casts from the pull on.
+        r.splitTanks.push_back({ { 250083, 250084, 250085 }, -5068.0f, 5032.0f, 250082, -5020.0f, 5020.0f, 8.0f, -5044.0f, 5026.0f, 1289129, -5011.0f, 5018.0f });
+        // The healers 40 y from Sendariel's tank and at the very edge of her reach, 16 y south of the pile: at 9 y a Hurricane on one of them took
+        // the melee along (the one loss of six, cou38, 31 Dec 2026).
+        r.stand.push_back({ 250082, Who::Caster, -5064.0f, 5009.0f, 1042.2f, 4.0f, false, 0 });
+        r.stand.push_back({ 250082, Who::Hunter, -5062.0f, 5048.0f, 1041.9f, 4.0f, false, 0 });
+        r.stand.push_back({ 250082, Who::Healer, -5060.0f, 5015.0f, 1042.2f, 3.0f, false, 0 });
         // ELDER MINDEREL (253861). The Restoration of Ala'ro 250073: she starts at a quarter of her health, the adds hit her, and he fights only
         // once she is healed to full. Until then he takes no part, so his Huntresses and adds count too. Four healers, as the world first raid.
         r.healAlly.push_back({ { 253861, 254160, 254161, 270731, 270764, 270765 }, 250073, 4, 253861, { 254160, 254161 } });
