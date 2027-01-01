@@ -56,9 +56,10 @@ constexpr std::array<char const*, kKinds> kFamily{ "Food", "Water", "Healing Pot
 
 // The hand tools of the professions (the same items the bots' station show and the setup pipeline use: State_Idle.cpp
 // SkillupToolEntry, BotSetupPipeline.cpp grant_tool), by skill line.
-struct ToolOf { uint32 skill; uint32 item; };
-constexpr std::array<ToolOf, 5> kTools{ { { 164, 5956 },    // Blacksmithing: Blacksmith Hammer
+struct ToolOf { uint32 skill; uint32 item; uint32 from = 1; };   // from: the skill its first recipes need
+constexpr std::array<ToolOf, 6> kTools{ { { 164, 5956 },    // Blacksmithing: Blacksmith Hammer
                                           { 202, 6219 },    // Engineering: Arclight Spanner
+                                          { 202, 10498, 175 },   // Engineering: Gyromatic Micro-Adjustor
                                           { 186, 2901 },    // Mining: Mining Pick
                                           { 393, 7005 },    // Skinning: Skinning Knife
                                           { 356, 6256 } } };// Fishing: Fishing Pole (Playerbot.Remote.Prep.FishingPole)
@@ -312,7 +313,7 @@ BotRead Read(Player* bot, RemoteCamp::Summary const& camp)
         }
     }
     for (ToolOf const& t : kTools)
-        if (bot->HasSkill(t.skill) && !bot->HasItemCount(t.item, 1, false))
+        if (bot->GetSkillValue(t.skill) >= t.from && !bot->HasItemCount(t.item, 1, false))
         {
             if (t.skill == 356 && (!sConfigMgr->GetBoolDefault("Playerbot.Remote.Prep.FishingPole", false, true) || FishJobs::HasPole(bot)))
                 continue;   // any pole will do
