@@ -415,6 +415,46 @@ bool GroundingBossEngaged(BotSnapshotView const& s, GroupSnapshotView const& g)
     return false;
 }
 
+// Grounding Totem stands 45 s and is ready again after 60: two shamans of a party that put it down together leave it without one for a while
+// (hy_wildking, 1 Jan 2027: the chain killed six to ten melee in such a gap, twice in the tests and once on the beta). One stands at a time, the
+// next goes down shortly before it runs out. Whether this shaman keeps or places its own now; the party's others wait for it.
+bool GroundingTurn(BotSnapshotView const& s, GroupSnapshotView const& g)
+{
+    constexpr uint32 kRelieveMs = 40000, kStaleMs = 2000, kClaimMs = 3000;
+    struct Standing { uint32 since = 0, seen = 0, claimed = 0; };
+    static std::mutex mutex;
+    static std::unordered_map<ObjectGuid, Standing> standing;   // by shaman
+    uint32 const now = s.published_at_ms();
+    std::lock_guard<std::mutex> lock(mutex);
+    Standing& own = standing[s.guid()];
+    if (s.totem_from(GROUNDING_TOTEM))
+    {
+        if (!own.seen || now - own.seen > kStaleMs)
+            own.since = now;
+        own.seen = now;
+        return true;
+    }
+    if (!CanCast(s, GROUNDING_TOTEM))
+        return true;   // nothing else in the air slot until it is ready
+    if (auto const* members = g.members())
+    {
+        uint8 const sg = SelfSubgroup(s, g);
+        for (GroupMemberSummary const& m : *members)
+        {
+            if (m.cls != CLASS_SHAMAN || !m.is_bot || !m.online || !m.is_alive || m.subgroup != sg || m.guid == s.guid())
+                continue;
+            auto const it = standing.find(m.guid);
+            if (it == standing.end())
+                continue;
+            Standing const& o = it->second;
+            if ((o.seen && now - o.seen <= kStaleMs && now - o.since < kRelieveMs) || (o.claimed && now - o.claimed <= kClaimMs && own.claimed != now))
+                return false;
+        }
+    }
+    own.claimed = now;
+    return true;
+}
+
 // Molten Core: one of the bosses whose fire needs resistance (Magmadar, Baron Geddon, Ragnaros) is in combat with the group.
 bool FireResistBossEngaged(BotSnapshotView const& s)
 {
@@ -498,7 +538,7 @@ uint32 DesiredTotem(BotSnapshotView const& s, GroupSnapshotView const& g, Elemen
         {
             // Used up by a hit it is on cooldown for 15 s: no other air totem in between, the swap back would cost a cast each time.
             if (s.knows_spell(GROUNDING_TOTEM) && GroundingBossEngaged(s, g))
-                return GROUNDING_TOTEM;
+                return GroundingTurn(s, g) ? GROUNDING_TOTEM : 0;
             if (resist == Resist::Nature && index == 0 && s.knows_spell(NATURE_RESISTANCE_TOTEM))
                 return NATURE_RESISTANCE_TOTEM;
             // Tranquil Air: Horde raids have no Blessing of Salvation, so the

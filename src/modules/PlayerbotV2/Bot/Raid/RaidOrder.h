@@ -36,6 +36,9 @@ struct RaidOrder
     // The move gets the bot out of something that kills where it stands (a hazard, a cone, lava, a breath it hides from, Heigan's
     // eruption): a cast under way is stopped for it. Any other move waits for the cast to end; see DispatchRaidOrder.
     bool move_urgent = false;
+    // The last step counts: PlayerbotAPI::move_to takes a standing bot within a yard of the spot for arrived. A tank 0.85 y too close to the
+    // Wild King and the melee 0.9 y out of reach behind him stood still for 20 s, he at 1 percent, all 21 alive (beta, 1 Jan 2027).
+    bool move_exact = false;
     // The bot stands at its encounter role position (a Stand rule, within its tolerance): the generic in-fight formation walk and the
     // clump separation leave it there (each would walk it off the post, and the next brain pass walk it back).
     bool at_post = false;

@@ -478,12 +478,23 @@ void PveGroupCoordinator::Update(uint32 now_ms)
             for (auto const& e : mem)
                 if (e.tank && e.alive && (!e.is_bot || e.src->is_main_tank))
                     next.push_back(e.guid_low);
-            for (uint64 low : roster)
-                if (live_tank(low) && !on_next(low) && (!engaged.empty() || next.size() < want))
-                    next.push_back(low);
-            for (auto const& e : mem)
-                if (next.size() < want && e.tank && e.alive && !on_next(e.guid_low))
-                    next.push_back(e.guid_low);
+            // Where enemies change tanks at a debuff (RaidRules::tankSwap) a tank without a taunt can take none over: a paladin gets a place
+            // only when too few others are there. hy_wildking on the beta, 1 Jan 2027: of four tanks the paladin had the third place and
+            // stood 370 s waiting for a turn that cannot come, and the third warrior played DPS in tank gear.
+            bool const swaps = [&] { Raid::RaidRules const* rules = Raid::RulesForMap(b.map_id); return rules && !rules->tankSwap.empty(); }();
+            auto const taunts = [&](uint64 low)
+            {
+                return !swaps || std::any_of(mem.begin(), mem.end(), [&](Member const& e) { return e.guid_low == low && e.cls != CLASS_PALADIN; });
+            };
+            for (bool const taunter : { true, false })
+            {
+                for (uint64 low : roster)
+                    if (live_tank(low) && !on_next(low) && (!engaged.empty() || (next.size() < want && taunts(low) == taunter)))
+                        next.push_back(low);
+                for (auto const& e : mem)
+                    if (next.size() < want && e.tank && e.alive && !on_next(e.guid_low) && taunts(e.guid_low) == taunter)
+                        next.push_back(e.guid_low);
+            }
             if (next != roster)
             {
                 std::string names;

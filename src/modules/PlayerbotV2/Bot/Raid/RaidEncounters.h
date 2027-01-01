@@ -370,7 +370,13 @@ inline bool InTankSpot(TankSpot const& rule, uint32_t entry)
 // Adds that each hold one player in place and kill it unless they die first (Nythus' Crushing Brambles): a held damage dealer hits its own,
 // the free ones split up over them by distance and by how many are on each already, <crowdYards> of walk for every bot there. The whole
 // raid on one at a time walked more than it hit: 24 s for a wave that kills after 23 s (hy_nythus, 31 Dec 2026).
-struct SplitHeld { uint32_t enemy; float crowdYards = 8.0f; };
+// <healerYards>: one that holds a healer counts as that much nearer. <reachable>: a damage dealer leaves out the ones the movement pass has
+// forbidden it (on the far side of a player the raid keeps apart from), and a higher priority of its own goes first.
+struct SplitHeld { uint32_t enemy; float crowdYards = 8.0f; float healerYards = 0.0f; bool reachable = false; };
+// A tank that waits for its turn on <boss> kills an <add> within <reach> yards meanwhile. Not while the boss has no tank, nor once the tank
+// that holds him carries a swap's debuff and this one can take him over: it drops the add at once. While the boss carries one of <chainAuras>
+// it stays <apart> yards from the tank that holds him, on the way too. Every other <add> is forbidden to the tanks.
+struct IdleTankAdd { uint32_t boss; uint32_t add; float reach; float apart = 0.0f; std::vector<uint32_t> chainAuras; };
 struct PeelHealers { uint32_t enemy; uint32_t perEnemy; uint32_t most; float reach; };
 
 // <enemies> fight together and share their health: the kill focus leaves the one that carries <aura> (it takes far less damage) for one
@@ -494,6 +500,7 @@ struct RaidRules
     std::vector<ShieldSwitch> shieldSwitch;
     std::vector<PeelHealers> peelHealers;
     std::vector<SplitHeld> splitHeld;
+    std::vector<IdleTankAdd> idleTankAdds;
     std::vector<SplitTanks> splitTanks;
     std::vector<StandBehind> standBehind;
     std::vector<TankGap> tankGap;
