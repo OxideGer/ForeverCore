@@ -23,14 +23,17 @@
 
 #include "Chat.h"
 #include "Config.h"
+#include "CriteriaHandler.h"
 #include "CreatureData.h"
 #include "DisableMgr.h"
 #include "GameObjectData.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "InstanceScript.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -40,6 +43,7 @@
 #include "QuestDef.h"
 #include "ScriptMgr.h"
 #include "StringFormat.h"
+#include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -61,6 +65,7 @@ namespace
         bool DropTrashWhenFull = false;
         bool ShareTradableItems = false;
         bool CompletePrevious = false;
+        bool GMBossCredit = false;
     } s_cfg;
 
     enum class EventKind : uint8 { Progress, Accepted, Completed, LeaderLevelUp };
@@ -478,6 +483,48 @@ namespace
     }
 }
 
+// The bosses a quest objective asks for, all dead in this instance. Only boss criteria count, anything else is never met here.
+bool BossesDone(InstanceScript const* instance, CriteriaTree const* tree)
+{
+    if (!tree || !tree->Entry)
+        return false;
+    if (tree->Children.empty())
+        return tree->Criteria && CriteriaType(tree->Criteria->Entry->Type) == CriteriaType::DefeatDungeonEncounter &&
+            instance->IsEncounterCompleted(tree->Criteria->Entry->Asset.DungeonEncounterID);
+    size_t const done = std::count_if(tree->Children.begin(), tree->Children.end(), [&](CriteriaTree const* child) { return BossesDone(instance, child); });
+    if (CriteriaTreeOperator(tree->Entry->Operator) == CriteriaTreeOperator::CompleteAll)
+        return done == tree->Children.size();
+    return done >= std::max<size_t>(1, tree->Entry->Amount);
+}
+
+// The core counts no criteria for a player in GM mode, so a game master who leads a raid never finishes its boss quests. World thread.
+void CreditBossesToGameMasters()
+{
+    for (auto const& [id, session] : sWorld->GetAllSessions())
+    {
+        Player* player = session->GetPlayer();
+        if (!player || !player->IsInWorld() || !player->IsGameMaster() || !player->GetMap()->IsDungeon())
+            continue;
+        InstanceScript const* instance = player->GetInstanceScript();
+        if (!instance)
+            continue;
+        for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        {
+            Quest const* quest = sObjectMgr->GetQuestTemplate(player->GetQuestSlotQuestId(slot));
+            if (!quest || player->GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_INCOMPLETE)
+                continue;
+            for (QuestObjective const& objective : quest->GetObjectives())
+                if (objective.Type == QUEST_OBJECTIVE_CRITERIA_TREE && !player->IsQuestObjectiveComplete(slot, quest, objective) &&
+                    BossesDone(instance, sCriteriaMgr->GetCriteriaTree(objective.ObjectID)))
+                {
+                    player->KillCreditCriteriaTreeObjective(objective);
+                    TC_LOG_INFO("server.loading", "[progress_together] {} (GM mode) gets objective {} of quest {} for the bosses killed here",
+                        player->GetName(), objective.ID, quest->GetQuestId());
+                }
+        }
+    }
+}
+
 class progress_together_world : public WorldScript
 {
 public:
@@ -494,10 +541,21 @@ public:
         s_cfg.DropTrashWhenFull = sConfigMgr->GetBoolDefault("ProgressTogether.DropTrashWhenFull", false);
         s_cfg.ShareTradableItems = sConfigMgr->GetBoolDefault("ProgressTogether.ShareTradableItems", false);
         s_cfg.CompletePrevious = sConfigMgr->GetBoolDefault("ProgressTogether.CompletePreviousQuests", false);
+        s_cfg.GMBossCredit = sConfigMgr->GetBoolDefault("ProgressTogether.GMBossCredit", false);
     }
 
-    void OnBeforeMapsUpdate(uint32 /*diff*/) override
+    void OnBeforeMapsUpdate(uint32 diff) override
     {
+        if (s_cfg.Enable && s_cfg.GMBossCredit)
+        {
+            _sinceCredit += diff;
+            if (_sinceCredit >= 3000)
+            {
+                _sinceCredit = 0;
+                CreditBossesToGameMasters();
+            }
+        }
+
         std::vector<Event> events;
         {
             std::lock_guard<std::mutex> guard(s_lock);
@@ -521,6 +579,9 @@ public:
         ApplyProgress(progress);
         s_applying = false;
     }
+
+private:
+    uint32 _sinceCredit = 0;
 };
 
 // The leader shares a quest from the quest log. The core refuses every member that misses an earlier quest, so those members catch up
