@@ -49,6 +49,7 @@
 #include "DB2Structure.h"
 #include "Util/ChestLock.h"
 #include "Creature.h"
+#include "InstanceScript.h"
 #include "UnitDefines.h"
 #include "Loot.h"
 #include "Group.h"
@@ -1190,6 +1191,14 @@ void TakeAllLoot(Player* p, Loot* loot)
 }
 } // namespace
 
+int32 SelfResFromStone(Player const* player)
+{
+    for (int32 const id : player->m_activePlayerData->SelfResSpells)
+        if (id != 21169)   // Reincarnation
+            return id;
+    return 0;
+}
+
 Result API::cast_spell(uint32 spell_id, ObjectGuid target, bool exact_rank)
 {
     if (!p_) return Result::Other;
@@ -1210,6 +1219,22 @@ Result API::cast_spell(uint32 spell_id, ObjectGuid target, bool exact_rank)
         if (res != SPELL_CAST_OK)
             return Result::ServerRefused;
         p_->RemoveSelfResSpell(reincarnation_res);
+        return Result::Ok;
+    }
+
+    // A soulstone (20707 stands for every rank): the resurrection it grants is offered to its dead carrier the same way.
+    if (spell_id == 20707 && !p_->IsAlive())
+    {
+        int32 const res_spell = SelfResFromStone(p_);
+        if (!res_spell)
+            return Result::NotReady;
+        if (p_->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION))
+            return Result::Locked;
+        SpellCastResult const res = p_->CastSpell(p_, uint32(res_spell), false);
+        TC_LOG_INFO("playerbot.v2", "[self_rez] {} uses its soulstone (spell {}): result {}", p_->GetName(), res_spell, uint32(res));
+        if (res != SPELL_CAST_OK)
+            return Result::ServerRefused;
+        p_->RemoveSelfResSpell(res_spell);
         return Result::Ok;
     }
 
@@ -1472,7 +1497,17 @@ Result API::cast_spell(uint32 spell_id, ObjectGuid target, bool exact_rank)
     // rule re-emits once the move has finished and the bot is turned.
     if (tu != p_ && (!CastFacingEnabled() || (info->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT)))
         if (!FaceUnitForCast(p_, tu) && CastFacingEnabled())
-            return last_cast_fail_ = 0, Result::Locked;
+        {
+            // A kick does not wait for the walk to end: the cast it is for is over by then. Council of Thorns, 31 Dec 2026: five kicks on one
+            // Tranquility, each deferred here without a word because the kicker was on its way somewhere, and the council healed itself up.
+            // A player turns on the run; the bot halts for the kick, its next move goes out right after.
+            if (!info->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || p_->HasUnitState(UNIT_STATE_LOST_CONTROL | UNIT_STATE_CHARGING | UNIT_STATE_JUMPING)
+                || SelfKeepsFacing(p_))
+                return last_cast_fail_ = 0, Result::Locked;
+            p_->StopMoving();
+            if (!FaceUnitForCast(p_, tu))
+                return last_cast_fail_ = 0, Result::Locked;
+        }
     // Spells that do not need the target in front (heals, buffs) still turn the caster to a target that is behind it when it
     // can (playtest, Deadmines 2026-10-10: the priest healed with her back to the target). Best effort: a caster that is moving
     // keeps its heading and the cast goes out anyway.
@@ -4531,6 +4566,16 @@ Result API::stop_attack(bool clear_ghost_combat)
         for (auto const& [guid, ref] : p_->GetCombatManager().GetPvECombatRefs())
         {
             Unit* const other = ref->GetOther(p_);
+            // A boss that waits passively while its adds fight (Elder Minderel, Hyjal Summit) has no victim. Between two waves every bot
+            // dropped its combat with him, so he reset with 19 of 20 alive.
+            Creature const* const waiting = other && other->IsAlive() ? other->ToCreature() : nullptr;
+            if (waiting && waiting->HasReactState(REACT_PASSIVE) && waiting->IsEngaged() && p_->GetInstanceScript()
+                && p_->GetInstanceScript()->IsEncounterInProgress())
+            {
+                fightStillOn = other;
+                fightVictim = p_;
+                break;
+            }
             Unit* const victim = other && other->IsAlive() ? other->GetVictim() : nullptr;
             if (!victim)
                 continue;

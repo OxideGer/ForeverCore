@@ -111,6 +111,7 @@ void ConfigReader::apply_from_loaded_config()
     }
 
     raid_enabled_      = c.GetBoolDefault("Playerbot.Raid.Enable", true, true);
+    raid_self_play_    = c.GetBoolDefault("Playerbot.Raid.SelfPlay", true, true);
     boss_warnings_enabled_ = c.GetBoolDefault("Playerbot.Raid.BossWarnings", true, true);
     raid_callouts_enabled_ = c.GetBoolDefault("Playerbot.Raid.Callouts", true, true);
     raid_banter_ = c.GetIntDefault("Playerbot.Raid.Banter", 1, true);
@@ -391,6 +392,7 @@ void ConfigReader::apply_from_loaded_config()
     bhv_loot_policy_          = c.GetBoolDefault("Playerbot.Behavior.LootPolicy", true, true);
     bhv_wipe_release_wait_    = c.GetBoolDefault("Playerbot.Behavior.WipeReleaseWait", true, true);
     bhv_ready_check_info_     = c.GetBoolDefault("Playerbot.Behavior.ReadyCheckInfo", true, true);
+    bhv_ready_check_full_pct_ = std::clamp<int32>(c.GetIntDefault("Playerbot.Behavior.ReadyCheckFullPct", 98, true), 0, 100);
     bhv_purge_duty_           = c.GetBoolDefault("Playerbot.Behavior.PurgeDuty", true, true);
     bhv_ranged_slow_          = c.GetBoolDefault("Playerbot.Behavior.RangedSlow", true, true);
     bhv_ike3_commands_        = c.GetBoolDefault("Playerbot.Behavior.Ike3Commands", true, true);

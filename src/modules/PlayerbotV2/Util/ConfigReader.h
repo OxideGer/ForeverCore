@@ -67,6 +67,7 @@ public:
 
     // Raid brain (Bot/Raid): read once per config load, not per tick.
     bool   raid_enabled() const { return raid_enabled_; }
+    bool   raid_self_play() const { return raid_self_play_; }
     bool   boss_warnings_enabled() const { return boss_warnings_enabled_; }
     bool   raid_callouts_enabled() const { return raid_callouts_enabled_; }
     int32  raid_banter() const { return raid_banter_; }   // 0 off, 1 mild, 2 harsh (Raid/RaidBanter.h)
@@ -510,6 +511,7 @@ public:
     bool behavior_loot_policy()         const { return bhv_loot_policy_; }
     bool behavior_wipe_release_wait()   const { return bhv_wipe_release_wait_; }
     bool behavior_ready_check_info()    const { return bhv_ready_check_info_; }
+    int32 behavior_ready_check_full_pct() const { return bhv_ready_check_full_pct_; }
     bool behavior_purge_duty()          const { return bhv_purge_duty_; }
     bool behavior_ranged_slow()         const { return bhv_ranged_slow_; }
     bool behavior_ike3_commands()       const { return bhv_ike3_commands_; }
@@ -660,6 +662,7 @@ private:
     char        command_prefix_ = '!';
 
     bool   raid_enabled_     = true;
+    bool   raid_self_play_   = true;
     bool   boss_warnings_enabled_ = true;
     bool   raid_callouts_enabled_ = true;
     int32  raid_banter_ = 1;
@@ -815,6 +818,7 @@ private:
     bool   bhv_loot_policy_          = true;
     bool   bhv_wipe_release_wait_    = true;
     bool   bhv_ready_check_info_     = true;
+    int32  bhv_ready_check_full_pct_ = 98;
     bool   bhv_purge_duty_           = true;
     bool   bhv_ranged_slow_          = true;
     bool   bhv_ike3_commands_        = true;

@@ -104,6 +104,7 @@ struct GroupMemberSummary
     // (Player::IsResurrectRequested). The cast claim ends with the cast, so this keeps the corpse claimed until the offer is
     // taken (MC Garr 2026-10-10: Rebirth on a corpse whose offer was already up, 1057 mana for nothing).
     bool                   rez_pending      = false;
+    bool                   soulstone_ready  = false;   // dead, not released, and a soulstone offers its resurrection
     // The member's living pet (hunter, warlock, a druid's treants excluded: Player::GetPet only), so the healers can heal it
     // (Classic: pets were never heal targets and died to raid AoE). Empty guid / pet_alive false: no pet out.
     ObjectGuid             pet_guid;
@@ -159,6 +160,7 @@ struct GroupSnapshot
     bool                                is_lfg         = false;
     std::vector<GroupMemberSummary>     members;
     std::array<ObjectGuid, 8>           raid_marks{};
+    ObjectGuid                          held_kill_mark;   // a boss whose skull / cross is no kill call yet (Raid::Brain::HeldKillMark)
     bool                                ready_check_active    = false;
     Ms                                  ready_check_remaining{0};
     uint32                              active_instance_id    = 0;
@@ -196,8 +198,13 @@ public:
     // kill focus (PveGroupCoordinator).
     ObjectGuid explicit_kill_mark() const
     {
-        ObjectGuid const skull = skull_target();
-        return skull.IsEmpty() ? raid_mark(6) : skull;
+        auto const call = [this](uint8 idx)
+        {
+            ObjectGuid const g = raid_mark(idx);
+            return !g.IsEmpty() && g == g_->held_kill_mark ? ObjectGuid::Empty : g;
+        };
+        ObjectGuid const skull = call(7);
+        return skull.IsEmpty() ? call(6) : skull;
     }
     // The group leader is a V2 bot. Its marks are then the in-combat
     // auto-skull, never a pull call: a mark on a mob nobody fights is a

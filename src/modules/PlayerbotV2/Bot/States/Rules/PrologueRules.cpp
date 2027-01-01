@@ -381,6 +381,14 @@ bool OpenerFire(BotSnapshotView const& s, BotAI& ai,
     // Give up and shield the target for minutes so engage_nearby_mob /
     // assist rules don't re-pick it the moment an 8s shield lapses.
     constexpr uint32 kOpenerStallMs = 25000;
+    // Not on a raid boss the group fights: a bot a boss rule holds out of his reach (the second tank and a rogue at Tracker Stillwind, 30 Dec 2026)
+    // stays on him instead of dropping out of the fight and following its player.
+    if (now_ms - ai.opener_victim_since_ms() > kOpenerStallMs && s.is_in_raid() && ai.opener_victim_is_boss() && vu->unit_in_combat)
+    {
+        ThreatVictim const on = ThreatVictim(vu->victim_kind);
+        if (on == ThreatVictim::Tank || on == ThreatVictim::Member || on == ThreatVictim::MemberPet)
+            ai.set_opener_victim(vg, now_ms);
+    }
     if (now_ms - ai.opener_victim_since_ms() > kOpenerStallMs && !Diagnostics::Parity::IsDummy(vg))   // the measuring dummy is shielded by no one
     {
         emit.stop_attack();

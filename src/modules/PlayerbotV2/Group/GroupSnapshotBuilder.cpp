@@ -9,6 +9,8 @@
 #include "../Bot/BotAI.h"                    // sent_to_pull: the tank the leader sent to pull
 #include "../Bot/BotRegistry.h"
 #include "../Bot/GroupControl.h"
+#include "../Bot/Raid/RaidBrain.h"           // HeldKillMark
+#include "Api/PlayerbotAPI.h"   // SelfResFromStone
 #include "Player.h"
 #include "Pet.h"
 #include "Group.h"
@@ -321,10 +323,20 @@ Role InferRoleFromSpec(uint8 cls, uint32 spec)
     return cls != 0 ? Role::Dps : Role::Unknown;
 }
 
+// Classes that cannot tank whatever the raid frame says. A stray Main Tank mark on a holy priest made it a third tank: it stood in the
+// tank row, healed little and moved the two real tanks off their places (Hyjal Summit, 30 Dec 2026).
+bool CannotTank(uint8 cls)
+{
+    return cls == CLASS_PRIEST || cls == CLASS_MAGE || cls == CLASS_HUNTER || cls == CLASS_ROGUE;
+}
+
 Role TranslateRole(uint8 lfg_role_bits, uint8 group_flags, uint8 cls, uint32 spec)
 {
-    if (group_flags & MEMBER_FLAG_MAINTANK)      return Role::Tank;
-    if (lfg_role_bits & lfg::PLAYER_ROLE_TANK)   return Role::Tank;
+    if (!CannotTank(cls))
+    {
+        if (group_flags & MEMBER_FLAG_MAINTANK)    return Role::Tank;
+        if (lfg_role_bits & lfg::PLAYER_ROLE_TANK) return Role::Tank;
+    }
     if (lfg_role_bits & lfg::PLAYER_ROLE_HEALER) return Role::Healer;
     if (lfg_role_bits & lfg::PLAYER_ROLE_DAMAGE) return Role::Dps;
     return InferRoleFromSpec(cls, spec);
@@ -408,6 +420,10 @@ std::shared_ptr<GroupSnapshot const> GroupSnapshotBuilder::Build(Player* p, Snap
     // assignment rules. Empty for parties since GroupBuilder clears them.
     for (uint8 i = 0; i < snap->raid_marks.size(); ++i)
         snap->raid_marks[i] = g->GetTargetIcon(i);
+    for (uint8 icon : { uint8(7), uint8(6) })   // skull, cross
+        if (ObjectGuid const mark = snap->raid_marks[icon]; mark.IsCreatureOrVehicle() &&
+            mark == Raid::GetBrain().HeldKillMark(g->GetGUID().GetCounter(), mark.GetMapId()))
+            snap->held_kill_mark = mark;
 
     snap->members.reserve(g->GetMembersCount());
     for (auto const& slot : g->GetMemberSlots())
@@ -449,6 +465,7 @@ std::shared_ptr<GroupSnapshot const> GroupSnapshotBuilder::Build(Player* p, Snap
                 m.ship_guid = ship->GetGUID();
             m.is_alive     = mp->IsAlive();
             m.rez_pending  = mp->IsResurrectRequested();
+            m.soulstone_ready = !mp->IsAlive() && !mp->HasPlayerFlag(PLAYER_FLAGS_GHOST) && SelfResFromStone(mp) != 0;
             m.is_ghost     = mp->HasPlayerFlag(PLAYER_FLAGS_GHOST);
             // A bot paladin's owner picks, from its last snapshot (one tick old at most), so the other paladins plan around them.
             if (m.is_bot && m.cls == CLASS_PALADIN)
@@ -549,7 +566,7 @@ std::shared_ptr<GroupSnapshot const> GroupSnapshotBuilder::Build(Player* p, Snap
 
         // Resolve role last so spec inference (when needed) sees populated cls/spec.
         m.role = TranslateRole(slot.roles, slot.flags, m.cls, m.spec);
-        m.is_main_tank = (slot.flags & MEMBER_FLAG_MAINTANK) != 0;
+        m.is_main_tank = (slot.flags & MEMBER_FLAG_MAINTANK) != 0 && !CannotTank(m.cls);
 
         snap->members.push_back(std::move(m));
     }

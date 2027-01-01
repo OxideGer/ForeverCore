@@ -109,6 +109,9 @@ namespace PathBudget
 // API: thin facade over Player and friends. Constructed transiently per call
 // (cheap — just a pointer wrapper). All methods run on the world thread; calling
 // from any other thread is a programming error and asserts in debug builds.
+// The resurrection a soulstone offers this dead player (Player::InitializeSelfResurrectionSpells); 0: none.
+int32 SelfResFromStone(Player const* player);
+
 class API
 {
 public:

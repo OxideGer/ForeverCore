@@ -824,6 +824,12 @@ Playerbot.Pve.Coordinator.Enable = 1
 # 0 leaves bots in raids on their generic group behaviour.
 Playerbot.Raid.Enable = 1
 
+# The bosses a raid of bots plays on its own after the leader's "pull" (so far Bandalar in Hyjal Summit): the main tank waits until
+# every bot is alive and near and the healers have 90% mana (a second "pull" goes at once), the raid kills the adds first, and it turns
+# on the boss by itself at 20% of his health, or from 35% on when the healers run dry or the leader marks him with skull or cross. Before
+# that a skull or cross on the boss does not take the raid off the adds. 0 = the leader's marks and orders decide, as on every other boss.
+Playerbot.Raid.SelfPlay = 1
+
 # On-screen boss warnings for the human players of a raid ("Magmadar: Panic - fear! in about 5 sec",
 # "Shazzrah is casting Arcane Explosion"), sent as a boss emote. Molten Core bosses. 0 turns them off.
 Playerbot.Raid.BossWarnings = 1
@@ -1319,10 +1325,13 @@ Playerbot.Behavior.MarksNeedOrder = 1
 #                     reach) before releasing, and may say a wipe line when 80% of the raid is dead.
 #   ReadyCheckInfo    a bot answers a ready check with real information (low health / mana / broken gear = not
 #                     ready, with a chat line saying why). Off: always ready.
+#   ReadyCheckFullPct a bot under this much health or mana answers a ready check with "not ready" at once, says why,
+#                     and eats and drinks until it is full. 0: "not ready" only when badly low. Needs ReadyCheckInfo = 1.
 Playerbot.Behavior.PullRecover = 1
 Playerbot.Behavior.LootPolicy = 1
 Playerbot.Behavior.WipeReleaseWait = 1
 Playerbot.Behavior.ReadyCheckInfo = 1
+Playerbot.Behavior.ReadyCheckFullPct = 98
 #   PurgeDuty         in a dungeon / raid group one elected bot (a shaman with Purge, else a priest with Dispel Magic;
 #                     a healing priest only outside an emergency) strips Magic buffs from an elite / boss engaged with
 #                     the group. Off: nobody purges.
