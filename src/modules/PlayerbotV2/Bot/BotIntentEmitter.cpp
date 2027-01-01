@@ -105,6 +105,12 @@ bool BotIntentEmitter::school_blocked(uint32 spell_id, ObjectGuid target)
     // Only harmful spells: buffs, heals and dispels on allies never reach a
     // hinted enemy, and a positive spell carries no damage school.
     if (!info() || si->IsPositive()) return false;
+    // A kick is for the cast, not for its damage: a shield that swallows damage does not stop it. Council of Thorns, 31 Dec 2026: every
+    // Tranquility Mave cast under Barkskin ran its 10 s, with the elected kicker ready beside her. A school the enemy reflects stays off.
+    // A taunt the same: Sendariel stood under Barkskin with the wrong tank for most of a minute, his own tank's Taunt ready.
+    if ((si->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || si->HasEffect(SPELL_EFFECT_ATTACK_ME) || si->HasAura(SPELL_AURA_MOD_TAUNT))
+        && !(SpellSchoolMaskOf(spell_id, school_snap_->consumables.wand_school_mask) & h->reflect_mask))
+        return false;
     return (SpellSchoolMaskOf(spell_id, school_snap_->consumables.wand_school_mask) & h->avoid_mask) != 0;
 }
 

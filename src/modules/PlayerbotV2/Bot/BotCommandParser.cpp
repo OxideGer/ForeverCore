@@ -1,4 +1,5 @@
 ﻿#include "BotCommandParser.h"
+#include "Raid/SelfPlayPull.h"
 #include "Api/BotLanguage.h"
 #include "GroupOrderText.h"   // ClassifyGroupOrder: which refused whispers get an answer
 #include "BotBridgeFormat.h"   // Bridge::SafeOrder: the orders an unowned bot takes from its group
@@ -3639,6 +3640,24 @@ static bool OrderTalentCode(Player* sender, Player* bot, std::string const& n)
     return true;
 }
 
+void BotCommandParser::StartTankPull(Player* sender, Player* bot, Unit* target)
+{
+    Push(bot, StartAttackIntent{target->GetGUID()});
+    if (BotAI* ai = Services::Registry().ai(bot->GetGUID().GetCounter()))
+    {
+        ai->enter_manual(BotAI::OwnerCommand::Engage, target->GetGUID(), GameTime::GetGameTimeMS());
+        ai->set_last_owner_name(sender->GetName());
+        ai->release_owner_lead(false);
+        ai->note_sent_to_pull(GameTime::GetGameTimeMS());
+    }
+    WhisperTo(sender, bot, fmt::format("Tank: pulling {}.", target->GetName()));
+}
+
+void BotCommandParser::WhisperTo(Player* sender, Player* bot, std::string const& text)
+{
+    Push(bot, WhisperIntent{sender->GetName(), text});
+}
+
 bool BotCommandParser::DispatchSingleImpl(Player* sender, Player* bot, std::string const& msg)
 {
     if (!IsAuthorized(sender, bot)) return false;
@@ -6142,19 +6161,16 @@ bool BotCommandParser::DispatchSingleImpl(Player* sender, Player* bot, std::stri
                 if (soak.enemy == target->GetEntry() && soak.who == Raid::Who::OffTank)
                     soaker = true;
         if (!soaker && !RaidPullGateAllows(bot, target))
-        { Push(bot, WhisperIntent{sender->GetName(), "Tank: the main tank pulls; standing by."});
-          return true; }
-        Push(bot, StartAttackIntent{target->GetGUID()});
-        if (BotAI* ai = Services::Registry().ai(id))
         {
-            ai->enter_manual(BotAI::OwnerCommand::Engage, target->GetGUID(),
-                             GameTime::GetGameTimeMS());
-            ai->set_last_owner_name(sender->GetName());
-            ai->release_owner_lead(false);
-            ai->note_sent_to_pull(GameTime::GetGameTimeMS());
+            // The fight starts: a "pull back" / "fall back" given before it ends here too, as it does for the tank that pulls. It went on
+            // and dragged the second tank back to the rally point for the whole fight, 45 y from its place (Elder Minderel, 30 Dec 2026).
+            ReleaseOwnerFollowOrder(sender, bot, "the main tank goes in");
+            Push(bot, WhisperIntent{sender->GetName(), "Tank: the main tank pulls; standing by."});
+            return true;
         }
-        Push(bot, WhisperIntent{sender->GetName(),
-            fmt::format("Tank: pulling {}.", target->GetName())});
+        if (std::string say; Raid::SelfPlay::HoldPull(sender, bot, const_cast<Unit*>(target), say))
+        { Push(bot, WhisperIntent{sender->GetName(), say}); return true; }
+        StartTankPull(sender, bot, const_cast<Unit*>(target));
         return true;
     }
     if (cmd == "flee" || cmd == "retreat" || cmd == "runaway")

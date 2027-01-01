@@ -294,6 +294,7 @@ struct NearbyUnit
     uint32     casting_spell_id;
     Ms         cast_remaining;
     bool       is_interruptible;
+    bool       is_channeling = false;   // the cast is a running channel: it already works, every second it goes on counts
     // True when the unit's currently-casting spell carries
     // SPELL_EFFECT_INTERRUPT_CAST (Counterspell / Pummel / Kick / etc).
     // Drives the cast-fake rule: bot cancels its own cast just before
@@ -631,6 +632,9 @@ struct PveOrder
     // been up r seconds (the earlier shot missed / was resisted). 0xFF = not
     // in the rotation.
     uint8      tranq_rank = 0xFF;
+    // An enrage the shot removes was seen in this fight, so the next one comes: the hunters keep the mana for it (Elder Minderel's bears,
+    // one a minute; a hunter at 1 percent mana left the fourth one enraged and it killed five bots in eight seconds, hy_minderel).
+    bool       tranq_reserve = false;
 
     // Warlocks (Classic dungeons / raids): this warlock runs the Felhunter
     // for Spell Lock (PveGroupCoordinator::PlanFelhunters - the first CAPABLE
@@ -2026,6 +2030,10 @@ struct DeathState
     // instance the server would put it in is none (it would create a new one: the run ended, the group is gone) or is loaded and
     // has no corpse of this bot. State_Dead takes the spirit healer then instead of making a new instance for one ghost.
     bool   corpse_instance_gone     = false;
+    // Dead in an instance and not released: a soulstone offers its resurrection (API::cast_spell 20707 takes it), and a living hostile
+    // stands within 40 yd of the corpse outside a boss fight.
+    bool   soulstone_ready          = false;
+    bool   soulstone_hostile_near   = false;
 
     void reset() { *this = DeathState{}; }
 };

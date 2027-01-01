@@ -1259,7 +1259,17 @@ ObjectGuid RezTarget(BotSnapshotView const& s, GroupSnapshotView const& g, float
     if (!members) return ObjectGuid::Empty;
     float bx, by, bz; s.position(bx, by, bz);
     // The owner (a human member) is raised first (playtest, MC Gehennas 2026-10-08: dead, nobody rezzed him), then healers, tanks, the rest.
-    auto band = [](GroupMemberSummary const& m) { return !m.is_bot ? -1 : m.role == Role::Healer ? 0 : m.role == Role::Tank ? 1 : 2; };
+    // In a fight with no tank left standing the tank comes before all others: without one the healers die next (Hyjal Summit 2026-12-30).
+    bool const no_tank = in_combat_ok && std::none_of(members->begin(), members->end(), [&](GroupMemberSummary const& m)
+        { return m.online && m.is_alive && m.role == Role::Tank && m.map_id == s.map_id(); });
+    // In a raid's boss fight a dead tank always comes first (the swaps need them all), and the one Rebirth a druid has for the fight is not
+    // spent on a damage bot: both went to one minutes before the tanks fell (Wild King, 2027-01-01).
+    bool const raid_boss = in_combat_ok && s.is_in_raid() && s.is_encounter_in_progress();
+    auto band = [no_tank, raid_boss](GroupMemberSummary const& m)
+    {
+        if ((no_tank || raid_boss) && m.role == Role::Tank) return -2;
+        return !m.is_bot ? -1 : m.role == Role::Healer ? 0 : m.role == Role::Tank ? 1 : 2;
+    };
     GroupMemberSummary const* cand[40];
     int n = 0, dead = 0, far_away = 0, no_los = 0, taken_n = 0;
     float nearest_dead = 1e9f;
@@ -1279,6 +1289,17 @@ ObjectGuid RezTarget(BotSnapshotView const& s, GroupSnapshotView const& g, float
         {
             taken = true;
             claimer = "an offer already pending";
+        }
+        // A bot with a soulstone gets up by itself (State_Dead): a Rebirth on it is lost to the next one (Hyjal Summit 2026-12-30).
+        else if (in_combat_ok && m.is_bot && m.soulstone_ready)
+        {
+            taken = true;
+            claimer = "its own soulstone";
+        }
+        else if (raid_boss && m.is_bot && m.role != Role::Tank && m.role != Role::Healer)
+        {
+            taken = true;
+            claimer = "nobody, Rebirth is kept for tanks and healers";
         }
         else
         for (GroupMemberSummary const& o : *members)

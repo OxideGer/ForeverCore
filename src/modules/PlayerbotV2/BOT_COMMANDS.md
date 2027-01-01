@@ -206,6 +206,11 @@ from the bot.
 | `focus heal <name>, <name>` / `focus heal me` / `focus heal off` | yes | no | A healer heals only those group members and itself until `focus heal off` (relog clears it). Bare `focus heal` says who it is on. |
 | `aoe on\|off` (bare `aoe` toggles), `aoe_all on\|off` | yes | no | Off: the bot casts no spell that hits more than one enemy (area and cone spells, damaging ground areas such as Blizzard or Consecration, chained spells such as Chain Lightning, Multi-Shot or Cleave, Magma and Fire Nova Totem) until on. `aoe_all` sets every bot of the group. Memory only; `clearprefs` turns it on again. |
 
+With `Playerbot.Raid.SelfPlay = 1` (the default) a raid of bots plays some bosses on its own after your `pull` (so far Bandalar in
+Hyjal Summit): the main tank waits until every bot is alive and within 60 yards and the healers have 90% mana, tells you what is
+missing, and gives up after 3 minutes. A second `pull` goes at once. The raid kills the adds and turns on the boss by itself at 20%
+of his health, or from 35% on when the healers run dry or you mark him with skull or cross.
+
 ### Questions and housekeeping (OwnerCommands)
 
 | Order | Whisper | Group | What the bot answers |

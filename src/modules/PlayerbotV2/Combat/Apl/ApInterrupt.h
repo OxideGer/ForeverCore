@@ -121,12 +121,14 @@ inline Ability ClassicAbility(BotSnapshotView const& s)
     }
 }
 
-inline bool Ready(BotSnapshotView const& s, Ability const& a)
+// ignore_gcd: the bot can kick once its global cooldown (1 to 1.5 s) is over.
+inline bool Ready(BotSnapshotView const& s, Ability const& a, bool ignore_gcd = false)
 {
     if (!a.spell) return false;
     if (a.pet) return s.raw().pet.pet_interrupt_ready;
-    if (a.spell == BASH && s.power(POWER_RAGE) < 10) return false;   // Bash: 10 rage
-    return s.knows_spell(a.spell) && s.is_ready(a.spell);
+    if ((a.spell == BASH || a.spell == SHIELD_BASH || a.spell == PUMMEL) && s.power(POWER_RAGE) < 10) return false;
+    if ((a.spell == KICK || a.spell == KIDNEY_SHOT) && s.power(POWER_ENERGY) < 25) return false;
+    return s.knows_spell(a.spell) && s.is_ready(a.spell, ignore_gcd);
 }
 
 // The ability can affect the unit at all: Bash interrupts only through its
@@ -192,7 +194,7 @@ inline NearbyUnit const* FindEnemy(BotSnapshotView const& s, ObjectGuid g)
 
 inline Choice Pick(BotSnapshotView const& s, Ability const& a)
 {
-    if (!a.spell) return {};
+    if (!a.spell || s.raw().raid_order.no_interrupt) return {};
     PveOrder const& po = s.raw().pve_order;
     if (!po.active || s.in_battleground())
     {
@@ -205,7 +207,7 @@ inline Choice Pick(BotSnapshotView const& s, Ability const& a)
     if (!po.interrupt_target.IsEmpty())
         if (NearbyUnit const* u = FindEnemy(s, po.interrupt_target))
             if (Casting(*u) && InRange(s, a, *u)
-                && s.interrupt_window_open(u->cast_remaining.count(), po.interrupt_target_rank))
+                && s.interrupt_window_open(u->cast_remaining.count(), po.interrupt_target_rank, u->is_channeling))
                 return { u, po.interrupt_target_rank };
     // A mob assigned to another interrupter: this bot is only a late backup.
     auto rank_for = [&](NearbyUnit const& u) -> uint8
@@ -214,16 +216,16 @@ inline Choice Pick(BotSnapshotView const& s, Ability const& a)
     };
     // 2. Attackers under the interrupt_rank window.
     if (NearbyUnit const* u = s.interruptible_caster())
-        if (Casting(*u) && InRange(s, a, *u) && s.interrupt_window_open(u->cast_remaining.count(), rank_for(*u)))
+        if (Casting(*u) && InRange(s, a, *u) && s.interrupt_window_open(u->cast_remaining.count(), rank_for(*u), u->is_channeling))
             return { u, rank_for(*u) };
     // 3. Any group-engaged caster in range, own victim first.
     if (NearbyUnit const* v = s.victim_info())
         if (Casting(*v) && EngagedWithGroup(*v) && InRange(s, a, *v)
-            && s.interrupt_window_open(v->cast_remaining.count(), rank_for(*v)))
+            && s.interrupt_window_open(v->cast_remaining.count(), rank_for(*v), v->is_channeling))
             return { v, rank_for(*v) };
     for (NearbyUnit const& u : s.nearby_enemies())
         if (Casting(u) && EngagedWithGroup(u) && InRange(s, a, u)
-            && s.interrupt_window_open(u.cast_remaining.count(), rank_for(u)))
+            && s.interrupt_window_open(u.cast_remaining.count(), rank_for(u), u.is_channeling))
             return { &u, rank_for(u) };
     return {};
 }
@@ -256,6 +258,27 @@ inline void Cast(ApPredicateContext const& ctx, BotIntentEmitter& e, uint32 spel
         s.name(), ct ? ct->Name : std::string("?"), c.unit->guid.GetCounter(),
         (si && si->SpellName) ? si->SpellName->Str[LOCALE_enUS] : "?", c.unit->casting_spell_id,
         a.spell, a.pet ? " (pet)" : "", uint32(c.rank), int64(c.unit->cast_remaining.count()));
+}
+
+// The kick the plan gave this bot, ahead of its raid order: a walk to a spot or a target switch owned the tick, the rotation with its kick
+// never ran, and the Council of Thorns got two full Tranquilities a fight (31 Dec 2026). A pet's Spell Lock stays with the rotation.
+// The first kicker starts nothing else while its global cooldown runs (gcd_running): its next ability took the kick's place every time.
+// True: the tick belongs to the kick.
+inline bool CastElected(BotSnapshotView const& s, BotIntentEmitter& e, bool gcd_running)
+{
+    PveOrder const& po = s.raw().pve_order;
+    if (!po.active || po.interrupt_target.IsEmpty() || s.in_battleground() || s.raw().raid_order.no_interrupt) return false;
+    Ability const a = ClassicAbility(s);
+    if (!a.spell || a.pet || !Ready(s, a, true)) return false;
+    NearbyUnit const* u = FindEnemy(s, po.interrupt_target);
+    if (!u || !Casting(*u) || !InRange(s, a, *u)
+        || !s.interrupt_window_open(u->cast_remaining.count(), po.interrupt_target_rank, u->is_channeling))
+        return false;
+    if (!e.cast(a.spell, u->guid))
+        return gcd_running && po.interrupt_target_rank == 0;
+    TC_LOG_INFO("playerbot.v2", "[raid_interrupt] {} kicks {} casting {} with {} ahead of its order ({}ms left)",
+        s.name(), u->guid.GetCounter(), u->casting_spell_id, a.spell, int64(u->cast_remaining.count()));
+    return true;
 }
 
 // ---- Purge duty (the owner: ike3 DecideRaidCast purge election) ----

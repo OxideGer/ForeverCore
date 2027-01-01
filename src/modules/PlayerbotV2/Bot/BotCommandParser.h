@@ -12,6 +12,7 @@
 
 class Group;
 class Player;
+class Unit;
 struct Position;
 
 namespace Playerbot {
@@ -110,6 +111,10 @@ public:
     // The bot's declared role, as `/setrole` sets it: the role override, the Classic virtual spec that goes with it (rotation,
     // talents, gear) and, for an owned companion, the stored role a relog restores. Role::Unknown clears it. World thread.
     static void DeclareRole(Player* bot, Role role);
+
+    // The main tank opens on <target> for <sender>, as after "tank" / "pull"; the second half of an order that had to wait (Raid::SelfPlay).
+    static void StartTankPull(Player* sender, Player* bot, Unit* target);
+    static void WhisperTo(Player* sender, Player* bot, std::string const& text);
 
 private:
     // The command table; DispatchSingle wraps it with the [owner_order] log line.

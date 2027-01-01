@@ -57,6 +57,8 @@ public:
                                      !(s_->cast.is_casting && s_->cast.current_cast_remaining.count() > 0); }
     bool   has_resurrect_request() const { return s_->death.has_resurrect_request; }
     bool   is_ghost()              const { return s_->death.is_ghost; }
+    bool   soulstone_ready()       const { return s_->death.soulstone_ready; }
+    bool   soulstone_hostile_near() const { return s_->death.soulstone_hostile_near; }
     bool   has_corpse()            const { return s_->death.has_corpse; }
     uint32 corpse_map_id()         const { return s_->death.corpse_map_id; }
     float  corpse_x()              const { return s_->death.corpse_x; }
@@ -240,7 +242,7 @@ public:
     ObjectGuid current_cast_target() const { return s_->cast.current_cast_target; }
     ObjectGuid current_cast_object() const { return s_->cast.current_cast_object; }
     uint32 last_cast_spell_id() const { return s_->cast.last_cast_spell_id; }
-    bool   is_ready(uint32 spell_id) const;
+    bool is_ready(uint32 spell_id, bool ignore_gcd = false) const;   // ignore_gcd: ready as soon as the global cooldown ends
     Ms     cd_remaining(uint32 spell_id) const;
     uint8  charges(uint32 spell_id) const;
     // True if `spell_id` can be cast while moving (instant cast OR no
@@ -327,7 +329,7 @@ public:
     // reads as 0. Shared with the Classic interrupt helper (ApInterrupt.h),
     // which applies it to per-mob assignments and to group-engaged casters
     // outside `attackers`.
-    bool interrupt_window_open(int64_t remaining_ms, uint8 rank) const;
+    bool interrupt_window_open(int64_t remaining_ms, uint8 rank, bool channeling = false) const;
     // PvP-priority interrupt target. Walks nearby_enemies (NOT just
     // attackers) for the closest enemy whose role is Healer AND who is
     // currently casting an interruptible spell. Returns nullptr if no

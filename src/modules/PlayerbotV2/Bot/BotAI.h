@@ -174,6 +174,9 @@ public:
     // mount cast in flight). State_InGroup uses these to dedup.
     bool ready_check_acked() const { return ready_check_acked_; }
     void set_ready_check_acked(bool v) { ready_check_acked_ = v; }
+    // Until when the bot eats and drinks after a ready check it was not full for (0: not).
+    uint32 ready_rest_until_ms() const { return ready_rest_until_ms_; }
+    void set_ready_rest_until_ms(uint32 v) { ready_rest_until_ms_ = v; }
     bool mount_pending() const { return mount_pending_; }
     void set_mount_pending(bool v) { mount_pending_ = v; }
     bool invite_acked() const { return invite_acked_; }
@@ -984,7 +987,21 @@ public:
     // worker. Returns true when the value changed (callers log [owner_order] on change).
     bool owner_follow_order() const { return orders_.follow.load(std::memory_order_relaxed); }
     bool set_owner_follow_order(bool on)
-    { return orders_.follow.exchange(on, std::memory_order_relaxed) != on; }
+    {
+        if (on)
+            orders_.follow_count.fetch_add(1, std::memory_order_relaxed);
+        return orders_.follow.exchange(on, std::memory_order_relaxed) != on;
+    }
+    // True while a raid boss fight keeps this bot: the follow stands down wherever the player is, until he gives a follow order during
+    // the fight (one given before the pull does not count). Called each tick by the bot logic worker.
+    bool boss_fight_holds(bool boss_fight)
+    {
+        uint32 const count = orders_.follow_count.load(std::memory_order_relaxed);
+        if (!boss_fight || !boss_fight_on_)
+            boss_fight_follow_count_ = count;
+        boss_fight_on_ = boss_fight;
+        return boss_fight && !(owner_follow_order() && count != boss_fight_follow_count_);
+    }
     // A companion's small party (not a raid group) inside a raid map: never advance or pull,
     // follow the owner and defend. Recomputed each tick (update_dungeon_autopilot_hold).
     bool raid_map_party_hold() const { return raid_map_party_hold_; }
@@ -3780,6 +3797,7 @@ private:
     uint32         watchdog_blocks_window_ms_ = 0;
     std::unordered_map<char const*, uint32> rule_watchdog_suppress_until_;
     bool           ready_check_acked_ = false;
+    uint32         ready_rest_until_ms_ = 0;
     bool           mount_pending_     = false;
     bool           invite_acked_      = false;
     bool           guild_invite_acked_ = false;
@@ -3947,11 +3965,14 @@ private:
         uint32       until_ms = 0;
         uint32       last_ms  = 0;                 // last time any order reached the bot
         std::atomic<bool>     follow{false};       // owner_follow_order(): lasts until released
+        std::atomic<uint32>   follow_count{0};     // follow orders given so far (boss_fight_holds)
         std::atomic<uint8_t>  stance{0};           // OwnerStance
         std::atomic<int64_t>  order_until{0};      // steady-clock ms: an order is fresh until then (passive bots assist)
         std::atomic<int64_t>  release_until{0};    // steady-clock ms: the dungeon autopilot is allowed until then
     };
     OwnerOrders    orders_;
+    bool           boss_fight_on_ = false;          // boss_fight_holds(): the last tick's answer to "a boss fight is on"
+    uint32         boss_fight_follow_count_ = 0;    // ... and the follow orders given before it began
     std::atomic<SelfControl::Mask> self_features_{SelfControl::kAll};   // self_features(): SelfControl::Feature bits
     uint32         owner_attack_ms_       = 0;
     uint32         owner_pull_ms_         = 0;

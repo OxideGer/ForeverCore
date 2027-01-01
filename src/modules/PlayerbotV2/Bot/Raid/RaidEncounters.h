@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include "SelfPlay.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -41,6 +42,8 @@ enum class Who : uint8_t
     ManaUser,   // anybody with a mana bar (Kel'Thuzad's Detonate Mana)
     Caster,     // ranged DPS that deal spell damage (not hunters)
     Physical,   // DPS that deal physical damage: melee and hunters
+    Hunter,
+    NonHealer,  // everybody except healers
     AoeShare    // every second caster (by guid): the share of the ranged DPS that a rule hands to an area-damage job
 };
 
@@ -49,7 +52,10 @@ enum class DispelKind : uint8_t { Magic, Curse, Poison, Disease };
 enum class CcKind : uint8_t { Banish, Polymorph, Shackle, Hibernate };
 
 // While <enemy> carries <aura>, the matching bots stay outside <radius> of that enemy (e.g. Baron Geddon's Inferno).
-struct AvoidEnemyAura { uint32_t enemy; uint32_t aura; float radius; Who who; };
+// standsStill: the enemy is rooted while it lasts. Once the aura is over the circle stays open where it was for its last tick and does not
+// follow the enemy, or its tank runs from it out of the healers' range (Huntress Sylandris, 30 Dec 2026: 29 y, dead).
+// roundVictim: the circle lies round the player the enemy is hitting, who stays (a chain that starts at the tank: The Wild King's Chain Lightning).
+struct AvoidEnemyAura { uint32_t enemy; uint32_t aura; float radius; Who who; bool standsStill = false; bool roundVictim = false; };
 
 // Everybody (matching) stays outside <radius> of any raid member that carries <aura> (e.g. Living Bomb).
 struct AvoidCarrier { uint32_t aura; float radius; Who who; };
@@ -57,6 +63,11 @@ struct AvoidCarrier { uint32_t aura; float radius; Who who; };
 // A bot that carries <aura> runs until it is at least <clearDistance> from every other raid member (e.g. Living Bomb).
 // who: which carriers run (a tank carrying it stays on the boss and the off tank taunts if needed).
 struct CarrierRun { uint32_t aura; float clearDistance; Who who = Who::NonTank; };
+
+// An add that runs at one player and explodes on reaching them: that player goes to meet it, so the blast hits one and not the group they stand in
+// (The Wild King's Wild Spirits).
+// clearOf > 0: the bot leads it to a near place with the fewest others within that many yards instead, or waits if it is as good as alone.
+struct MeetRunner { uint32_t enemy; Who who = Who::NonTank; float clearOf = 0.0f; float goesOffAt = 6.0f; };
 
 // Frontal cone (breath, Wing Buffet, Shadow Flame, cleaves): matching bots stay out of the sector in front of <enemy> that is
 // <radius> yards deep and <halfAngleDeg> degrees either side of where it faces. Use Who::NonTank so the tank keeps the boss.
@@ -97,6 +108,17 @@ struct AvoidGameObject { uint32_t entry; float radius; Who who; };
 // corpse: the dead creature is the hazard (Lord Kri's Toxic Vapors cloud where he died).
 struct AvoidCreature { uint32_t entry; float radius; Who who; bool corpse = false; };
 
+// Patches <enemy> leaves on the ground as area triggers of <spell> (the Ancient of Decay's mushrooms): stay <radius> yards off their middle.
+struct AvoidAreaTrigger { uint32_t enemy; uint32_t spell; float radius; Who who; };
+
+// A creature that rolls through the raid in a straight line (Basaltus' boulder): matching bots leave the lane ahead of it, <halfWidth> yards
+// to either side and up to <ahead> yards long. Without the lane they would only step off the creature itself, which is faster than they are.
+struct AvoidRolling { uint32_t entry; float halfWidth; float ahead; Who who; };
+
+// <aura> drops patches of <patch> under the one who carries it, one a tick (Vaelorian's Chaos Brand and its Fel Fire): the carrier stands
+// still until the aura is gone and leaves the one patch then. Walking out at once lays a trail of fire behind him.
+struct StandWithAura { uint32_t aura; uint32_t patch; };
+
 // While <enemy> is on its tank and its centre stands within <clear> yards of a living <hazard> creature (Grobbulus' poison clouds, which last),
 // that tank walks to a spot <clear> + 4 yards from every such creature, and he follows it out. Without it he stood in his own clouds and every
 // melee bot held off him (the hold for a victim inside a hazard).
@@ -117,12 +139,15 @@ struct Spread { uint32_t enemy; float radius; Who who; float hpMax = 100.0f; flo
 // needVictimIsMe: only when the enemy is attacking this bot - the <needOtherEnemy> creature when one is given, else <enemy>.
 struct Stand { uint32_t enemy; Who who; float x, y, z; float tolerance; bool needVictimIsMe; uint32_t needOtherEnemy; float hpMax = 100.0f; float hpMin = 0.0f;
               uint8_t share = 0;      // share 1 / 2: only the even / odd numbered of the members this rule matches (by guid order), so one rule list can split e.g. the off-tanks between two posts
+                                       // share 3: only the first of them, share 4: all but the first (one bait, the others in the pile)
               uint32_t endEnemy = 0;   // the post ends once this enemy is in the fight (EnemyInFight): a phase's layout that the next phase must not keep
               float maxFromEnemy = 0.0f;      // > 0: the post holds only while the enemy is within this many yards of it (a boss pulled
                                              // somewhere else is fought where he is, not from posts across the room); 0 = always
               bool endAfterEnemy = false;     // endEnemy ends the post only once no <enemy> is left alive in the fight (StandEnded)
-              float fightTolerance = 0.0f; }; // > 0: once endEnemy is in the fight (the post kept by endAfterEnemy), the post holds within
+              float fightTolerance = 0.0f;    // > 0: once endEnemy is in the fight (the post kept by endAfterEnemy), the post holds within
                                              // this many yards instead, and a bot past it walks back to just inside it (room to spread)
+              bool notHolder = false; };      // the tank the enemy is hitting has no such post: its place is the tank spot. Two rules that
+                                             // both claim it send it to and fro, and the enemy's front swings over the raid
 
 // While <enemy> is alive and fighting, a member carrying <aura> stands <distance> yards from the enemy's live position
 // along the fixed world bearing <bearing> (radians) and holds within <tolerance> (Thaddius' Positive / Negative Charge
@@ -139,6 +164,12 @@ struct StandByAura { uint32_t enemy; uint32_t aura; float bearing; float distanc
 constexpr uint32_t kImpendingDoomDispelOrders = 3;
 // maxOrders: at most this many dispel orders per plan for the aura (each cast costs the mana a heal would); 0 = no cap of its own.
 struct Dispel { uint32_t aura; DispelKind kind; bool urgent = false; int hurtBelowPct = 0; uint32_t maxOrders = 0; };
+
+// While one of <enemies> is alive and fighting, up to <healers> of the raid's healers heal the friendly creature <ally> until it is at full health
+// (Minderel's Ala'ro: the fight goes on only once she is healed). The healers left over keep the raid alive.
+// Once <boss> itself fights, the ally is only kept above half health. While one of <holdWhile> is alive she is healed to 85 percent and no
+// further: full health brings the boss in, and these should be dead by then.
+struct HealAlly { std::vector<uint32_t> enemies; uint32_t ally; uint32_t healers; uint32_t boss = 0; std::vector<uint32_t> holdWhile = {}; };
 
 // The group coordinator's crowd control (icon marks, the automatic picks) never holds this enemy in this raid. For an enemy the fight is
 // better off killed than held (Lucifron's Flamewaker Protectors: the mage sheep, the raid loses a target and the Protector's Dominate
@@ -161,7 +192,8 @@ struct CrowdControl { uint32_t enemy; CcKind kind; uint32_t skipIfAura; uint32_t
 // living enemy of that entry is inside the health window (Onyxia's whelps outrank her for the melee in phase 2, not for the casters).
 // A gateEnemy equal to enemy reads the window on that one enemy's own health instead (a Zombie Chow at 5% after Decimate, not a fresh one).
 // The first matching entry per enemy wins, so list the specific ones first. Only unconditional entries feed the synchronized kill focus.
-struct Priority { uint32_t enemy; int value; Who who = Who::Anyone; uint32_t gateEnemy = 0; float hpMax = 100.0f; float hpMin = 0.0f; };
+// gateWithin: > 0: only while <enemy> is within this many yards of the gate enemy; onTank: only while <enemy> is after a tank.
+struct Priority { uint32_t enemy; int value; Who who = Who::Anyone; uint32_t gateEnemy = 0; float hpMax = 100.0f; float hpMin = 0.0f; float gateWithin = 0.0f; bool onTank = false; };
 
 // A boss that cuts its tank's threat on a schedule (Onyxia's Knock Away: -25 percent on its victim). Non-tank damage holds at the
 // remaining share of the tank's threat, so the cut leaves the tank level with the raid and never under it: a ranged bot only needs
@@ -194,7 +226,12 @@ inline bool SpareNow(Spare const& rule, float enemyHpPct, bool gateAlive) { retu
 // last pick, which is right where the other enemies are adds that die with the boss (Gluth's chows), wrong where each is a boss of its own
 // held in its own place (the Four Horsemen: naxx_horsemen r29, at the third mark at 44 s all four horse tanks were sent to take each
 // other's horseman and dragged their own out of the corners; not one taunt was cast in 219 s).
-struct TankSwap { uint32_t enemy; uint32_t debuffAura; uint32_t stacks; uint32_t takerStacks = 0; bool takerFree = false; };
+// <leadMs>: the next tank walks up this long before its own debuff runs out, so it stands at the enemy when it may taunt. For a debuff that
+// outlasts one blow and ends just before the one after it (Kathris: 15 s, a bolt every 8 to 12 s).
+// <lineDeg>: only a tank within this many degrees of the holder's bearing from the enemy takes over (0 = from anywhere), so the enemy does not
+// turn and the raid's places stay right. From <lineStacks> stacks on the holder it may come from anywhere.
+struct TankSwap { uint32_t enemy; uint32_t debuffAura; uint32_t stacks; uint32_t takerStacks = 0; bool takerFree = false; uint32_t leadMs = 0;
+                  float lineDeg = 0.0f; uint32_t lineStacks = 3; };
 
 // While <enemy> is alive and fighting, matching bots stay at least <radius> yards from it (point-blank AoE such as Blast Wave).
 // Do not use Who::Tank / Anyone for melee-range bosses: only bots that do not have to stand next to the enemy.
@@ -328,6 +365,39 @@ inline bool InTankSpot(TankSpot const& rule, uint32_t entry)
     return entry == rule.enemy || std::find(rule.also.begin(), rule.also.end(), entry) != rule.also.end();
 }
 
+// An <enemy> on a healer is the melee's: the <perEnemy> nearest melee DPS within <reach> leave their target and kill it, <most> of them at
+// the same time. Over onlyAttackers and the shield switch.
+// Adds that each hold one player in place and kill it unless they die first (Nythus' Crushing Brambles): a held damage dealer hits its own,
+// the free ones split up over them by distance and by how many are on each already, <crowdYards> of walk for every bot there. The whole
+// raid on one at a time walked more than it hit: 24 s for a wave that kills after 23 s (hy_nythus, 31 Dec 2026).
+// <healerYards>: one that holds a healer counts as that much nearer. <reachable>: a damage dealer leaves out the ones the movement pass has
+// forbidden it (on the far side of a player the raid keeps apart from), and a higher priority of its own goes first.
+struct SplitHeld { uint32_t enemy; float crowdYards = 8.0f; float healerYards = 0.0f; bool reachable = false; };
+// A tank that waits for its turn on <boss> kills an <add> within <reach> yards meanwhile. Not while the boss has no tank, nor once the tank
+// that holds him carries a swap's debuff and this one can take him over: it drops the add at once. While the boss carries one of <chainAuras>
+// it stays <apart> yards from the tank that holds him, on the way too. Every other <add> is forbidden to the tanks.
+struct IdleTankAdd { uint32_t boss; uint32_t add; float reach; float apart = 0.0f; std::vector<uint32_t> chainAuras; };
+struct PeelHealers { uint32_t enemy; uint32_t perEnemy; uint32_t most; float reach; };
+
+// <enemies> fight together and share their health: the kill focus leaves the one that carries <aura> (it takes far less damage) for one
+// that does not. last: only when nothing else is left (the one the second tank holds apart).
+// weakAura: while one carries it (Baelin's stun, 25% more damage taken) the raid goes there first.
+// hazard: a ground area one of <enemies> lays; while one stands within <hazardReach> of its middle the melee cannot reach it, so the focus goes
+// to another one of the pile.
+// opener: the focus of the first seconds, above <openerHpMin> percent health: one that stands and casts does not run after a bot that got
+// over the tank before he had his lead. Below that she comes after the others, like one in the hazard: she stands within its thrower's range.
+struct ShieldSwitch { std::vector<uint32_t> enemies; uint32_t aura; uint32_t last = 0; uint32_t weakAura = 0; uint32_t hazard = 0; float hazardReach = 8.0f; uint32_t opener = 0; float openerHpMin = 94.0f; };
+
+// Several bosses that must stand apart: the main tank holds every one of <mainBosses> at (mainX, mainY), the next tank <offBoss> at
+// (offX, offY), from the pull on. Neither touches the other's, and adds only when they are on him or within <addYards>: a tank that runs
+// after an add drags its boss along. Off while fewer than two tanks live.
+// pileHazard: a ground area of one of the bosses (its spell, an area trigger). When it lies on the main bosses, their tank takes them out of
+// it and holds them at the new place until the next one.
+// offOut: her tank first walks out to (offOutX, offOutY), beyond his place, and then back to it, so that <offBoss> ends up on his far side from
+// the raid (0, 0: straight to his place). For a boss whose reach must not touch the raid while the healers still reach her tank.
+// A third tank keeps off the bosses, takes the adds, and waits at (addX, addY) while none is up (0, 0: no place of his own).
+struct SplitTanks { std::vector<uint32_t> mainBosses; float mainX, mainY; uint32_t offBoss; float offX, offY; float addYards; float addX = 0.0f, addY = 0.0f; uint32_t pileHazard = 0; float offOutX = 0.0f, offOutY = 0.0f; };
+
 // While <enemy> is alive and fighting, matching bots stand in the sector behind it: <halfAngleDeg> either side of the line
 // straight behind where it faces, between <minDist> and <maxDist> yards. A bot outside walks to the nearest such spot on its
 // own side. Pair with FaceAway so the tank decides which way "behind" is.
@@ -337,7 +407,21 @@ inline bool InTankSpot(TankSpot const& rule, uint32_t entry)
 // one rise as Bone Constructs under 20%). The boss is forbidden to those tanks while they guard. The window ends where the rise begins.
 struct GuardRise { uint32_t boss; uint32_t bones; float hpMax; float hpMin; float reach = 10.0f; };
 
-struct StandBehind { uint32_t enemy; Who who; float minDist; float maxDist; float halfAngleDeg; float hpMax = 100.0f; float hpMin = 0.0f; };
+// The tank that holds <enemy> and stands nearer than <minDist> to its centre steps back to <standDist>, straight out from it. For a boss whose blows
+// splash round his victim: a tank pushed on top of him puts the melee on his far side inside the splash (Tracker Stillwind's wind, 30 Dec 2026).
+// patch: area triggers of this spell (<patchRadius> y) must cover neither the tank nor the place opposite it, where the melee stand: the tank
+// walks round the enemy until both are free, and the enemy turns with it.
+struct TankGap { uint32_t enemy; float minDist; float standDist; uint32_t patch = 0; float patchRadius = 0.0f;
+                 // > 0: the holder brings the enemy back within this many yards of (homeX, homeY) when a charge has left him further off
+                 float homeRadius = 0.0f; float homeX = 0.0f, homeY = 0.0f;
+                 // > 0: at the pull everybody but the tanks waits, neither attacking nor taking its place, until a tank holds the enemy there (at
+                 // most this long)
+                 uint32_t gatherMs = 0; };
+
+// front: the sector before the enemy instead (a waiting tank far out on the line of the holding one). stepMs: the least time between two steps.
+struct StandBehind { uint32_t enemy; Who who; float minDist; float maxDist; float halfAngleDeg; float hpMax = 100.0f; float hpMin = 0.0f; bool front = false; uint32_t stepMs = 4000;
+                     float circleMargin = 1.0f;      // how far outside every hazard circle the place has to be
+                     bool freeForAdds = false; };    // no such place for a bot that is after another enemy (a web to cut open away from the boss)
 
 // While <enemy> is alive and fighting (in the hp window), matching bots stand on its flank: <halfAngleDeg> either side of the line
 // <centerDeg> off where it faces, on the side they are already on, between <minDist> and <maxDist> yards. For a boss that hits the
@@ -349,7 +433,7 @@ struct StandFlank { uint32_t enemy; Who who; float minDist; float maxDist; float
 
 // A resistance potion a matching bot drinks when <enemy> is engaged, without the global Playerbot.Raid.ResistPotions switch (Ragnaros'
 // Elemental Fire: 2400 a tick on the tank, five tank deaths in three minutes, MC 2026-10-12). The kit stocks it (Classic::RaidConsumable::combat).
-// Only Who::Tank and Who::Anyone are read.
+// Only Who::Tank, Who::NonTank, Who::NonHealer and Who::Anyone are read.
 struct ResistPotion { uint32_t enemy; uint32_t item; Who who; };
 
 // A member that gains <aura> in this raid drinks <item> at once, whoever it is and whatever the boss order says: the aura is a hit that
@@ -372,9 +456,15 @@ struct RaidRules
     std::vector<AvoidEnemyAura> avoidEnemyAura;
     std::vector<AvoidCarrier> avoidCarrier;
     std::vector<CarrierRun> carrierRun;
+    std::vector<MeetRunner> meetRunner;
     std::vector<AvoidGroundEffect> avoidGroundEffect;
     std::vector<AvoidGameObject> avoidGameObject;
     std::vector<AvoidCreature> avoidCreature;
+    std::vector<AvoidAreaTrigger> avoidAreaTrigger;
+    std::vector<AvoidRolling> avoidRolling;
+    std::vector<StandWithAura> standWithAura;
+    // Bosses that stand by and join the fight by themselves (the Time-Lost Battalion): walking up to one wakes nobody, so it is no resting pack.
+    std::vector<uint32_t> standsBy;
     std::vector<DragOut> dragOut;
     std::vector<AvoidFrontal> avoidFrontal;
     std::vector<Spread> spread;
@@ -383,8 +473,10 @@ struct RaidRules
     std::vector<StandByAura> standByAura;
     std::vector<Dispel> dispel;
     std::vector<PurgeEnemy> purge;
+    std::vector<HealAlly> healAlly;
     std::vector<CrowdControl> crowdControl;
     std::vector<NoControl> noControl;
+    std::vector<uint32_t> sharedPool;
     std::vector<Priority> priority;
     std::vector<NoAoe> noAoe;
     std::vector<Spare> spare;
@@ -405,7 +497,13 @@ struct RaidRules
     std::vector<FaceAway> faceAway;
     std::vector<LeadAway> leadAway;
     std::vector<TankSpot> tankSpot;
+    std::vector<ShieldSwitch> shieldSwitch;
+    std::vector<PeelHealers> peelHealers;
+    std::vector<SplitHeld> splitHeld;
+    std::vector<IdleTankAdd> idleTankAdds;
+    std::vector<SplitTanks> splitTanks;
     std::vector<StandBehind> standBehind;
+    std::vector<TankGap> tankGap;
     std::vector<GuardRise> guardRise;
     // While any of these enemies is alive and in the fight, every live tank is on the raid's tank roster (PveGroupCoordinator): an
     // encounter that sends tanked adds the whole time (Kel'Thuzad's Abominations, each with a Mortal Wound swap) cannot wait for the
@@ -436,6 +534,7 @@ struct RaidRules
     // any farther one, whatever the priority, and leaves a far one it is on for a near one: adds that keep walking in from all sides, where
     // the top priority is most often a fresh one at the far wall (Kel'Thuzad's Soldiers from the alcoves).
     std::vector<uint32_t> rangedNearFirst;
+    std::vector<SelfPlayRule> selfPlay;   // bosses the raid plays on its own after the pull (SelfPlay.h)
 };
 
 // How long the corridor of a cast breath stays open from the first sighting of the cast. Onyxia's damage is one instant at the end of the 5 s cast
@@ -493,6 +592,9 @@ size_t InterruptOrder(uint32_t mapId, uint32_t spell);
 // True when the map's rules list <entry> as an add the tanks do not hold (Firelord's Lava Spawns): the tank assignment gives a
 // tank such a mob only when no other engaged mob is free, and the tank roster does not grow for it.
 bool NoTank(uint32_t mapId, uint32_t entry);
+
+// RaidRules::sharedPool: <entry> is one of several bosses with one health pool, so a dot on each of them counts in full.
+bool SharesPool(uint32_t mapId, uint32_t entry);
 
 // True when the map's rules list <entry> as an add whose hits take a full tank to a quarter (burstTank): the tank pre-heal treats
 // one on the tank as a boss and keeps a heal going on it whoever else is hurt. Static data, safe on the bot worker threads.

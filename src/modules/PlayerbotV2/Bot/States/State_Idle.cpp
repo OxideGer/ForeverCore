@@ -3309,6 +3309,7 @@ static bool InRuledFrontalCone(BotSnapshotView const& s, float px, float py)
 // (player 1.5y), so the margin covers that plus 0.5y of slack.
 constexpr float kHazardMargin  = 2.0f;
 constexpr float kHazardExitPad = 1.5f;
+constexpr int64 kHazardFinishCastMs = 400;   // a cast this close to its end is finished before the step
 constexpr float kHazardMaxStep = 25.0f;   // a step-out, never a trek
 
 // RaidApproach probe-pacing keys (2s lockout, per bot). 0 / 1 are the
@@ -4560,6 +4561,20 @@ bool RaidHazardStepOut(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView co
     if (traps_only && in->source != GroundHazardSource::GoTrap) return false;
     const uint32 now_ms = s.published_at_ms();
 
+    // Patches the raid rules know (Raid::RaidRules): the raid brain walks the raid out of them. Two rules at once pulled the bots back and
+    // forth in the fire, this one toward the tank and with that along its trail. The carrier of the aura that drops them stands still.
+    if (Raid::RaidRules const* rules = s.is_in_raid() ? Raid::RulesForMap(s.map_id()) : nullptr)
+    {
+        for (Raid::StandWithAura const& rule : rules->standWithAura)
+            if (rule.patch == in->spell_id)
+                if (Player* self = ObjectAccessor::FindConnectedPlayer(s.raw().guid); self && self->HasAura(rule.aura))
+                    return false;
+        if (ai.effective_role(s) != Role::Tank)
+            for (Raid::AvoidAreaTrigger const& rule : rules->avoidAreaTrigger)
+                if (rule.spell == in->spell_id)
+                    return false;
+    }
+
     if (ai.effective_role(s) == Role::Tank)
     {
         PveOrder const& tpo = s.raw().pve_order;
@@ -4587,6 +4602,12 @@ bool RaidHazardStepOut(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView co
     }
     if (ai.action_recently_tried(BotAI::ActionKind::RaidApproach, kRaidProbeKeyHazard, now_ms))
         return false;
+    // A cast in its last moments is let through, the bot goes right after it.
+    if (s.is_casting() && s.current_cast_remaining().count() > 0 && s.current_cast_remaining().count() <= kHazardFinishCastMs)
+    {
+        ai.set_last_rule_fired("raid:hazard_after_cast");
+        return true;
+    }
     ai.note_action_retry(BotAI::ActionKind::RaidApproach, kRaidProbeKeyHazard, now_ms);
 
     // Preferred side: the anchor tank, else the group centroid, else away.
@@ -4678,6 +4699,10 @@ bool RaidHazardStepOut(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView co
         if (RaidPointBlocked(s, end.x, end.y, end.z, kHazardMargin + 0.5f)) { ++blocked; continue; }
         if (RaidPointInUnpulledReach(s, end.x, end.y, end.z)) { ++idle_reach; continue; }   // nor into an idle pack's reach
         if (DungeonStepRefused(s, ai, end.x, end.y, end.z, now_ms)) { ++refused_end; continue; }
+        // The core refuses a move while the bot casts, and the next try came 2 s later, in the middle of the next cast: the healers and
+        // casters stood in Hurricane 1289129 for its whole time (hy_council cou14, 31 Dec 2026: 14 bots, up to eight "leaves" each, none moved).
+        if (s.is_casting())
+            emit.cancel_cast();
         if (!emit.move_to(end.x, end.y, end.z, /*run*/ true)) { ++move_refused; continue; }
         ai.note_move_commit(s.map_id(), end.x, end.y, end.z, now_ms);
         ai.set_last_rule_fired("raid:hazard_step_out");

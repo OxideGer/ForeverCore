@@ -22,11 +22,13 @@
 #include "RaidIncoming.h"
 #include "RaidManaLedger.h"
 #include "RaidRoster.h"
+#include "SelfPlayPull.h"
 #include "ShieldRules.h"
 #include "../../Fleet/BotPopulationManager.h"
 #include "../../Fleet/OwnerRegistry.h"
 #include "../BossCheck.h"
 #include "../BotRegistry.h"
+#include "../MeleeReach.h"
 #include "../ClassTables.h"
 #include "../ThreatLimits.h"
 #include "../Dungeon/PveGroupCoordinator.h"
@@ -37,6 +39,7 @@
 #include "../../Threading/SnapshotPublisher.h"
 #include "../../Util/ConfigReader.h"
 
+#include "AreaTrigger.h"
 #include "Chat.h"
 #include "Creature.h"
 #include "TemporarySummon.h"
@@ -63,12 +66,15 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellFamily.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
 #include "WorldSession.h"
 
+#include <limits>
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <cstring>
 #include <list>
@@ -234,7 +240,158 @@ bool Ready(Player* p, uint32_t spellId, Unit* target, bool hostile)
     return target->IsWithinLOSInMap(p, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2);
 }
 
+// A tank that may take the enemy over (TankSwap): it carries no more of the debuff than the rule lets a taker carry.
+bool CleanForSwap(Player* p, TankSwap const& rule)
+{
+    return Stacks(p, rule.debuffAura) <= rule.takerStacks;
+}
+
+// The same, or its debuff runs out within the rule's leadMs: it walks up already.
+bool NearlyCleanForSwap(Player* p, TankSwap const& rule)
+{
+    if (CleanForSwap(p, rule))
+        return true;
+    Aura const* a = p->GetAura(rule.debuffAura);
+    return rule.leadMs && a && a->GetDuration() >= 0 && uint32_t(a->GetDuration()) <= rule.leadMs;
+}
+
+// TankSwap::lineDeg: the taker stands on the holder's side of the enemy.
+bool OnSwapLine(Player* taker, Player* holder, Unit* enemy, TankSwap const& rule)
+{
+    if (rule.lineDeg <= 0.0f || Stacks(holder, rule.debuffAura) >= rule.lineStacks)
+        return true;
+    float const a = std::atan2(taker->GetPositionY() - enemy->GetPositionY(), taker->GetPositionX() - enemy->GetPositionX());
+    float const b = std::atan2(holder->GetPositionY() - enemy->GetPositionY(), holder->GetPositionX() - enemy->GetPositionX());
+    return std::fabs(std::remainder(a - b, 2.0f * float(M_PI))) <= rule.lineDeg * (float(M_PI) / 180.0f);
+}
+
+// The add a waiting tank kills until its turn on the boss comes (RaidRules::idleTankAdds); null: none, it waits at its place.
+Unit* IdleTankAddFor(Plan const& plan, Member const& m)
+{
+    if (!m.tank || !m.bot || !m.p->IsAlive() || m.p->HasUnitState(UNIT_STATE_STUNNED))
+        return nullptr;
+    for (IdleTankAdd const& rule : plan.rules->idleTankAdds)
+        for (Unit* boss : plan.enemies)
+        {
+            if (boss->GetEntry() != rule.boss || !boss->IsAlive())
+                continue;
+            Unit* const held = boss->GetVictim();
+            Player* const holder = held ? held->ToPlayer() : nullptr;
+            if (!holder || holder == m.p || std::none_of(plan.members.begin(), plan.members.end(), [&](Member const& t) { return t.tank && t.p == holder; }))
+                return nullptr;
+            for (TankSwap const& swap : plan.rules->tankSwap)
+                if (swap.enemy == rule.boss && Stacks(holder, swap.debuffAura) >= std::max<uint32_t>(swap.stacks, 1u) && NearlyCleanForSwap(m.p, swap))
+                    return nullptr;
+            bool const chain = std::any_of(rule.chainAuras.begin(), rule.chainAuras.end(), [&](uint32_t aura) { return boss->HasAura(aura); });
+            Unit* best = nullptr;
+            float bestCost = 0.0f;
+            for (Unit* add : plan.enemies)
+            {
+                if (add->GetEntry() != rule.add || !add->IsAlive())
+                    continue;
+                float const d = m.p->GetExactDist2d(add);
+                if (d > rule.reach || (chain && SegmentDist2D(m.p->GetPositionX(), m.p->GetPositionY(), add->GetPositionX(), add->GetPositionY(),
+                                                              holder->GetPositionX(), holder->GetPositionY()) < rule.apart))
+                    continue;
+                float const cost = d - (m.p->GetVictim() == add ? 15.0f : 0.0f);
+                if (!best || cost < bestCost)
+                {
+                    best = add;
+                    bestCost = cost;
+                }
+            }
+            return best;
+        }
+    return nullptr;
+}
+
+// A taunt with melee range is refused at a distance Ready() still accepts (it adds a flat 5 y to both hit boxes, melee range is 1.3 y). The
+// refused cast is not tried again for a second or two, and the next blow came first (Kathris, 31 Dec 2026).
+bool MeleeSpell(SpellInfo const* info)
+{
+    return info && info->RangeEntry && (info->RangeEntry->Flags & SPELL_RANGE_MELEE);
+}
+
 bool Busy(Player* p) { return p->IsNonMeleeSpellCast(false); }
+
+// A dead tank in a boss fight: the nearest druid whose Rebirth is ready walks up to it and stays until the cast is out (the rotation casts it,
+// ClassicHeal::RebirthTarget). Its place behind the boss can be 40 y and more from the corpse (beta, 1 Jan 2027: a druid 42 to 50 y off for
+// the rest of the fight). Bounded per corpse: a cast that never comes does not keep the druid from its healing.
+Ranks const kRebirth = { 20484, 20739, 20742, 20747, 20748 };
+constexpr float kRebirthReach = 26.0f;            // the rotation takes corpses within 28 y
+constexpr uint32_t kRebirthWalkMs = 20000;
+
+uint32_t RebirthReady(Member const& m)
+{
+    if (!m.bot || m.tank || m.p->GetClass() != CLASS_DRUID)
+        return 0;
+    uint32_t const id = KnownRank(m.p, kRebirth);
+    SpellInfo const* info = id ? sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE) : nullptr;
+    if (!info || !m.p->GetSpellHistory()->IsReady(info))
+        return 0;
+    for (SpellPowerCost const& cost : info->CalcPowerCost(m.p, info->GetSchoolMask()))
+        if (cost.Power == POWER_MANA && m.p->GetPower(POWER_MANA) < cost.Amount)
+            return 0;
+    return id;
+}
+
+bool RebirthWalk(Plan const& plan, Member const& self, std::vector<Circle> const& circles, uint32_t now, RaidOrder& out)
+{
+    if (!RebirthReady(self))
+        return false;
+    InstanceScript const* script = self.p->GetInstanceScript();
+    if (!script || !script->IsEncounterInProgress())
+        return false;
+    std::vector<Player const*> used;
+    Player* corpse = nullptr;
+    for (Player* dead : plan.deadTanks)
+    {
+        Player const* best = nullptr;
+        for (Member const& m : plan.members)
+            if (RebirthReady(m) && std::find(used.begin(), used.end(), m.p) == used.end() &&
+                (!best || m.p->GetExactDist2d(dead) < best->GetExactDist2d(dead)))
+                best = m.p;
+        if (!best)
+            return false;
+        if (best == self.p)
+        {
+            corpse = dead;
+            break;
+        }
+        used.push_back(best);
+    }
+    if (!corpse)
+        return false;
+    struct Walk { uint64_t corpse = 0; uint32_t since = 0, last = 0; };
+    static std::unordered_map<uint64_t, Walk> walks;
+    Walk& w = walks[self.p->GetGUID().GetCounter()];
+    bool const fresh = w.corpse != corpse->GetGUID().GetCounter() || now - w.last > 30000u;
+    if (fresh)
+        w = { corpse->GetGUID().GetCounter(), now, now };
+    w.last = now;
+    if (now - w.since > kRebirthWalkMs)
+        return false;
+    float const d = self.p->GetExactDist2d(corpse);
+    if (fresh)
+        TC_LOG_INFO("playerbot.v2.raid", "[raid_rebirth] {} goes for the dead tank {}, {:.0f} y away", self.p->GetName(), corpse->GetName(), d);
+    if (d <= kRebirthReach && self.p->IsWithinLOSInMap(corpse))
+    {
+        out.at_post = true;
+        return true;
+    }
+    float const base = std::atan2(self.p->GetPositionY() - corpse->GetPositionY(), self.p->GetPositionX() - corpse->GetPositionX());
+    for (float dist : { 23.0f, 16.0f, 9.0f })
+        for (float turn : { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f })
+        {
+            float const x = corpse->GetPositionX() + dist * std::cos(base + turn), y = corpse->GetPositionY() + dist * std::sin(base + turn);
+            float z = 0.0f;
+            if ((!circles.empty() && InsideAny(circles, x, y, 1.0f)) || !Usable(self.p, x, y, corpse->GetPositionZ(), z, /*urgent*/ true))
+                continue;
+            SetMove(out, x, y, z, "dead tank");
+            return true;
+        }
+    return false;
+}
 
 // ---------------------------------------------------------------------------
 // Members and enemies
@@ -248,15 +405,40 @@ bool Matches(Who who, Member const& m, Player* mainTank)
         case Who::MainTank: return m.p == mainTank;
         case Who::OffTank:  return m.tank && m.p != mainTank;
         case Who::NonTank:  return !m.tank;
+        case Who::NonHealer: return !m.healer;
         case Who::Melee:    return !m.tank && !m.healer && !m.ranged;
         case Who::Ranged:   return !m.tank && !m.healer && m.ranged;
         case Who::Healer:   return m.healer;
         case Who::ManaUser: return m.mana;
         case Who::Caster:   return !m.tank && !m.healer && m.ranged && m.p->GetClass() != CLASS_HUNTER;
+        case Who::Hunter:   return !m.tank && !m.healer && m.p->GetClass() == CLASS_HUNTER;
         case Who::Physical: return !m.tank && !m.healer && (!m.ranged || m.p->GetClass() == CLASS_HUNTER);
         case Who::AoeShare: return !m.tank && !m.healer && m.ranged && m.p->GetClass() != CLASS_HUNTER && (m.p->GetGUID().GetCounter() & 1) == 0;
     }
     return false;
+}
+
+// Starsong stands and casts: her tank walked to his spot and back to her for 180 of 242 s and hit next to nothing (cou16, 31 Dec 2026).
+constexpr float kSplitFarEnough = 27.0f;
+
+// Taunt (355) or Growl (6795).
+bool HasTaunt(Player const* p) { return p->HasSpell(355) || p->HasSpell(6795); }
+
+// The two tanks of a SplitTanks rule: the living main tank (else the first living one) and the next living tank, one with a
+// taunt before one without (a paladin): he has to fetch his boss back. Members are sorted by guid.
+std::pair<Player*, Player*> SplitPair(Plan const& plan)
+{
+    Player* first = plan.mainTank && plan.mainTank->IsAlive() ? plan.mainTank : nullptr;
+    Player* second = nullptr;
+    for (Member const& m : plan.members)
+        if (m.tank && m.p->IsAlive() && m.p != first)
+        {
+            if (!first)
+                first = m.p;
+            else if (!second || (!HasTaunt(second) && HasTaunt(m.p)))
+                second = m.p;
+        }
+    return { first, second };
 }
 
 // A creature no taunt reaches: CREATURE_FLAG_EXTRA_NO_TAUNT (Creature.cpp makes it immune to the taunt aura and the "attack me" effect),
@@ -278,12 +460,19 @@ bool InPhase(Unit const* enemy, float hpMax, float hpMin)
     return pct <= hpMax && pct >= hpMin;
 }
 
+// In flight. A rooted creature with gravity off stands on its spot, it does not fly: Nythus the Dreambound (Hyjal Summit) is made that
+// way, and read as flying he had no frontal cone for the raid and was forbidden to its tanks.
+bool Flies(Unit const* enemy)
+{
+    return enemy->IsFlying() && !enemy->HasUnitMovementFlag(MOVEMENTFLAG_ROOT);
+}
+
 // An enemy up in the air has no ground cone: flying (Onyxia's phase 2) or hovering (Sapphiron's air phase, where he only breathes and
 // throws Icebolts). naxx_sapphiron r27: the arc guard dropped three bots' walks to an ice block as crossing his Cleave arc while he hovered,
 // and two of them died to the Frost Breath where they stood.
 bool Airborne(Unit const* enemy)
 {
-    return enemy->IsFlying() || enemy->IsHovering();
+    return Flies(enemy) || (enemy->IsHovering() && !enemy->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
 }
 
 float Dist2D(float ax, float ay, float bx, float by) { return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
@@ -383,6 +572,12 @@ void SetIdleHostiles(Plan const& plan, Player* ref)
         // there to the fourth mark at 55 s.
         if (plan.rules && std::any_of(plan.rules->avoidCreature.begin(), plan.rules->avoidCreature.end(),
                                       [&](AvoidCreature const& a) { return a.entry == creature->GetEntry(); }))
+            continue;
+        if (plan.rules && std::any_of(plan.rules->avoidRolling.begin(), plan.rules->avoidRolling.end(),
+                                      [&](AvoidRolling const& a) { return a.entry == creature->GetEntry(); }))
+            continue;
+        if (plan.rules && !plan.enemies.empty() &&
+            std::find(plan.rules->standsBy.begin(), plan.rules->standsBy.end(), creature->GetEntry()) != plan.rules->standsBy.end())
             continue;
         float const reach = IdleAggroReach(creature, ref);
         if (reach > 0.0f && g_idleHostiles.size() < kIdleHostileCap)
@@ -676,6 +871,13 @@ void ApplyKeepOut(Plan const& plan, Member const& self, std::vector<Circle> cons
 }
 
 AvoidFrontal const* FrontRule(RaidRules const& rules, Plan const& plan, Member const& self, Unit const* enemy);
+
+// Whether a cone rule applies to <self>. An OffTank cone means every tank that does not hold this enemy now, the raid's main tank
+// included: after a tank swap the holder stays in front and the other one leaves (Nythus' Breath of Decay).
+bool ConeFor(AvoidFrontal const& rule, Plan const& plan, Member const& self, Unit const* enemy)
+{
+    return rule.who == Who::OffTank ? self.tank && enemy->GetVictim() != self.p : Matches(rule.who, self, plan.mainTank);
+}
 
 // No raid move walks through the front arc of an enemy with a cone rule (Onyxia's Flame Breath, 120 degrees): a bot back from a fear stands
 // anywhere, and the straight walk to a slot, a post or a target may run through the breath (all eight deaths of a 405 s kill
@@ -1263,6 +1465,21 @@ std::vector<Circle> HazardsFor(Plan const& plan, Member const& self, uint32_t no
                 auto const seen = g_auraCircleSeen.find(key);
                 if (seen != g_auraCircleSeen.end() && now - seen->second <= kAuraCircleTailMs)
                 {
+                    if (rule.roundVictim)
+                    {
+                        if (Unit const* held = enemy->GetVictim(); held && held != bot)
+                        {
+                            circles.push_back({ held->GetPositionX(), held->GetPositionY(), rule.radius });
+                            circles.back().keepsApart = true;
+                        }
+                        continue;
+                    }
+                    if (rule.standsStill && seen->second != now)
+                    {
+                        if (auto const at = g_auraCircleOrigin.find(key); at != g_auraCircleOrigin.end())
+                            circles.push_back({ at->second.x, at->second.y, rule.radius });
+                        continue;
+                    }
                     circles.push_back({ enemy->GetPositionX(), enemy->GetPositionY(), rule.radius });
                     auto origin = g_auraCircleOrigin.find(key);
                     if (origin != g_auraCircleOrigin.end())
@@ -1328,6 +1545,33 @@ std::vector<Circle> HazardsFor(Plan const& plan, Member const& self, uint32_t no
                 if (creature->IsAlive() != rule.corpse && circles.size() < 64)
                     circles.push_back({ creature->GetPositionX(), creature->GetPositionY(), rule.radius });
         }
+    for (AvoidRolling const& rule : rules.avoidRolling)
+        if (Matches(rule.who, self, plan.mainTank))
+        {
+            std::list<Creature*> creatures;
+            bot->GetCreatureListWithEntryInGrid(creatures, rule.entry, 60.0f);
+            for (Creature* creature : creatures)
+            {
+                if (!creature->IsAlive() || creature->movespline->Finalized())
+                    continue;
+                float const cs = std::cos(creature->GetOrientation()), sn = std::sin(creature->GetOrientation());
+                float const step = std::max(rule.halfWidth * 0.8f, 2.0f);
+                for (float d = 0.0f; d <= rule.ahead && circles.size() < 64; d += step)
+                    circles.push_back({ creature->GetPositionX() + d * cs, creature->GetPositionY() + d * sn, rule.halfWidth });
+            }
+        }
+    auto standsIn = [&](uint32_t patch)
+    {
+        return std::any_of(rules.standWithAura.begin(), rules.standWithAura.end(),
+                           [&](StandWithAura const& a) { return a.patch == patch && bot->HasAura(a.aura); });
+    };
+    for (AvoidAreaTrigger const& rule : rules.avoidAreaTrigger)
+        if (Matches(rule.who, self, plan.mainTank) && !standsIn(rule.spell))
+            for (Unit* enemy : plan.enemies)
+                if (enemy->GetEntry() == rule.enemy)
+                    for (AreaTrigger const* patch : enemy->GetAreaTriggers(rule.spell))
+                        if (circles.size() < 64 && bot->GetExactDist2d(patch) < 40.0f)
+                            circles.push_back({ patch->GetPositionX(), patch->GetPositionY(), rule.radius });
     // A bot that holds a charmed creature, or is casting the charm, keeps its channel: walking off breaks it (Razuvious' understudies,
     // whose priests cannot leave his Disrupting Shout's reach).
     auto possessing = [bot](CurrentSpellTypes type)
@@ -1336,13 +1580,30 @@ std::vector<Circle> HazardsFor(Plan const& plan, Member const& self, uint32_t no
         return cast && cast->GetSpellInfo() && cast->GetSpellInfo()->HasAura(SPELL_AURA_MOD_POSSESS);
     };
     bool const holdsCharm = bot->GetCharmed() || possessing(CURRENT_GENERIC_SPELL) || possessing(CURRENT_CHANNELED_SPELL);
+    // Who::OffTank: every tank that does not hold the enemy now, the raid's main tank after a swap too (as ConeFor). The one that is to
+    // take it over next comes in: the holder carries the swap's debuff and this bot does not.
+    auto keepsAway = [&](AvoidEnemy const& rule, Unit* enemy)
+    {
+        if (rule.who != Who::OffTank)
+            return Matches(rule.who, self, plan.mainTank);
+        if (!self.tank)
+            return false;
+        Unit* const holder = enemy->GetVictim();
+        if (!holder)
+            return true;
+        return std::none_of(rules.tankSwap.begin(), rules.tankSwap.end(), [&](TankSwap const& swap)
+        {
+            return swap.enemy == rule.enemy && NearlyCleanForSwap(bot, swap) &&
+                Stacks(holder, swap.debuffAura) >= swap.stacks;
+        });
+    };
     for (AvoidEnemy const& rule : rules.avoidEnemy)
-        if (Matches(rule.who, self, plan.mainTank) && !holdsCharm)
+        if (!holdsCharm)
             for (Unit* enemy : plan.enemies)
                 // Spacing from an enemy that hits someone else. One that is hitting this bot cannot be outrun: running
                 // only drags it through the raid and into the next pack (MC 2026-10-06, loose Molten Giants chased their
                 // casters across the room). The bot stays for a tank's taunt instead.
-                if (enemy->GetEntry() == rule.enemy && enemy->GetVictim() != bot && InPhase(enemy, rule.hpMax, rule.hpMin))
+                if (enemy->GetEntry() == rule.enemy && enemy->GetVictim() != bot && InPhase(enemy, rule.hpMax, rule.hpMin) && keepsAway(rule, enemy))
                     circles.push_back({ enemy->GetPositionX(), enemy->GetPositionY(), rule.radius });
     for (AvoidOnStacks const& rule : rules.avoidOnStacks)
         if (Matches(rule.who, self, plan.mainTank))
@@ -1483,11 +1744,11 @@ Brain::MoveContext BuildMoveContext(Plan const& plan, Member const& self, std::v
     constexpr float kApexGap = 4.0f;
     for (AvoidFrontal const& rule : plan.rules->avoidFrontal)
     {
-        if (!Matches(rule.who, self, plan.mainTank))
-            continue;
         float const s = std::sin(std::min(ConeEdgeDeg(rule), 89.0f) * (float(M_PI) / 180.0f));
         for (Unit* enemy : plan.enemies)
         {
+            if (!ConeFor(rule, plan, self, enemy))
+                continue;
             // A flying enemy has no ground cone (Onyxia's phase 2: she circles the cave and turns every waypoint).
             if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || Airborne(enemy) || !InPhase(enemy, rule.hpMax, rule.hpMin))
                 continue;
@@ -1509,6 +1770,10 @@ Brain::MoveContext BuildMoveContext(Plan const& plan, Member const& self, std::v
                 d = d * (1.0f - s) / (1.0f + s);
                 r = d * s;
             }
+            // A tank that does not hold him has no business in the tip of the cone either: it walked to an add beside the main tank there
+            // and the next cone killed both (Bandalar, 30 Dec 2026).
+            if (rule.who == Who::OffTank && Services::Config().raid_self_play() && self.p->GetVictim() != enemy)
+                ctx.circles.push_back({ enemy->GetPositionX() + cx * 3.2f, enemy->GetPositionY() + cy * 3.2f, 3.0f });
         }
     }
 
@@ -2079,7 +2344,7 @@ bool InAnyLiveCone(RaidRules const& rules, Plan const& plan, Member const& self,
 {
     for (AvoidFrontal const& rule : rules.avoidFrontal)
     {
-        if (rule.enemy != enemy->GetEntry() || !Matches(rule.who, self, plan.mainTank) || !InPhase(enemy, rule.hpMax, rule.hpMin))
+        if (rule.enemy != enemy->GetEntry() || !ConeFor(rule, plan, self, enemy) || !InPhase(enemy, rule.hpMax, rule.hpMin))
             continue;
         if (Dist2D(x, y, enemy->GetPositionX(), enemy->GetPositionY()) > rule.radius)
             continue;
@@ -2095,7 +2360,7 @@ bool InAnyLiveCone(RaidRules const& rules, Plan const& plan, Member const& self,
 AvoidFrontal const* FrontRule(RaidRules const& rules, Plan const& plan, Member const& self, Unit const* enemy)
 {
     for (AvoidFrontal const& rule : rules.avoidFrontal)
-        if (rule.enemy == enemy->GetEntry() && rule.facingOffsetDeg == 0.0f && Matches(rule.who, self, plan.mainTank) &&
+        if (rule.enemy == enemy->GetEntry() && rule.facingOffsetDeg == 0.0f && ConeFor(rule, plan, self, enemy) &&
             InPhase(enemy, rule.hpMax, rule.hpMin))
             return &rule;
     return nullptr;
@@ -2817,8 +3082,54 @@ SightSpot HealerSightSpot(Plan const& plan, Stand const& rule, std::vector<Circl
     return Dist2D(bx, by, lock.x, lock.y) <= kSightSpotArrive ? SightSpot::Here : SightSpot::Walk;
 }
 
+// TankGap::gatherMs: the enemy is still on its way to the middle after the pull. Over for good once a tank has held it there for 2 s; an enemy not
+// asked about for 10 s starts anew (the next try).
+Unit* GatheringEnemy(Plan const& plan, uint32_t now, uint32_t* sinceMs = nullptr)
+{
+    struct Gather { uint32_t since = 0, asked = 0, heldAt = 0; bool done = false; };
+    static std::unordered_map<ObjectGuid, Gather> state;
+    for (TankGap const& rule : plan.rules->tankGap)
+        if (rule.gatherMs)
+            for (Unit* enemy : plan.enemies)
+            {
+                if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive())
+                    continue;
+                Gather& g = state[enemy->GetGUID()];
+                if (!g.since || now - g.asked > 10000u)
+                    g = { now, now, 0, false };
+                g.asked = now;
+                if (g.done)
+                    continue;
+                bool const held = Dist2D(enemy->GetPositionX(), enemy->GetPositionY(), rule.homeX, rule.homeY) <= rule.homeRadius &&
+                    std::any_of(plan.members.begin(), plan.members.end(), [&](Member const& m) { return m.tank && m.p == enemy->GetVictim(); });
+                if (!held)
+                    g.heldAt = 0;
+                else if (!g.heldAt)
+                    g.heldAt = now;
+                if ((g.heldAt && now - g.heldAt >= 2000u) || now - g.since > rule.gatherMs)
+                {
+                    g.done = true;
+                    TC_LOG_INFO("playerbot.v2.raid", "[raid_gather] {} {} after {} ms: the raid takes its places", enemy->GetName(),
+                        g.heldAt ? "stands in the middle" : "is not in the middle", now - g.since);
+                    continue;
+                }
+                if (sinceMs)
+                    *sinceMs = now - g.since;
+                return enemy;
+            }
+    return nullptr;
+}
+
+// He stands and casts at the pull and only walks after a kick (hy_wildking wk23: 18 s on the spot without one). The tank gets this long to make
+// him its own first; a kick in the first second had him run after the shaman who gave it (wk22).
+constexpr uint32_t kGatherThreatMs = 4000;
+
 void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<Circle> const& circles, RaidOrder& out)
 {
+    uint32_t gatherSince = 0;
+    Unit* const gatherEnemy = GatheringEnemy(plan, now, &gatherSince);
+    bool const gathering = !self.tank && gatherEnemy;
+    out.no_interrupt = gatherEnemy && gatherSince < kGatherThreatMs;
     // 0. Scripted mechanics (Heigan's dance, Sapphiron's ice blocks) own the bot's movement while they run.
     if (MechanicsMove(plan, self, now, out))
         return;
@@ -2894,6 +3205,208 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
                 break;
             return;
         }
+
+    // 1b. An add on its way to this bot that explodes on reaching it (MeetRunner): go to meet it, away from the others.
+    for (MeetRunner const& rule : rules.meetRunner)
+        if (Matches(rule.who, self, plan.mainTank))
+            for (Unit* enemy : plan.enemies)
+            {
+                if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || enemy->GetVictim() != bot)
+                    continue;
+                // The tank another enemy is hitting stays with it.
+                if (self.tank && std::any_of(plan.enemies.begin(), plan.enemies.end(), [&](Unit* e) { return e != enemy && e->IsAlive() && e->GetVictim() == bot; }))
+                    continue;
+                float pz = 0.0f;
+                if (rule.clearOf > 0.0f)
+                {
+                    // Too far off to matter yet, or stuck behind something: the bot fights on. Once it leads the runner it does not turn back
+                    // because it has got ahead of it: it came back into the melee with it, 14 hit (wk14). After 12 s it does.
+                    static std::unordered_map<uint64_t, std::pair<uint64_t, uint32_t>> leading;   // bot -> runner, since when
+                    auto& lead = leading[bot->GetGUID().GetCounter()];
+                    bool const leads = lead.first == enemy->GetGUID().GetCounter();
+                    float const off = bot->GetExactDist2d(enemy);
+                    if (leads ? off > 45.0f && now - lead.second > 12000u : off > 45.0f)
+                        continue;
+                    if (!leads)
+                        lead = { enemy->GetGUID().GetCounter(), now };
+                    // It goes off when it is within goesOffAt of the bot, wherever that is on the bot's way to the place: the middle of the blast is
+                    // the runner, not the bot. The bot is faster, so it may go out to meet it as well as lead it past the others. Counting the
+                    // others round the place alone sent melee through their own group with it, 12 to 16 hit (hy_wildking wk22).
+                    float const botStep = std::max(bot->GetSpeed(MOVE_RUN), 1.0f) * 0.25f, runnerStep = std::max(enemy->GetSpeed(MOVE_RUN), 1.0f) * 0.25f;
+                    auto othersAt = [&](float px, float py)
+                    {
+                        float x = enemy->GetPositionX(), y = enemy->GetPositionY();
+                        float ox = bot->GetPositionX(), oy = bot->GetPositionY();
+                        for (int i = 0; i < 60; ++i)   // 15 s
+                        {
+                            float const way = Dist2D(x, y, ox, oy);
+                            if (way <= rule.goesOffAt)
+                                break;
+                            x += (ox - x) / way * std::min(runnerStep, way);
+                            y += (oy - y) / way * std::min(runnerStep, way);
+                            if (float const rest = Dist2D(ox, oy, px, py); rest > 0.1f)
+                            {
+                                ox += (px - ox) / rest * std::min(botStep, rest);
+                                oy += (py - oy) / rest * std::min(botStep, rest);
+                            }
+                        }
+                        return int(std::count_if(plan.members.begin(), plan.members.end(), [&](Member const& m)
+                            { return m.p != bot && m.p->IsAlive() && Dist2D(m.p->GetPositionX(), m.p->GetPositionY(), x, y) < rule.clearOf; }));
+                    };
+                    float const bx = bot->GetPositionX(), by = bot->GetPositionY();
+                    int const here = othersAt(bx, by);
+                    if (InsideAny(circles, bx, by, 0.0f))
+                        continue;   // out of the hazard first
+                    if (here <= 1)
+                    {
+                        // As good as alone: a healer goes on healing (its own place is kept, not a step back into the others), a melee bot
+                        // does not run back into them with it.
+                        if (self.healer || self.ranged)
+                            return;
+                        out.hold_melee = true;
+                        return;
+                    }
+                    if (UseSticky(bot, circles, now, out))
+                        return;
+                    // The place with the fewest others in the blast, the nearest of those. The spread healers leave hardly a place without
+                    // anybody (wk13: six walks in a fight, 11 to 16 hit by a blast).
+                    struct Place { int others; float step, x, y; };
+                    std::vector<Place> places;
+                    for (float step = 6.0f; step <= 34.0f; step += 4.0f)
+                        for (int i = 0; i < 16; ++i)
+                        {
+                            float const a = float(i) * float(M_PI) / 8.0f;
+                            float const x = bx + step * std::cos(a), y = by + step * std::sin(a);
+                            int const others = othersAt(x, y);
+                            if (others < here && (circles.empty() || !InsideAny(circles, x, y, 0.5f)))
+                                places.push_back({ others, step, x, y });
+                        }
+                    std::sort(places.begin(), places.end(), [](Place const& a, Place const& b)
+                        { return float(a.others) * 8.0f + a.step < float(b.others) * 8.0f + b.step; });
+                    bool led = false;
+                    for (size_t i = 0; i < places.size() && i < 12 && !led; ++i)
+                        if (Usable(bot, places[i].x, places[i].y, bot->GetPositionZ(), pz, true, true))
+                        {
+                            SetMove(out, places[i].x, places[i].y, pz, "lead the runner away");
+                            Remember(bot, out, now);
+                            led = true;
+                        }
+                    if (!led)
+                        TC_LOG_INFO("playerbot.v2.raid", "[raid_meet] {} finds no place for {}: {} others here, {} places: {}", bot->GetName(),
+                            enemy->GetName(), here, places.size(), kUsableWhyName[g_usableWhy]);
+                    if (led)
+                        return;
+                }
+                if (!Usable(bot, enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ(), pz, true, true))
+                {
+                    TC_LOG_INFO("playerbot.v2.raid", "[raid_meet] {} cannot meet {} at ({:.0f},{:.0f}): {}", bot->GetName(), enemy->GetName(),
+                        enemy->GetPositionX(), enemy->GetPositionY(), kUsableWhyName[g_usableWhy]);
+                    continue;
+                }
+                SetMove(out, enemy->GetPositionX(), enemy->GetPositionY(), pz, "meet the runner");
+                return;
+            }
+
+    // 1c. A patch under the tank or under the place opposite it, where the melee stand (TankGap::patch): the holder walks round the enemy.
+    if (self.tank && !self.healer)
+        for (TankGap const& rule : rules.tankGap)
+            for (Unit* enemy : plan.enemies)
+            {
+                if (!rule.patch || enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || enemy->GetVictim() != bot)
+                    continue;
+                std::vector<AreaTrigger*> const patches = enemy->GetAreaTriggers(rule.patch);
+                float const ex = enemy->GetPositionX(), ey = enemy->GetPositionY();
+                // On the way to a place off the patches (below): there first, the enemy comes after.
+                struct Pull { float x, y, z; uint32_t until; };
+                static std::unordered_map<uint64_t, Pull> pulls;
+                Pull& pull = pulls[bot->GetGUID().GetCounter()];
+                if (now < pull.until && Dist2D(bot->GetPositionX(), bot->GetPositionY(), pull.x, pull.y) > 1.5f)
+                {
+                    SetMove(out, pull.x, pull.y, pull.z, "pull the boss off the patch");
+                    return;
+                }
+                pull.until = 0;
+                if (Dist2D(bot->GetPositionX(), bot->GetPositionY(), ex, ey) > rule.standDist + 3.0f)
+                    continue;
+                auto covered = [&](float x, float y, float margin)
+                {
+                    return std::any_of(patches.begin(), patches.end(), [&](AreaTrigger const* p)
+                        { return Dist2D(p->GetPositionX(), p->GetPositionY(), x, y) < rule.patchRadius + margin; });
+                };
+                float const at = std::atan2(bot->GetPositionY() - ey, bot->GetPositionX() - ex);
+                // At the wall there is no room to turn him or to lead a runner away (wk20: 45 s without damage in the best fight): back to the
+                // middle, the tank ahead, he follows it and the melee follow him.
+                if (rule.homeRadius > 0.0f && !enemy->HasUnitState(UNIT_STATE_CASTING) && !(gatherEnemy == enemy && gatherSince < kGatherThreatMs) && Dist2D(ex, ey, rule.homeX, rule.homeY) > rule.homeRadius)
+                {
+                    float const home = std::atan2(rule.homeY - ey, rule.homeX - ex);
+                    float const dx = rule.standDist * std::cos(home), dy = rule.standDist * std::sin(home);
+                    float const x = rule.homeX + dx, y = rule.homeY + dy;
+                    float z = 0.0f;
+                    if (!covered(x, y, 0.5f) && !covered(rule.homeX, rule.homeY, 0.0f) && !covered(rule.homeX - dx, rule.homeY - dy, 0.5f) &&
+                        (circles.empty() || !InsideAny(circles, x, y, 0.0f)) && Usable(bot, x, y, enemy->GetPositionZ(), z, true, true))
+                    {
+                        pull = { x, y, z, now + 8000u };
+                        SetMove(out, x, y, z, "bring the boss back to the middle");
+                        return;
+                    }
+                }
+                if (patches.empty())
+                    continue;
+                auto free = [&](float a, float margin)
+                {
+                    float const dx = rule.standDist * std::cos(a), dy = rule.standDist * std::sin(a);
+                    return !covered(ex + dx, ey + dy, margin) && !covered(ex - dx, ey - dy, margin);
+                };
+                if (free(at, 0.6f))   // the melee keep that far off a patch themselves
+                    continue;
+                int blocked = 0, noWay = 0;
+                for (int i = 1; i <= 16; ++i)
+                {
+                    float const a = at + float((i + 1) / 2) * 0.35f * (i % 2 ? 1.0f : -1.0f);
+                    float const x = ex + rule.standDist * std::cos(a), y = ey + rule.standDist * std::sin(a);
+                    float z = 0.0f;
+                    if (!free(a, 0.8f) || (!circles.empty() && InsideAny(circles, x, y, 0.0f)))
+                    {
+                        ++blocked;
+                        continue;
+                    }
+                    if (!Usable(bot, x, y, enemy->GetPositionZ(), z, true, true))
+                    {
+                        ++noWay;
+                        continue;
+                    }
+                    SetMove(out, x, y, z, "turn the boss off the patch");
+                    return;
+                }
+                // Every bearing covered, a patch lies under the enemy: walk on until he stands clear with room on both sides. Turning alone left him
+                // in it and all twelve melee waiting for 100 s (hy_wildking wk18).
+                int tried = 0;
+                bool pulled = false;
+                for (float step = 6.0f; step <= 26.0f && !pulled && tried < 16; step += 4.0f)
+                    for (int i = 0; i < 16 && !pulled && tried < 16; ++i)
+                    {
+                        float const a = at + float((i + 1) / 2) * 0.3927f * (i % 2 ? 1.0f : -1.0f);
+                        float const x = bot->GetPositionX() + step * std::cos(a), y = bot->GetPositionY() + step * std::sin(a);
+                        // He follows in a straight line and stops standDist short of it; the melee stand as far again behind him.
+                        float const back = std::atan2(ey - y, ex - x);
+                        float const dx = rule.standDist * std::cos(back), dy = rule.standDist * std::sin(back);
+                        if (covered(x, y, 0.5f) || covered(x + dx, y + dy, 0.0f) || covered(x + 2.0f * dx, y + 2.0f * dy, 0.8f) ||
+                            (rule.homeRadius > 0.0f && Dist2D(x + dx, y + dy, rule.homeX, rule.homeY) > rule.homeRadius + 6.0f) ||
+                            (!circles.empty() && InsideAny(circles, x, y, 0.0f)))
+                            continue;
+                        float z = 0.0f;
+                        ++tried;
+                        if (!Usable(bot, x, y, enemy->GetPositionZ(), z, true, true))
+                            continue;
+                        pull = { x, y, z, now + 6000u };
+                        SetMove(out, x, y, z, "pull the boss off the patch");
+                        pulled = true;
+                    }
+                if (pulled)
+                    return;
+                TC_LOG_INFO("playerbot.v2.raid", "[raid_turn] {} cannot turn {} off {} patches: {} bearings covered, {} without a way, {} places to pull to tried ({})",
+                    bot->GetName(), enemy->GetName(), patches.size(), blocked, noWay, tried, kUsableWhyName[g_usableWhy]);
+            }
 
     // 2. Hazards (circles computed by the caller, which also publishes them in the order).
     if (!circles.empty() && InsideAny(circles, bot->GetPositionX(), bot->GetPositionY(), 0.0f))
@@ -3086,8 +3599,31 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
     // Melee whose target stands inside a hazard for them: hold instead of chasing back in.
     if (!circles.empty() && !self.tank && !self.healer && !self.ranged)
         if (Unit* victim = bot->GetVictim())
-            if (InsideAny(circles, victim->GetPositionX(), victim->GetPositionY(), 0.0f))
+            // Not a circle that only keeps the raid apart from one player (AvoidEnemyAura::roundVictim): the enemy that player holds always
+            // stands inside it and is hit from its far side (hy_wildking wk10: the melee held off him for most of the last phase).
+        {
+            // A boss fought from the edge of its reach: the place behind it counts, not its own. In a pool he stood in himself all twelve melee
+            // waited until it was gone, 20 s at a time, with their place free (hy_wildking wk16).
+            float hx = victim->GetPositionX(), hy = victim->GetPositionY();
+            if (MeleeReach::FoughtFromTheEdge(victim->GetEntry()))
+            {
+                float const stand = bot->GetMeleeRange(victim) - 0.2f;
+                hx -= stand * std::cos(victim->GetOrientation());
+                hy -= stand * std::sin(victim->GetOrientation());
+            }
+            if (std::any_of(circles.begin(), circles.end(), [&](Circle const& c) { return !c.keepsApart && Dist2D(hx, hy, c.x, c.y) < c.r; }))
                 out.hold_melee = true;
+        }
+
+    // An add on the far side of a player the raid keeps apart from (roundVictim) is not for the melee: the circle sent them back on every
+    // step, all twelve for 10 to 20 s, while nobody hit the boss (hy_wildking wk15: a healer's web behind the tank).
+    if (!self.tank && !self.healer && !self.ranged)
+        for (Circle const& c : circles)
+            if (c.keepsApart)
+                for (Unit* enemy : plan.enemies)
+                    if (std::find(rules.noTank.begin(), rules.noTank.end(), enemy->GetEntry()) != rules.noTank.end() && enemy->IsAlive() &&
+                        SegmentDist2D(bot->GetPositionX(), bot->GetPositionY(), enemy->GetPositionX(), enemy->GetPositionY(), c.x, c.y) < c.r - 1.0f)
+                        out.forbidden_targets.push_back(enemy->GetGUID());
 
     // A melee bot, tank or not, does not chase its target into an idle pack's aggro reach: it waits for the target to come out. The raid
     // moves already keep out of that reach (Usable), the rotation's chase did not. Kel'Thuzad sends his phase 1 adds from the alcoves, where
@@ -3131,11 +3667,11 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
         // A tank hitting a boss no taunt reaches while another tank holds him (the threat it builds for when his tank dies, PublishTargets) is
         // no tank of his: it keeps out of his cones as the rest of the raid does.
         bool const sideTank = self.tank && rule.who == Who::NonTank;
-        if (!sideTank && !Matches(rule.who, self, plan.mainTank))
-            continue;
         for (Unit* enemy : plan.enemies)
         {
             if (enemy->GetEntry() != rule.enemy || Airborne(enemy) || !InPhase(enemy, rule.hpMax, rule.hpMin))
+                continue;
+            if (!sideTank && !ConeFor(rule, plan, self, enemy))
                 continue;
             if (sideTank && (bot->GetVictim() != enemy || enemy->GetVictim() == bot || !TauntImmune(enemy)))
                 continue;
@@ -3218,7 +3754,34 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
     // When three or more non-tanks stand inside that cone, the tank steps to the far side of the enemy (on the line from their
     // centre through the enemy, at melee range), so the enemy turns with it and the cone sweeps empty ground instead of making
     // the raid dodge. At most one such step per tank every 8 seconds.
-    if (self.tank && !self.healer)
+    // Not a tank with a place of the player's strategy: where it stands is the player's word.
+    bool const placed = plan.strategySpots.count(bot->GetGUID().GetCounter()) != 0;
+    if (self.tank && !self.healer && !placed)
+        for (TankGap const& rule : rules.tankGap)
+            for (Unit* enemy : plan.enemies)
+            {
+                if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || Airborne(enemy) || enemy->GetVictim() != bot)
+                    continue;
+                float const ex = enemy->GetPositionX(), ey = enemy->GetPositionY();
+                float const d = Dist2D(bot->GetPositionX(), bot->GetPositionY(), ex, ey);
+                if (d >= rule.minDist)
+                    continue;
+                float const outward = d > 0.5f ? std::atan2(bot->GetPositionY() - ey, bot->GetPositionX() - ex) : enemy->GetOrientation();
+                for (float turn : { 0.0f, 0.6f, -0.6f, 1.2f, -1.2f })
+                {
+                    float const px = ex + rule.standDist * std::cos(outward + turn);
+                    float const py = ey + rule.standDist * std::sin(outward + turn);
+                    if (!circles.empty() && InsideAny(circles, px, py, 0.5f))
+                        continue;
+                    float pz = 0.0f;
+                    if (!Usable(bot, px, py, enemy->GetPositionZ(), pz))
+                        continue;
+                    SetMove(out, px, py, pz, "tank gap");
+                    out.move_exact = true;
+                    return;
+                }
+            }
+    if (self.tank && !self.healer && !placed)
         for (AvoidFrontal const& rule : rules.avoidFrontal)
         {
             if (rule.who != Who::NonTank || !rule.tankTurns || rule.facingOffsetDeg != 0.0f)
@@ -3430,7 +3993,7 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
     // nothing the spread is for: Kel'Thuzad sits immune on his throne through phase 1 while the adds come, and naxx_kelthuzad r25 spent 287
     // "spread" steps of the ranged and healers on him ("wants 10 y from the raid at Kel'Thuzad ... no spot"), each one a cast not made.
     for (Spread const& rule : rules.spread)
-        if (Matches(rule.who, self, plan.mainTank))
+        if (!gathering && Matches(rule.who, self, plan.mainTank))
             for (Unit* enemy : plan.enemies)
                 if (enemy->GetEntry() == rule.enemy && InPhase(enemy, rule.hpMax, rule.hpMin) && !enemy->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) &&
                     !enemy->IsImmuneToPC())
@@ -3658,6 +4221,159 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
             return;
         }
 
+    // 3b1. Bosses kept apart, one tank each group (Council of Thorns).
+    if (self.tank)
+        for (SplitTanks const& rule : rules.splitTanks)
+        {
+            auto const isMain = [&](Unit const* e) { return std::find(rule.mainBosses.begin(), rule.mainBosses.end(), e->GetEntry()) != rule.mainBosses.end(); };
+            auto const [first, second] = SplitPair(plan);
+            if (!first || !second || std::none_of(plan.enemies.begin(), plan.enemies.end(), [&](Unit* e) { return e->IsAlive() && e->GetEntry() == rule.offBoss; }))
+                continue;
+            bool const isFirst = bot == first, isSecond = bot == second;
+            // Where the main bosses stand: the rule's place, or the one their tank took them to out of a ground area.
+            static std::unordered_map<uint64_t, std::pair<float, float>> s_pile;
+            auto& pile = s_pile.try_emplace((uint64_t(plan.groupLow) << 32) | plan.mapId, rule.mainX, rule.mainY).first->second;
+            bool leavesHazard = false;
+            if (isFirst && rule.pileHazard)
+            {
+                Unit* off = nullptr;
+                AreaTrigger* area = nullptr;
+                bool fresh = false;
+                for (Unit* e : plan.enemies)
+                {
+                    if (e->GetEntry() == rule.offBoss)
+                        off = e;
+                    if (isMain(e) && e->GetHealthPct() > 99.0f)
+                        fresh = true;
+                    for (AreaTrigger* at : e->GetAreaTriggers(rule.pileHazard))
+                        area = at;
+                }
+                if (fresh)
+                    pile = { rule.mainX, rule.mainY };
+                leavesHazard = area && Dist2D(area->GetPositionX(), area->GetPositionY(), bot->GetPositionX(), bot->GetPositionY()) < 14.0f;
+                // 20 y from its middle: its 8 y, the bosses' 4 y behind the tank and the melee 5 y round them. At 16 y half the melee's places
+                // lay in Hurricane and the raid did half its damage for as long as it was up (cou35). Of those spots the one with
+                // the shortest walk that stays near the rule's place: chosen by the walk alone the pile wandered 26 y in three areas, away
+                // from the healers and the add tank (hy_council cou30, 31 Dec 2026).
+                constexpr float kOut = 20.0f, kOnPile = 15.0f, kOffApart = 26.0f, kFromPlace = 24.0f;
+                if (area && off && Dist2D(area->GetPositionX(), area->GetPositionY(), pile.first, pile.second) < kOnPile)
+                {
+                    std::vector<std::pair<float, std::pair<float, float>>> spots;
+                    for (int i = 0; i < 24; ++i)
+                    {
+                        float const a = float(i) * float(M_PI) / 12.0f;
+                        float const sx = area->GetPositionX() + kOut * std::cos(a), sy = area->GetPositionY() + kOut * std::sin(a);
+                        if (Dist2D(sx, sy, off->GetPositionX(), off->GetPositionY()) >= kOffApart && Dist2D(sx, sy, rule.mainX, rule.mainY) <= kFromPlace &&
+                            Dist2D(sx, sy, rule.addX, rule.addY) >= 15.0f)
+                            spots.push_back({ Dist2D(bot->GetPositionX(), bot->GetPositionY(), sx, sy) + 2.0f * Dist2D(sx, sy, rule.mainX, rule.mainY), { sx, sy } });
+                    }
+                    std::sort(spots.begin(), spots.end());
+                    float sz = 0.0f;
+                    for (auto const& [d, at] : spots)
+                        if (Usable(bot, at.first, at.second, bot->GetPositionZ(), sz, /*urgent*/ true, /*hazard*/ false, /*fixedPlace*/ true))
+                        {
+                            pile = at;
+                            break;
+                        }
+                    TC_LOG_INFO("playerbot.v2.raid", "[raid_split_tanks] {} takes the bosses out of {} at ({:.0f},{:.0f}) to ({:.0f},{:.0f}), {} spots",
+                                bot->GetName(), rule.pileHazard, area->GetPositionX(), area->GetPositionY(), pile.first, pile.second, spots.size());
+                }
+            }
+            float tx = isFirst ? pile.first : rule.offX, ty = isFirst ? pile.second : rule.offY;
+            bool const outAndBack = rule.offOutX != 0.0f || rule.offOutY != 0.0f;
+            if (isSecond && outAndBack)
+            {
+                // Out until she stands beside him at the far place, then back to his own; out again when she is on the raid's side of him.
+                static std::unordered_map<uint64_t, bool> s_back;
+                bool& back = s_back[(uint64_t(plan.groupLow) << 32) | plan.mapId];
+                for (Unit* e : plan.enemies)
+                    if (e->IsAlive() && e->GetEntry() == rule.offBoss)
+                    {
+                        float const herOut = Dist2D(e->GetPositionX(), e->GetPositionY(), rule.offOutX, rule.offOutY);
+                        if (herOut < 6.0f)
+                            back = true;
+                        else if (herOut > Dist2D(rule.offX, rule.offY, rule.offOutX, rule.offOutY) + 3.0f)
+                            back = false;
+                    }
+                if (!back)
+                {
+                    tx = rule.offOutX;
+                    ty = rule.offOutY;
+                }
+            }
+            uint32_t held = 0, loose = 0;
+            bool offFar = false;   // the other tank's boss stands far enough from the pile: a caster does not follow the last few yards
+            for (Unit* enemy : plan.enemies)
+            {
+                if (!enemy->IsAlive())
+                    continue;
+                if (enemy->GetEntry() == rule.offBoss && !outAndBack)
+                    offFar = Dist2D(enemy->GetPositionX(), enemy->GetPositionY(), pile.first, pile.second) >= kSplitFarEnough;
+                bool const mine = (isFirst && isMain(enemy)) || (isSecond && enemy->GetEntry() == rule.offBoss);
+                if (mine)
+                    ++(enemy->GetVictim() == bot ? held : loose);
+                else if (isMain(enemy) || enemy->GetEntry() == rule.offBoss)
+                    out.forbidden_targets.push_back(enemy->GetGUID());
+                else if ((isFirst || isSecond) && enemy->GetVictim() != bot && !bot->IsWithinDist(enemy, rule.addYards))
+                    out.forbidden_targets.push_back(enemy->GetGUID());
+            }
+            if (!isFirst && !isSecond && (rule.addX != 0.0f || rule.addY != 0.0f))
+            {
+                uint32_t addsHeld = 0, addsLoose = 0;
+                for (Unit* e : plan.enemies)
+                    if (e->IsAlive() && !isMain(e) && e->GetEntry() != rule.offBoss && e->IsWithinDist(bot, 40.0f))
+                    {
+                        if (e->GetVictim() == bot)
+                            ++addsHeld;
+                        else if (e->GetVictim() != first && e->GetVictim() != second)   // on one of the bosses' tanks is as good as held
+                            ++addsLoose;
+                    }
+                bool const addUp = addsHeld || addsLoose;
+                float az = 0.0f;
+                if (!addUp && Dist2D(bot->GetPositionX(), bot->GetPositionY(), rule.addX, rule.addY) > 4.0f &&
+                    Usable(bot, rule.addX, rule.addY, bot->GetPositionZ(), az, /*urgent*/ false, /*hazard*/ false, /*fixedPlace*/ true))
+                {
+                    SetMove(out, rule.addX, rule.addY, az, "add tank waits");
+                    return;
+                }
+                // Most of them are on him: he takes them to the bosses, where the melee's cleaves kill them on the side (the World First
+                // kill, video 3:06-3:12). 5 y short of the pile, on the side he comes from.
+                float const dx = rule.addX - pile.first, dy = rule.addY - pile.second, len = std::max(1.0f, std::hypot(dx, dy));
+                float const px = pile.first + dx / len * 5.0f, py = pile.second + dy / len * 5.0f;
+                if (addsHeld >= 2 && addsLoose * 2 <= addsHeld && Dist2D(bot->GetPositionX(), bot->GetPositionY(), px, py) > 4.0f &&
+                    Usable(bot, px, py, bot->GetPositionZ(), az, /*urgent*/ false, /*hazard*/ false, /*fixedPlace*/ true))
+                {
+                    SetMove(out, px, py, az, "add tank brings them to the bosses");
+                    return;
+                }
+                continue;
+            }
+            // One of his is on the other tank: with Taunt ready he fetches it (5 y reach) instead of standing on his spot 26 y away. Mave
+            // stood with Starsong's tank for a whole fight (hy_council cou14, 31 Dec 2026).
+            bool canFetch = false;
+            if (loose)
+                for (Ranks const* family : { &kTaunt, &kGrowl })
+                    if (uint32_t const id = KnownRank(bot, *family); id && !bot->GetSpellHistory()->HasCooldown(id))
+                        canFetch = true;
+            if ((!isFirst && !isSecond) || !held || (loose && (held < 2 || canFetch)) || (isSecond && offFar))
+                continue;
+            float const off = Dist2D(bot->GetPositionX(), bot->GetPositionY(), tx, ty);
+            float tz = 0.0f;
+            // The pile shifts a few yards all the time; every step of its tank after his place makes a dozen melee step, too (60 of 240 s on the
+            // move, hy_council cou37, 31 Dec 2026).
+            if (off < (isFirst && !leavesHazard ? 8.0f : 4.0f) || (!circles.empty() && InsideAny(circles, tx, ty, 0.5f)) ||
+                !Usable(bot, tx, ty, bot->GetPositionZ(), tz, /*urgent*/ true, /*hazard*/ false, /*fixedPlace*/ true))
+                continue;
+            if (uint32_t& at = g_lastTankSpot[bot->GetGUID().GetCounter()]; now - at >= 3000)
+            {
+                at = now;
+                TC_LOG_INFO("playerbot.v2.raid", "[raid_split_tanks] {} takes {} boss(es) to ({:.0f},{:.0f}), {:.0f} y away, {} loose", bot->GetName(),
+                            held, tx, ty, off, loose);
+            }
+            SetMove(out, tx, ty, tz, "split tanks", leavesHazard);
+            return;
+        }
+
     // 3b2. Tank spots (Majordomo): a player that holds a ruled enemy walks to its place in the row, every 3 s at most.
     for (TankSpot const& rule : rules.tankSpot)
     {
@@ -3819,16 +4535,48 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
                     bot->GetName(), off, rule.enemy, tx, ty, bot->GetPositionX(), bot->GetPositionY(), kUsableWhyName[g_usableWhy]);
     }
 
+    // 3b2. A druid with Rebirth ready goes to a dead tank out of its reach.
+    if (!plan.deadTanks.empty() && RebirthWalk(plan, self, circles, now, out))
+        return;
+
     // 3c. Stand behind (Magmadar): matching bots stand in the sector behind the enemy, wherever the tank has turned it.
     // At most one step per bot every 4 s, so a boss that turns a little does not make the raid hop.
+    // Who::OffTank: the tank that does not hold the enemy (ConeFor), so it hits him, stays in the fight and is in reach for its taunt.
     for (StandBehind const& rule : rules.standBehind)
     {
-        if (!Matches(rule.who, self, plan.mainTank) || self.tank)
+        bool const offTank = rule.who == Who::OffTank;
+        if (offTank ? !self.tank || placed : gathering || !Matches(rule.who, self, plan.mainTank) || self.tank)
             continue;
+        if (rule.freeForAdds)
+            if (Unit const* after = bot->GetVictim(); after && after->IsAlive() && after->GetEntry() != rule.enemy)
+                continue;
         for (Unit* enemy : plan.enemies)
         {
-            if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || !InPhase(enemy, rule.hpMax, rule.hpMin))
+            if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || !InPhase(enemy, rule.hpMax, rule.hpMin) || (offTank && enemy->GetVictim() == bot))
                 continue;
+            if (offTank && rule.front)
+            {
+                // The one that is to take the enemy over now walks in (tank swap: take over); this rule sent it back every second. Every other
+                // waiting tank stays out: its own chase brought it back to the enemy between two steps, through the chain (wk12 to wk14).
+                Unit* const held = enemy->GetVictim();
+                Player* const holder = held ? held->ToPlayer() : nullptr;
+                // No tank has it: the nearest one goes and gets it. All three waited while it ran after a shaman (wk22).
+                if (holder && std::none_of(plan.members.begin(), plan.members.end(), [&](Member const& m) { return m.tank && m.p == holder; }) &&
+                    std::none_of(plan.members.begin(), plan.members.end(), [&](Member const& m)
+                        { return m.tank && m.p != bot && m.p->IsAlive() && m.p->GetDistance(enemy) < bot->GetDistance(enemy); }))
+                    continue;
+                bool const due = holder && std::any_of(rules.tankSwap.begin(), rules.tankSwap.end(), [&](TankSwap const& swap)
+                {
+                    auto const ready = [&](Player* p) { return NearlyCleanForSwap(p, swap) && OnSwapLine(p, holder, enemy, swap); };
+                    return swap.enemy == rule.enemy && Stacks(holder, swap.debuffAura) >= swap.stacks && ready(bot) &&
+                        std::none_of(plan.members.begin(), plan.members.end(), [&](Member const& m)
+                            { return m.tank && m.p != bot && m.p != holder && m.p->IsAlive() && ready(m.p) && m.p->GetDistance(enemy) < bot->GetDistance(enemy); });
+                });
+                if (due || IdleTankAddFor(plan, self))
+                    continue;
+                out.hold_melee = true;
+                out.hold_place = true;
+            }
             float const ex = enemy->GetPositionX(), ey = enemy->GetPositionY();
             // The boss faces its tank, i.e. along the locked axis; its live facing swings with every tank step and every swing of its
             // aim, which is what sent the DPS round the boss over and over.
@@ -3842,21 +4590,46 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
                             eo = axis;
                         break;
                     }
+            if (rule.front)
+                eo += float(M_PI);
             float const half = rule.halfAngleDeg * (float(M_PI) / 180.0f);
             if (geo::InRearSector(ex, ey, eo, bot->GetPositionX(), bot->GetPositionY(), half, rule.minDist, rule.maxDist))
                 break;
-            uint32_t& at = g_lastRearStep[bot->GetGUID().GetCounter()];
-            if (now - at < 4000)
-                break;
             float px, py;
             geo::RearSpot(ex, ey, eo, bot->GetPositionX(), bot->GetPositionY(), half, rule.minDist, rule.maxDist, px, py);
-            if (!circles.empty() && InsideAny(circles, px, py, 1.0f))
+            // The circle round a player the raid keeps apart from (roundVictim) lies in the way: round it, half a radian a step, in every pass
+            // (the rotation's own chase goes straight in). Walked at straight, it sent them out again each time: twelve melee beside the tank
+            // for 25 s without a hit, twice in one fight (hy_wildking on the beta, 1 Jan 2027).
+            bool round = false;
+            for (Circle const& c : circles)
+            {
+                float const bx = bot->GetPositionX(), by = bot->GetPositionY();
+                if (!c.keepsApart || Dist2D(px, py, c.x, c.y) < c.r || SegmentDist2D(bx, by, px, py, c.x, c.y) >= c.r - 0.5f)
+                    continue;
+                float const from = std::atan2(by - c.y, bx - c.x);
+                float const turn = std::clamp(std::remainder(std::atan2(py - c.y, px - c.x) - from, 2.0f * float(M_PI)), -0.5f, 0.5f);
+                float const r = c.r / std::cos(0.25f) + 0.6f;
+                float const wx = c.x + r * std::cos(from + turn), wy = c.y + r * std::sin(from + turn);
+                float wz = 0.0f;
+                if (!Usable(bot, wx, wy, enemy->GetPositionZ(), wz))
+                    continue;
+                SetMove(out, wx, wy, wz, "round the tank");
+                round = true;
+                break;
+            }
+            if (round)
+                return;
+            uint32_t& at = g_lastRearStep[bot->GetGUID().GetCounter()];
+            if (now - at < rule.stepMs)
+                break;
+            if (!circles.empty() && InsideAny(circles, px, py, rule.circleMargin))
                 break;
             float pz = 0.0f;
             if (!Usable(bot, px, py, enemy->GetPositionZ(), pz))
                 break;
             at = now;
             SetMove(out, px, py, pz, "behind boss");
+            out.move_exact = rule.circleMargin < 1.0f;   // a place this narrow is missed by less than a yard
             return;
         }
     }
@@ -4006,9 +4779,15 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
                 if (Matches(rule.who, other, plan.mainTank))
                     ++index;
             }
-            if ((index & 1u) != (rule.share == 2 ? 1u : 0u))
+            if (rule.share >= 3 ? (index == 0) != (rule.share == 3) : (index & 1u) != (rule.share == 2 ? 1u : 0u))
                 continue;
         }
+        // While adds hold players (RaidRules::splitHeld) the DPS are on them, the post waits. Not asked of the bot's victim: that is empty
+        // for a moment at every change of target, and the walk back to the post began each time.
+        if (!self.healer && !self.tank &&
+            std::any_of(plan.enemies.begin(), plan.enemies.end(), [&](Unit const* e) { return e->IsAlive() && e->GetVictim() &&
+                std::any_of(rules.splitHeld.begin(), rules.splitHeld.end(), [&](SplitHeld const& held) { return held.enemy == e->GetEntry(); }); }))
+            continue;
         if (rule.who == Who::Healer)
         {
             // Healer camp positions only make sense when there are two tanks to be healed at two camps.
@@ -4026,7 +4805,7 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
             if (rule.needOtherEnemy && enemy->GetEntry() == rule.needOtherEnemy && (!rule.needVictimIsMe || enemy->GetVictim() == bot))
                 other = enemy;
         }
-        if (!boss)
+        if (!boss || (rule.notHolder && boss->GetVictim() == bot))
             continue;
         if (rule.maxFromEnemy > 0.0f && Dist2D(boss->GetPositionX(), boss->GetPositionY(), rule.x, rule.y) > rule.maxFromEnemy)
             continue;
@@ -4200,6 +4979,50 @@ bool Election::Assign(Unit* target, std::vector<Ranks const*> const& families, b
     return false;
 }
 
+// The way of the next tank (TankSwap::leadMs) to a spot in melee reach round the enemy that touches none of its hazards: straight, or by one
+// waypoint. A straight walk into a Shadow Vent between the two was undone by the way out of it every half second, 20 s long, until the
+// other tank died (hy_kathris, 31 Dec 2026). False: no clear way.
+bool SwapWayRound(Player* p, Unit* enemy, float stand, std::vector<Circle> const& circles, float& outX, float& outY)
+{
+    constexpr float kMargin = 0.5f, kStep = float(M_PI) / 12.0f;
+    float const bx = p->GetPositionX(), by = p->GetPositionY(), ex = enemy->GetPositionX(), ey = enemy->GetPositionY();
+    float const straight = std::atan2(by - ey, bx - ex);
+    auto const clear = [&](float ax, float ay, float cx, float cy)
+    {
+        for (Circle const& c : circles)
+            if (Dist2D(ax, ay, c.x, c.y) > c.r && SegmentDist2D(ax, ay, cx, cy, c.x, c.y) < c.r + kMargin)
+                return false;
+        return true;
+    };
+    float best = std::numeric_limits<float>::max();
+    for (int k = 0; k < 24; ++k)
+    {
+        float const a = straight + float(k) * kStep;
+        float const sx = ex + stand * std::cos(a), sy = ey + stand * std::sin(a);
+        if (InsideAny(circles, sx, sy, kMargin))
+            continue;
+        if (clear(bx, by, sx, sy))
+        {
+            float const way = Dist2D(bx, by, sx, sy);
+            if (way < best) { best = way; outX = sx; outY = sy; }
+            continue;
+        }
+        for (float out : { 6.0f, 12.0f })
+            for (int j = 0; j < 24; ++j)
+            {
+                float const b = straight + float(j) * kStep;
+                float const wx = ex + (stand + out) * std::cos(b), wy = ey + (stand + out) * std::sin(b);
+                float const way = Dist2D(bx, by, wx, wy) + Dist2D(wx, wy, sx, sy);
+                if (way >= best || InsideAny(circles, wx, wy, kMargin) || !clear(bx, by, wx, wy) || !clear(wx, wy, sx, sy))
+                    continue;
+                best = way;
+                outX = wx;
+                outY = wy;
+            }
+    }
+    return best < std::numeric_limits<float>::max();
+}
+
 void ElectTankSwaps(Election& e)
 {
     Plan& plan = e.plan;
@@ -4253,13 +5076,13 @@ void ElectTankSwaps(Election& e)
                 Member& m = *mp;
                 if (m.p == holder || !m.tank || !m.bot || Stacks(m.p, rule.debuffAura) > rule.takerStacks || e.busy.count(m.p->GetGUID().GetCounter()))
                     continue;
-                if (rule.takerFree && holdsOthers(&m))
+                if ((rule.takerFree && holdsOthers(&m)) || !OnSwapLine(m.p, holder, enemy, rule))
                     continue;
                 bool taken = false;
                 for (Ranks const* family : { &kTaunt, &kGrowl })
                 {
                     uint32_t const id = KnownRank(m.p, *family);
-                    if (!Ready(m.p, id, enemy, true))
+                    if (!Ready(m.p, id, enemy, true) || (MeleeSpell(sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE)) && !m.p->IsWithinMeleeRange(enemy)))
                         continue;
                     if (RaidOrder* o = e.OrderOf(m.p))
                     {
@@ -4293,18 +5116,26 @@ void ElectTankSwaps(Election& e)
             float nearestDist = 0.0f;
             for (Member& m : plan.members)
             {
-                if (m.p == holder || !m.tank || !m.bot || Stacks(m.p, rule.debuffAura) > rule.takerStacks || e.busy.count(m.p->GetGUID().GetCounter()))
+                if (m.p == holder || !m.tank || !m.bot || !NearlyCleanForSwap(m.p, rule) || e.busy.count(m.p->GetGUID().GetCounter()))
                     continue;
-                if (rule.takerFree && holdsOthers(&m))
+                if ((rule.takerFree && holdsOthers(&m)) || !OnSwapLine(m.p, holder, enemy, rule))
                     continue;
                 if (!KnownRank(m.p, kTaunt) && !KnownRank(m.p, kGrowl))
                     continue;
                 float const d = m.p->GetDistance(enemy);
                 if (!nearest || d < nearestDist) { nearest = &m; nearestDist = d; }
             }
+            if (!nearest)
+                continue;
+            // The reach of its own taunt: a warrior's is melee range here, and a tank that waited for its cooldown 8 y off never took over
+            // (Ancient of Decay, 30 Dec 2026: the swap due at 2 stacks came at 4, the main tank dead 15 s later).
+            uint32_t const tauntId = KnownRank(nearest->p, kTaunt) ? KnownRank(nearest->p, kTaunt) : KnownRank(nearest->p, kGrowl);
+            SpellInfo const* tauntInfo = sSpellMgr->GetSpellInfo(tauntId, DIFFICULTY_NONE);
+            float const tauntReach = std::clamp(tauntInfo ? tauntInfo->GetMaxRange(false) : 0.0f, 4.0f, 10.0f);
             // In reach and in sight it only waits for the taunt's cooldown. One waiting out of the enemy's sight (BreakSight) is walked out
             // even when it is close: round the corner it can never taunt.
-            if (!nearest || (nearestDist < 10.0f && nearest->p->IsWithinLOSInMap(enemy)))
+            bool const melee = MeleeSpell(tauntInfo);
+            if ((melee ? nearest->p->IsWithinMeleeRange(enemy) : nearestDist < tauntReach) && nearest->p->IsWithinLOSInMap(enemy))
                 continue;
             RaidOrder* o = e.OrderOf(nearest->p);
             if (!o || (o->move && !IsSightMove(*o)))
@@ -4314,8 +5145,11 @@ void ElectTankSwaps(Election& e)
             bool const hidden = !nearest->p->IsWithinLOSInMap(enemy);
             Player* const from = hidden ? holder : nearest->p;
             float const angle = std::atan2(from->GetPositionY() - enemy->GetPositionY(), from->GetPositionX() - enemy->GetPositionX());
-            float const px = enemy->GetPositionX() + 8.0f * std::cos(angle);
-            float const py = enemy->GetPositionY() + 8.0f * std::sin(angle);
+            float const stand = melee ? nearest->p->GetMeleeRange(enemy) - (MeleeReach::FoughtFromTheEdge(enemy->GetEntry()) ? 0.2f : 1.0f) : tauntReach < 10.0f ? enemy->GetCombatReach() + nearest->p->GetCombatReach() + tauntReach * 0.5f : 8.0f;
+            float px = enemy->GetPositionX() + stand * std::cos(angle);
+            float py = enemy->GetPositionY() + stand * std::sin(angle);
+            if (rule.leadMs && melee && !hidden)
+                SwapWayRound(nearest->p, enemy, stand, HazardsFor(plan, *nearest, GameTime::GetGameTimeMS()), px, py);
             float pz = 0.0f;
             if (hidden)
             {
@@ -4334,6 +5168,45 @@ void ElectTankSwaps(Election& e)
 // A boss that a Blink, a fear or a death left on a non-tank (Shazzrah's Gate of Shazzrah resets his threat and teleports him to a
 // random player; Magmadar's Panic scatters the tanks; Ragnaros' Wrath resets it): a tank taunts it back at once, the main tank first, and
 // takes the tank assignment with it. The bosses are RaidRules::retaunt. Logged as [raid_retaunt].
+// Bosses kept apart (SplitTanks): the one that went over to the other tank is taunted back. The council's shared damage gives threat on all
+// four alike, so she keeps going over, and a boss that a tank holds counts as looked after everywhere else (cou4, 31 Dec 2026).
+void ElectSplitTaunts(Election& e)
+{
+    Plan& plan = e.plan;
+    for (SplitTanks const& rule : plan.rules->splitTanks)
+    {
+        auto const [first, second] = SplitPair(plan);
+        if (!first || !second)
+            continue;
+        std::set<Player*> sent;
+        for (Unit* enemy : plan.enemies)
+        {
+            bool const off = enemy->GetEntry() == rule.offBoss;
+            if (!enemy->IsAlive() || (!off && std::find(rule.mainBosses.begin(), rule.mainBosses.end(), enemy->GetEntry()) == rule.mainBosses.end()))
+                continue;
+            Player* const owner = off ? second : first;
+            Member* const m = FindMember(plan, owner);
+            if (enemy->GetVictim() == owner || !enemy->GetVictim() || !m || !m->bot || sent.count(owner) || owner->HasUnitState(UNIT_STATE_CONTROLLED))
+                continue;
+            sent.insert(owner);
+            Services::PveCoordinator().ReassignTankTarget(plan.groupLow, plan.mapId, owner->GetGUID().GetCounter(), enemy->GetGUID());
+            if (e.busy.count(owner->GetGUID().GetCounter()))
+                continue;
+            for (Ranks const* family : { &kTaunt, &kGrowl })
+                if (uint32_t const id = KnownRank(owner, *family); Ready(owner, id, enemy, true))
+                    if (RaidOrder* o = e.OrderOf(owner))
+                    {
+                        o->cast_kind = RaidOrder::CastKind::Taunt;
+                        o->cast_spell = id;
+                        o->cast_target = enemy->GetGUID();
+                        e.busy.insert(owner->GetGUID().GetCounter());
+                        TC_LOG_INFO("playerbot.v2.raid", "[raid_split_taunt] {} taunts {} off {}", owner->GetName(), enemy->GetName(), enemy->GetVictim()->GetName());
+                        break;
+                    }
+        }
+    }
+}
+
 void ElectRetaunt(Election& e)
 {
     Plan& plan = e.plan;
@@ -4719,6 +5592,91 @@ void ElectDispels(Election& e)
     }
 }
 
+// Whether the bot has the mana for the spell now.
+bool CanPay(Player* p, uint32_t spellId)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!info)
+        return false;
+    for (SpellPowerCost const& cost : info->CalcPowerCost(p, info->GetSchoolMask()))
+        if (cost.Power == POWER_MANA && p->GetPower(POWER_MANA) < cost.Amount)
+            return false;
+    return true;
+}
+
+// HealAlly: the same healers every plan (the last of the raid by guid that reach the ally), so each finishes its cast and starts the next
+// one on her. A big heal first: her health is many times a player's, mana is what runs out.
+void ElectAllyHeals(Election& e)
+{
+    static uint32_t const kBigHeals[] = { 2060, 635, 331, 5185, 2054, 2050 };
+    for (HealAlly const& rule : e.plan.rules->healAlly)
+        for (Unit* enemy : e.plan.enemies)
+        {
+            if (std::find(rule.enemies.begin(), rule.enemies.end(), enemy->GetEntry()) == rule.enemies.end())
+                continue;
+            Creature* ally = enemy->FindNearestCreature(rule.ally, 80.0f, true);
+            if (!ally || ally->IsFullHealth())
+                break;
+            bool const bossFights = rule.boss && std::any_of(e.plan.enemies.begin(), e.plan.enemies.end(),
+                [&](Unit* u) { return u->GetEntry() == rule.boss && u->GetVictim(); });
+            bool const hold = std::any_of(e.plan.enemies.begin(), e.plan.enemies.end(), [&](Unit* u)
+                { return u->IsAlive() && std::find(rule.holdWhile.begin(), rule.holdWhile.end(), u->GetEntry()) != rule.holdWhile.end(); });
+            if (ally->GetHealthPct() > (bossFights ? 50.0f : hold ? 85.0f : 100.0f))
+                break;
+            uint32_t given = 0;
+            for (auto m = e.plan.members.rbegin(); m != e.plan.members.rend() && given < rule.healers; ++m)
+            {
+                if (!m->bot || !m->healer || e.busy.count(m->p->GetGUID().GetCounter()))
+                    continue;
+                for (uint32_t const base : kBigHeals)
+                {
+                    uint32_t const spell = KnownRank(m->p, SpellFamily::Ranks(base));
+                    if (!Ready(m->p, spell, ally, false) || !CanPay(m->p, spell))
+                        continue;
+                    RaidOrder* o = e.OrderOf(m->p);
+                    if (!o)
+                        break;
+                    o->cast_kind = RaidOrder::CastKind::Prepare;
+                    o->cast_spell = spell;
+                    o->cast_target = ally->GetGUID();
+                    e.busy.insert(m->p->GetGUID().GetCounter());
+                    e.dump << "  " << m->p->GetName() << ": heal " << spell << " -> " << ally->GetName() << " (" << int(ally->GetHealthPct()) << "%)\n";
+                    ++given;
+                    break;
+                }
+            }
+            // Too few in reach: the ones out of it walk up. She cannot move, and the raid had drifted 65 y from her: no healer had an order
+            // for her in the last 150 s of the fight, and she died with 16 of 21 raiders alive (beta, 30 Dec 2026).
+            uint32_t walking = 0;
+            for (auto m = e.plan.members.rbegin(); m != e.plan.members.rend() && given + walking < rule.healers; ++m)
+            {
+                if (!m->bot || !m->healer || e.busy.count(m->p->GetGUID().GetCounter()) || Busy(m->p) || m->p->IsWithinDistInMap(ally, 36.0f))
+                    continue;
+                RaidOrder* o = e.OrderOf(m->p);
+                if (!o || o->move)
+                    continue;
+                float const dx = m->p->GetPositionX() - ally->GetPositionX(), dy = m->p->GetPositionY() - ally->GetPositionY();
+                float const len = std::max(std::sqrt(dx * dx + dy * dy), 0.1f);
+                float const px = ally->GetPositionX() + dx / len * 28.0f, py = ally->GetPositionY() + dy / len * 28.0f;
+                float pz = 0.0f;
+                if (!Usable(m->p, px, py, ally->GetPositionZ(), pz, true))
+                    continue;
+                SetMove(*o, px, py, pz, "ally reach");
+                e.busy.insert(m->p->GetGUID().GetCounter());
+                ++walking;
+            }
+            static std::unordered_map<uint32_t, uint32_t> s_lastAllyLogMs;
+            uint32_t const nowMs = GameTime::GetGameTimeMS();
+            if (nowMs - s_lastAllyLogMs[e.plan.groupLow] >= 5000u)
+            {
+                s_lastAllyLogMs[e.plan.groupLow] = nowMs;
+                TC_LOG_INFO("playerbot.v2.raid", "[raid_ally] group={} {} at {:.1f}%: {} of {} healers told to heal, {} walk up", e.plan.groupLow,
+                    ally->GetName(), ally->GetHealthPct(), given, rule.healers, walking);
+            }
+            break;
+        }
+}
+
 void ElectPurges(Election& e, ObjectGuid killFocus)
 {
     Plan& plan = e.plan;
@@ -4959,7 +5917,7 @@ uint8_t MemberMainSchools(Member const& m, Player* mainTank)
 }
 
 // Forbidden targets and the fallback a DPS bot attacks instead.
-void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders, ObjectGuid coordFocus)
+void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders, ObjectGuid coordFocus, uint32_t now)
 {
     RaidRules const& rules = *plan.rules;
     std::vector<ObjectGuid> forbiddenAll;      // nobody attacks these
@@ -5014,6 +5972,55 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
         // The group kill focus too: the coordinator's generic pick (lowest health first) would chase a downed or trailing one.
         if (plan.ruleFocus.IsEmpty())
             plan.ruleFocus = healthiest->GetGUID();
+    }
+    // Shield switch: the kill focus stays on an unshielded one until it gets the shield, then goes to the next unshielded one, a tanked one first.
+    Unit* shieldPick = nullptr;   // ... which is the melee's target even while adds hold the group focus back
+    for (ShieldSwitch const& rule : rules.shieldSwitch)
+    {
+        static std::unordered_map<uint64_t, ObjectGuid> s_open;
+        ObjectGuid& last = s_open[(uint64_t(plan.groupLow) << 32) | plan.mapId];
+        Unit* pick = nullptr;
+        int best = -1;
+        std::vector<AreaTrigger*> areas;
+        if (rule.hazard)
+            for (Unit* enemy : plan.enemies)
+                for (AreaTrigger* at : enemy->GetAreaTriggers(rule.hazard))
+                    areas.push_back(at);
+        for (Unit* enemy : plan.enemies)
+        {
+            if (!enemy->IsAlive() || enemy->HasAura(rule.aura) ||
+                std::find(rule.enemies.begin(), rule.enemies.end(), enemy->GetEntry()) == rule.enemies.end())
+                continue;
+            bool const tanked = std::any_of(plan.members.begin(), plan.members.end(), [&](Member const& m) { return m.tank && m.p == enemy->GetVictim(); });
+            bool const inHazard = std::any_of(areas.begin(), areas.end(), [&](AreaTrigger* at)
+                { return Dist2D(at->GetPositionX(), at->GetPositionY(), enemy->GetPositionX(), enemy->GetPositionY()) < rule.hazardReach; });
+            // Behind the others of the pile, still before <last>: she stands 40 y off with the second tank.
+            int const score = (tanked ? 2 : 0) + (enemy->GetGUID() == last ? 1 : 0) + (enemy->GetEntry() != rule.last ? 4 : 0) +
+                              (enemy->GetEntry() == rule.opener && enemy->GetHealthPct() > rule.openerHpMin ? 4 : 0) +
+                              (inHazard || (enemy->GetEntry() == rule.opener && enemy->GetHealthPct() <= rule.openerHpMin) ? -3 : rule.weakAura && enemy->HasAura(rule.weakAura) ? 8 : 0);
+            if (score > best)
+            {
+                best = score;
+                pick = enemy;
+            }
+        }
+        if (!pick)
+            continue;
+        if (last != pick->GetGUID())
+            TC_LOG_INFO("playerbot.v2.raid", "[raid_shield_switch] group={} kill focus -> {} ({}), the others are shielded or not tanked", plan.groupLow,
+                        pick->GetName(), pick->GetGUID().GetCounter());
+        last = pick->GetGUID();
+        // Adds keep their place on the priority list: a rule focus would go over it.
+        bool const adds = std::any_of(plan.enemies.begin(), plan.enemies.end(), [&](Unit* e)
+            { return e->IsAlive() && std::find(rule.enemies.begin(), rule.enemies.end(), e->GetEntry()) == rule.enemies.end(); });
+        if (plan.ruleFocus.IsEmpty() && !adds)
+            plan.ruleFocus = last;
+        // The melee go with it all the same. With adds up nearly all the time eleven of twelve stayed on a shielded Baelin for 30 s, twice in
+        // a fight: 5000 raid damage a second instead of 36000 (hy_council cou26, 31 Dec 2026).
+        shieldPick = pick;
+        for (Unit* enemy : plan.enemies)
+            if (enemy != pick && enemy->IsAlive() && std::find(rule.enemies.begin(), rule.enemies.end(), enemy->GetEntry()) != rule.enemies.end())
+                forbiddenMelee.push_back(enemy->GetGUID());
     }
     // Spare rules: an add near death is left alone by everybody while its boss lives.
     for (Spare const& rule : rules.spare)
@@ -5108,6 +6115,8 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             candidates.assign(1, boss);
         }
     }
+    if (Unit* gathering = GatheringEnemy(plan, now))
+        forbiddenDps.push_back(gathering->GetGUID());
     // First matching entry per enemy wins; a gated entry needs a living gate enemy inside its health window.
     auto const priorityFor = [&](Member const& m, Unit* enemy)
     {
@@ -5125,11 +6134,14 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             {
                 bool gated = false;
                 for (Unit* gate : plan.enemies)
-                    if (gate->GetEntry() == rule.gateEnemy && InPhase(gate, rule.hpMax, rule.hpMin))
+                    if (gate->GetEntry() == rule.gateEnemy && InPhase(gate, rule.hpMax, rule.hpMin) &&
+                        (rule.gateWithin <= 0.0f || gate->GetExactDist2d(enemy) <= rule.gateWithin))
                         gated = true;
                 if (!gated)
                     continue;
             }
+            if (rule.onTank && std::none_of(plan.members.begin(), plan.members.end(), [&](Member const& t) { return t.tank && t.p == enemy->GetVictim(); }))
+                continue;
             return rule.value;
         }
         return 1;
@@ -5252,6 +6264,91 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
         }
         return best;
     };
+    // An add on a healer: the nearest melee DPS go and kill it (RaidRules::peelHealers). Who is on it already stays.
+    std::unordered_map<uint64_t, Unit*> peel;
+    for (PeelHealers const& rule : rules.peelHealers)
+    {
+        std::vector<Unit*> loose;
+        for (Unit* enemy : plan.enemies)
+            if (enemy->IsAlive() && enemy->GetEntry() == rule.enemy &&
+                std::any_of(plan.members.begin(), plan.members.end(), [&](Member const& h) { return h.healer && h.p == enemy->GetVictim(); }))
+                loose.push_back(enemy);
+        std::sort(loose.begin(), loose.end(), [](Unit* a, Unit* b) { return a->GetHealth() < b->GetHealth(); });
+        for (Unit* enemy : loose)
+        {
+            std::vector<std::pair<float, Member const*>> closest;
+            for (Member const& m : plan.members)
+                if (m.bot && !m.tank && !m.healer && m.p->IsAlive() && !peel.count(m.p->GetGUID().GetCounter()) && Matches(Who::Melee, m, plan.mainTank))
+                    if (float const d = m.p->GetExactDist2d(enemy); d <= rule.reach)
+                        closest.push_back({ d - (m.p->GetVictim() == enemy ? 15.0f : 0.0f), &m });
+            std::sort(closest.begin(), closest.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+            for (size_t i = 0; i < closest.size() && i < rule.perEnemy && peel.size() < rule.most; ++i)
+            {
+                peel[closest[i].second->p->GetGUID().GetCounter()] = enemy;
+                static std::unordered_map<uint64_t, ObjectGuid> s_last;
+                ObjectGuid& last = s_last[closest[i].second->p->GetGUID().GetCounter()];
+                if (last != enemy->GetGUID())
+                    TC_LOG_INFO("playerbot.v2.raid", "[raid_peel] {} takes {} ({}) off {}, {:.0f} y away", closest[i].second->p->GetName(), enemy->GetName(),
+                                enemy->GetGUID().GetCounter(), enemy->GetVictim()->GetName(), closest[i].second->p->GetExactDist2d(enemy));
+                last = enemy->GetGUID();
+            }
+        }
+    }
+    // Adds that hold one player each (RaidRules::splitHeld): everyone held hits its own, the others spread over them.
+    for (SplitHeld const& rule : rules.splitHeld)
+    {
+        std::vector<std::pair<Unit*, uint32_t>> held;   // the add and how many are on it
+        for (Unit* enemy : plan.enemies)
+            if (enemy->IsAlive() && enemy->GetEntry() == rule.enemy && enemy->GetVictim())
+                held.push_back({ enemy, 0u });
+        if (held.empty())
+            continue;
+        // SplitHeld::reachable: the movement pass has forbidden the ones this member cannot get to.
+        auto const reaches = [&](Member const& m, Unit* add)
+        {
+            if (!rule.reachable)
+                return true;
+            auto const o = orders.find(m.p->GetGUID().GetCounter());
+            return o == orders.end() || std::find(o->second.forbidden_targets.begin(), o->second.forbidden_targets.end(), add->GetGUID()) == o->second.forbidden_targets.end();
+        };
+        std::vector<Member const*> free;
+        for (Member const& m : plan.members)
+        {
+            if (!m.bot || m.tank || m.healer || !m.p->IsAlive() || peel.count(m.p->GetGUID().GetCounter()))
+                continue;
+            if (rule.reachable)
+            {
+                int const own = priorityFor(m, held.front().first);
+                if (std::none_of(held.begin(), held.end(), [&](auto const& a) { return reaches(m, a.first); }) ||
+                    std::any_of(candidates.begin(), candidates.end(), [&](Unit* enemy) { return priorityFor(m, enemy) > own; }))
+                    continue;
+            }
+            auto const own = std::find_if(held.begin(), held.end(), [&](auto const& a) { return a.first->GetVictim() == m.p; });
+            if (own == held.end())
+            {
+                free.push_back(&m);
+                continue;
+            }
+            peel[m.p->GetGUID().GetCounter()] = own->first;
+            ++own->second;
+        }
+        // Whoever is on one already chooses first, so a newcomer never sends it elsewhere.
+        std::stable_partition(free.begin(), free.end(), [&](Member const* m)
+            { return std::any_of(held.begin(), held.end(), [&](auto const& a) { return a.first == m->p->GetVictim(); }); });
+        for (Member const* m : free)
+        {
+            auto const cost = [&](std::pair<Unit*, uint32_t> const& a)
+            {
+                bool const healer = rule.healerYards > 0.0f && std::any_of(plan.members.begin(), plan.members.end(),
+                                                                          [&](Member const& h) { return h.healer && h.p == a.first->GetVictim(); });
+                return m->p->GetExactDist2d(a.first) + rule.crowdYards * float(a.second) - (m->p->GetVictim() == a.first ? 20.0f : 0.0f) -
+                    (healer ? rule.healerYards : 0.0f) + (reaches(*m, a.first) ? 0.0f : 1000.0f);
+            };
+            auto const pick = std::min_element(held.begin(), held.end(), [&](auto const& a, auto const& c) { return cost(a) < cost(c); });
+            peel[m->p->GetGUID().GetCounter()] = pick->first;
+            ++pick->second;
+        }
+    }
     for (Member const& m : plan.members)
     {
         if (!m.bot)
@@ -5261,6 +6358,33 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             continue;
         RaidOrder& o = it->second;
         o.forbidden_targets.insert(o.forbidden_targets.end(), forbiddenAll.begin(), forbiddenAll.end());
+        if (auto const mine = peel.find(m.p->GetGUID().GetCounter()); mine != peel.end())
+        {
+            for (Unit* enemy : plan.enemies)
+                if (enemy != mine->second)
+                    o.forbidden_targets.push_back(enemy->GetGUID());
+            o.fallback_target = mine->second->GetGUID();
+            continue;
+        }
+        // A tank that waits for its turn on the boss kills an add near it (RaidRules::idleTankAdds). It leaves the others alone, and this one
+        // too as soon as its turn comes.
+        if (m.tank && !rules.idleTankAdds.empty())
+        {
+            Unit* const add = IdleTankAddFor(plan, m);
+            if (add)
+                o.attack_target = add->GetGUID();
+            for (Unit* enemy : plan.enemies)
+                if (enemy != add && std::any_of(rules.idleTankAdds.begin(), rules.idleTankAdds.end(), [&](IdleTankAdd const& r) { return r.add == enemy->GetEntry(); }))
+                    o.forbidden_targets.push_back(enemy->GetGUID());
+            static std::unordered_map<uint64_t, ObjectGuid> s_last;
+            ObjectGuid& last = s_last[m.p->GetGUID().GetCounter()];
+            ObjectGuid const chosen = add ? add->GetGUID() : ObjectGuid::Empty;
+            if (last != chosen)
+                TC_LOG_INFO("playerbot.v2.raid", "[raid_idle_tank] {} {}", m.p->GetName(), add ? fmt::format("kills {} ({}) on {} while it waits, {:.0f} y away",
+                    add->GetName(), add->GetGUID().GetCounter(), add->GetVictim() ? add->GetVictim()->GetName() : std::string("nobody"), m.p->GetExactDist2d(add))
+                    : std::string("leaves the adds, back to its place or the boss"));
+            last = chosen;
+        }
         // An enemy no tank holds (RaidRules::noTank) is the DPS's, wherever it runs: while a fixed tank row holds, its tanks hit one only when
         // it is on the tank or next to it. naxx_kelthuzad kt69a (1124, the camp script): the tanks' victims were Soldiers of the Frozen Wastes
         // 14-50 y away (sent at random raiders, 2,000 health), so the tanks chased them off their slots (58 slot walks, most "NO PROGRESS,
@@ -5308,6 +6432,8 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
                     if (enemy->GetGUID() == focus && !shieldForbids(m, enemy) && !meleeOutOfReach(m, enemy) &&
                         !rangedFar(m, enemy, kRangedNearReach))
                         pick = enemy;
+            if (shieldPick && Matches(Who::Melee, m, plan.mainTank) && std::find(candidates.begin(), candidates.end(), shieldPick) != candidates.end())
+                pick = shieldPick;
             if (!pick)
                 pick = bestFor(m);
             if (pick)
@@ -5365,7 +6491,7 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             // A tank whose enemy is airborne (Onyxia in phase 2) cannot hold it: the enemy is forbidden for it and it takes the best ground
             // target (the whelps, Priority) so they do not reach the healers. The main tank keeps its enemy while it is on the ground.
             Unit* victim = m.p->GetVictim();
-            bool const airborne = victim && victim->IsFlying();
+            bool const airborne = victim && Flies(victim);
             // A boss no taunt reaches (TauntImmune: Nefarian) is never taken back by a taunt when his tank dies: he goes to the next name on his
             // threat list, a DPS held at just under his tank's threat (bwl_nefarian 0136-r10: his tank died at 13% and at 8%, the three other
             // tanks had stood idle all of phase two with no threat on him, none could taunt him, and he killed the warriors one by one). So a tank
@@ -5374,7 +6500,7 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             if (!victim && o.tank_fallback_target.IsEmpty())
                 for (Unit* enemy : plan.enemies)
                 {
-                    if (!IsBoss(enemy->ToCreature(), plan.rules) || !enemy->IsAlive() || enemy->IsFlying() || !TauntImmune(enemy))
+                    if (!IsBoss(enemy->ToCreature(), plan.rules) || !enemy->IsAlive() || Flies(enemy) || !TauntImmune(enemy))
                         continue;
                     Player* holder = enemy->GetVictim() ? enemy->GetVictim()->ToPlayer() : nullptr;
                     Member const* hm = holder ? FindMember(plan, holder) : nullptr;
@@ -5388,7 +6514,7 @@ void PublishTargets(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders,
             // one is never the fallback.
             if ((m.p != plan.mainTank || airborne || !victim) && o.tank_fallback_target.IsEmpty())
                 if (Unit* best = bestFor(m))
-                    if (!best->IsFlying() &&
+                    if (!Flies(best) &&
                         std::find(o.forbidden_targets.begin(), o.forbidden_targets.end(), best->GetGUID()) == o.forbidden_targets.end())
                         o.tank_fallback_target = best->GetGUID();
             if (airborne)
@@ -6978,6 +8104,8 @@ void Brain::Update(uint32_t now_ms)
         focus_.clear();
         schools_.clear();
         move_ctx_.clear();
+        heldMark_.clear();
+        burning_.clear();
         last_dump_ = "raid brain disabled (Playerbot.Raid.Enable = 0)";
         return;
     }
@@ -6986,6 +8114,7 @@ void Brain::Update(uint32_t now_ms)
     EndAbandonedEncounters(now_ms);
     SayDueBanter(now_ms);
     ForgetVoiceClocks(now_ms);
+    SelfPlay::TickPulls(now_ms);
 
     // Bucket bots on raid maps that have rules by (group, map).
     struct Bucket { Group* group = nullptr; uint32_t mapId = 0; uint64_t refBot = 0; Player* ref = nullptr; };
@@ -7016,6 +8145,7 @@ void Brain::Update(uint32_t now_ms)
     std::unordered_map<uint64_t, ObjectGuid> nextFocus;
     std::unordered_map<uint64_t, std::vector<EnemySchools>> nextSchools;
     std::unordered_map<uint64_t, MoveContext> nextMoveCtx;
+    std::unordered_map<uint64_t, ObjectGuid> nextHeldMark, nextBurning;
     ResetPathProbes();
     g_passDest.clear();
     static uint32_t passTurn = 0;
@@ -7038,8 +8168,16 @@ void Brain::Update(uint32_t now_ms)
         for (GroupReference const& ref : b.group->GetMembers())
         {
             Player* p = ref.GetSource();
-            if (!p || !p->IsAlive() || !p->IsInWorld() || p->IsBeingTeleported() || p->GetMap() != b.ref->GetMap())
+            if (!p || !p->IsInWorld() || p->IsBeingTeleported() || p->GetMap() != b.ref->GetMap())
                 continue;
+            if (!p->IsAlive())
+            {
+                auto const d = summaries.find(p->GetGUID().GetCounter());
+                if (d != summaries.end() && d->second->role == Role::Tank && !d->second->soulstone_ready && !p->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+                    !p->IsResurrectRequested())
+                    plan.deadTanks.push_back(p);
+                continue;
+            }
             Member m;
             m.p = p;
             m.bot = Services::Lifecycle().is_bot(p->GetGUID().GetCounter());
@@ -7279,17 +8417,51 @@ void Brain::Update(uint32_t now_ms)
         ElectControlledMembers(e);
         MechanicsElect(e, now_ms);   // scripted jobs first (Razuvious' mind control): they must not lose their priest to a dispel
         ElectTankSwaps(e);
+        ElectSplitTaunts(e);
         ElectRetaunt(e);
         ElectBerserkerDance(e);
         ElectDispels(e);
+        ElectAllyHeals(e);
         ElectPurges(e, CoordinatorFocus(plan.groupLow, plan.mapId));
         ElectCrowdControl(e, tankTargets, CoordinatorFocus(plan.groupLow, plan.mapId));
-        PublishTargets(plan, next, CoordinatorFocus(plan.groupLow, plan.mapId));
+        PublishTargets(plan, next, CoordinatorFocus(plan.groupLow, plan.mapId), now_ms);
+        StrategyTargets(plan, next);
         PublishKeepOut(plan, next, now_ms);
         if (plan.mapId == 533)
             NaxxPostTargets(plan, next);
         if (std::vector<EnemySchools> hints = SchoolHints(plan, dump); !hints.empty())
             nextSchools[FocusKey(plan.groupLow, plan.mapId)] = std::move(hints);
+        // A self-played boss (SelfPlay.h): the adds first whatever is marked, then everybody on him.
+        if (Services::Config().raid_self_play())
+            for (SelfPlayRule const& rule : plan.rules->selfPlay)
+                for (Unit* boss : plan.enemies)
+                {
+                    if (boss->GetEntry() != rule.boss)
+                        continue;
+                    uint64_t const fk = FocusKey(plan.groupLow, plan.mapId);
+                    uint32_t manaSum = 0, manaHealers = 0;
+                    for (Member const& m : plan.members)
+                        if (m.healer && m.p->GetMaxPower(POWER_MANA) > 0)
+                        {
+                            manaSum += uint32_t(uint64_t(m.p->GetPower(POWER_MANA)) * 100 / uint64_t(m.p->GetMaxPower(POWER_MANA)));
+                            ++manaHealers;
+                        }
+                    int const mana = manaHealers ? int(manaSum / manaHealers) : -1;
+                    bool const called = b.group->GetTargetIcon(7) == boss->GetGUID() || b.group->GetTargetIcon(6) == boss->GetGUID();
+                    auto const was = burning_.find(fk);
+                    bool const burned = was != burning_.end() && was->second == boss->GetGUID();
+                    if (SelfPlay::Decide(rule, boss->GetHealthPct(), mana, called, burned ? SelfPlay::Phase::Burn : SelfPlay::Phase::Adds) ==
+                        SelfPlay::Phase::Adds)
+                    {
+                        nextHeldMark[fk] = boss->GetGUID();
+                        continue;
+                    }
+                    nextBurning[fk] = boss->GetGUID();
+                    plan.ruleFocus = boss->GetGUID();
+                    if (!burned)
+                        TC_LOG_INFO("playerbot.v2.raid", "[raid_selfplay] group={} burns {} at {:.0f}%: healers {} at {}% mana, called {}",
+                                    plan.groupLow, boss->GetName(), boss->GetHealthPct(), manaHealers, mana, called);
+                }
         if (!plan.ruleFocus.IsEmpty())
         {
             nextFocus[FocusKey(plan.groupLow, plan.mapId)] = plan.ruleFocus;
@@ -7359,6 +8531,8 @@ void Brain::Update(uint32_t now_ms)
     focus_.swap(nextFocus);
     schools_.swap(nextSchools);
     move_ctx_.swap(nextMoveCtx);
+    heldMark_.swap(nextHeldMark);
+    burning_.swap(nextBurning);
     last_dump_ = dump.str();
     if (!last_dump_.empty())
         TC_LOG_DEBUG("playerbot.v2.raid", "[raid] plan\n{}", last_dump_);

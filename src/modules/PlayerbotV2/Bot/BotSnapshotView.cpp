@@ -106,7 +106,7 @@ bool BotSnapshotView::has_reagents(uint32 spell_id) const
     return true;
 }
 
-bool BotSnapshotView::is_ready(uint32 spell_id) const
+bool BotSnapshotView::is_ready(uint32 spell_id, bool ignore_gcd) const
 {
     if (uint32 known = resolve_rank(spell_id)) spell_id = known;   // cooldowns are keyed by the rank actually known
     // Don't even try to cast spells the bot hasn't learned. Distribution-
@@ -134,7 +134,7 @@ bool BotSnapshotView::is_ready(uint32 spell_id) const
     // server-side Spell::CheckCast reject magic-school casts the proper way
     // (mapped to ServerRefused). Stuns stay gated since nothing escapes them.
     if (s_->vitals.is_stunned) return false;
-    if (gcd_active()) return false;
+    if (!ignore_gcd && gcd_active()) return false;
     // A hard-cast (cast time > 0) spell cannot start while the bot moves
     // (Spell::CheckCast SPELL_FAILED_MOVING) and a silenced bot cannot cast a
     // non-physical spell (API_SILENCED). Both used to reach the core and fail
@@ -517,12 +517,12 @@ NearbyUnit const* BotSnapshotView::interruptible_caster() const
         ? s_->pve_order.interrupt_rank : uint8(0);
     for (auto const& u : s_->combat.attackers)
         if (u.is_casting && u.is_interruptible
-            && interrupt_window_open(u.cast_remaining.count(), irank))
+            && interrupt_window_open(u.cast_remaining.count(), irank, u.is_channeling))
             return &u;
     return nullptr;
 }
 
-bool BotSnapshotView::interrupt_window_open(int64_t remaining_ms, uint8 rank) const
+bool BotSnapshotView::interrupt_window_open(int64_t remaining_ms, uint8 rank, bool channeling) const
 {
     // Skip casts about to finish — by the time the kick travels and lands, the
     // cast would already have completed. 350ms is roughly one server tick + a
@@ -562,7 +562,9 @@ bool BotSnapshotView::interrupt_window_open(int64_t remaining_ms, uint8 rank) co
         if      (rank == 1)    kMaxRemainingMs = int64_t(800.0f * cast_mult);
         else if (rank == 0xFF) kMaxRemainingMs = int64_t(450.0f * cast_mult);
         else if (rank >= 2)    kMaxRemainingMs = int64_t(550.0f * cast_mult);
-        // rank 0 keeps the jitter cap.
+        // rank 0 keeps the jitter cap, except on a channel: it heals or hurts from its first second, so it is kicked at once (the
+        // Council of Thorns' Tranquility healed for 8 of its 10 s while the kicker waited for the end of the bar).
+        else if (channeling)   kMaxRemainingMs = std::numeric_limits<int64_t>::max();
     }
     // A fast-casting bot must keep every window reachable above the landing floor.
     kMaxRemainingMs = std::max<int64_t>(kMaxRemainingMs, kMinRemainingMs + 50);
