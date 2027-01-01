@@ -172,7 +172,15 @@ bool DispatchRaidOrder(BotAI& ai, BotSnapshotView const& s, BotIntentEmitter& em
             ai.set_last_rule_fired("raid:move_after_cast");
             return true;
         }
-        if (emit.move_to(o.move_x, o.move_y, o.move_z, /*run=*/true) || emit.move_already_emitted(o.move_x, o.move_y, o.move_z))
+        // A step this short goes straight: the brain has checked the spot, and only the pathed move is dropped as "already there".
+        bool straight = false;
+        if (o.move_exact)
+        {
+            float bx, by, bz;
+            s.position(bx, by, bz);
+            straight = (bx - o.move_x) * (bx - o.move_x) + (by - o.move_y) * (by - o.move_y) < 1.5f * 1.5f;
+        }
+        if (emit.move_to(o.move_x, o.move_y, o.move_z, /*run=*/true, straight) || emit.move_already_emitted(o.move_x, o.move_y, o.move_z))
         {
             ai.set_last_rule_fired("raid:move");
             return true;

@@ -222,6 +222,11 @@ namespace Playerbot::Raid {
         // THE WILD KING (250079), spider form: a Silken Tomb web (256746) holds a player until it is killed.
         r.priority.push_back({ 256746, 7 });
         r.noTank.push_back(256746);
+        // Five webs at a time. One on the tank that waits beside the holding one was the focus of the whole raid, but the chain's circle closes
+        // the way to it: twelve ran there and back for 30 s at a tenth of their damage while three healers hung in theirs (28 percent left,
+        // 1 Jan 2027). The waiting tanks free whoever is near them, the damage dealers split up over the webs they can get to, healers first.
+        r.idleTankAdds.push_back({ 250079, 256746, 30.0f, 13.05f, { 1268826, 1269150 } });
+        r.splitHeld.push_back({ 256746, 4.0f, 15.0f, true });
         // Chain Lightning 1269904 jumps to 15 players, each jump 30 percent harder (client data). A jump reaches 10 y plus both combat
         // reaches, 13 y: with 10 y between them it ran through the ranged into the melee and killed eight (hy_wildking, 28 Dec 2026).
         r.spread.push_back({ 250079, 14.0f, Who::Ranged, 100.0f, 45.01f });
