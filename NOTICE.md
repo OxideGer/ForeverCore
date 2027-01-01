@@ -186,7 +186,7 @@ redistributing. Source files of the module do not carry per-file headers; this n
   (https://github.com/JIVESCORP/eg-link-output-wowf), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   Changed: picked, converted to our tables, heights from our navmesh, own timers. Further spots and drop counts from Wowhead.
 - Hyjal Summit trapdoor in `sql/custom/world/2027_01_08_07_world_forever_hyjal_summit_trapdoor.sql` (object 660993) and trash health and
-  Jereman in `2027_01_08_09_world_forever_hyjal_summit_trash_health_jereman.sql` (health values, name, display): data from
+  Jereman in `2027_01_08_09_world_forever_hyjal_summit_jereman.sql` (health values, name, display): data from
   [Efficient Games](https://efficient.games) (https://github.com/JIVESCORP/eg-link-output-wowf), licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: picked, converted to our tables, own spots.
 - Raid boss creature ids and boss loot lists for Hyjal Summit and The Barrow Deeps in
