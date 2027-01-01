@@ -314,6 +314,85 @@ bool MeleeSpell(SpellInfo const* info)
 
 bool Busy(Player* p) { return p->IsNonMeleeSpellCast(false); }
 
+// A dead tank in a boss fight: the nearest druid whose Rebirth is ready walks up to it and stays until the cast is out (the rotation casts it,
+// ClassicHeal::RebirthTarget). Its place behind the boss can be 40 y and more from the corpse (beta, 1 Jan 2027: a druid 42 to 50 y off for
+// the rest of the fight). Bounded per corpse: a cast that never comes does not keep the druid from its healing.
+Ranks const kRebirth = { 20484, 20739, 20742, 20747, 20748 };
+constexpr float kRebirthReach = 26.0f;            // the rotation takes corpses within 28 y
+constexpr uint32_t kRebirthWalkMs = 20000;
+
+uint32_t RebirthReady(Member const& m)
+{
+    if (!m.bot || m.tank || m.p->GetClass() != CLASS_DRUID)
+        return 0;
+    uint32_t const id = KnownRank(m.p, kRebirth);
+    SpellInfo const* info = id ? sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE) : nullptr;
+    if (!info || !m.p->GetSpellHistory()->IsReady(info))
+        return 0;
+    for (SpellPowerCost const& cost : info->CalcPowerCost(m.p, info->GetSchoolMask()))
+        if (cost.Power == POWER_MANA && m.p->GetPower(POWER_MANA) < cost.Amount)
+            return 0;
+    return id;
+}
+
+bool RebirthWalk(Plan const& plan, Member const& self, std::vector<Circle> const& circles, uint32_t now, RaidOrder& out)
+{
+    if (!RebirthReady(self))
+        return false;
+    InstanceScript const* script = self.p->GetInstanceScript();
+    if (!script || !script->IsEncounterInProgress())
+        return false;
+    std::vector<Player const*> used;
+    Player* corpse = nullptr;
+    for (Player* dead : plan.deadTanks)
+    {
+        Player const* best = nullptr;
+        for (Member const& m : plan.members)
+            if (RebirthReady(m) && std::find(used.begin(), used.end(), m.p) == used.end() &&
+                (!best || m.p->GetExactDist2d(dead) < best->GetExactDist2d(dead)))
+                best = m.p;
+        if (!best)
+            return false;
+        if (best == self.p)
+        {
+            corpse = dead;
+            break;
+        }
+        used.push_back(best);
+    }
+    if (!corpse)
+        return false;
+    struct Walk { uint64_t corpse = 0; uint32_t since = 0, last = 0; };
+    static std::unordered_map<uint64_t, Walk> walks;
+    Walk& w = walks[self.p->GetGUID().GetCounter()];
+    bool const fresh = w.corpse != corpse->GetGUID().GetCounter() || now - w.last > 30000u;
+    if (fresh)
+        w = { corpse->GetGUID().GetCounter(), now, now };
+    w.last = now;
+    if (now - w.since > kRebirthWalkMs)
+        return false;
+    float const d = self.p->GetExactDist2d(corpse);
+    if (fresh)
+        TC_LOG_INFO("playerbot.v2.raid", "[raid_rebirth] {} goes for the dead tank {}, {:.0f} y away", self.p->GetName(), corpse->GetName(), d);
+    if (d <= kRebirthReach && self.p->IsWithinLOSInMap(corpse))
+    {
+        out.at_post = true;
+        return true;
+    }
+    float const base = std::atan2(self.p->GetPositionY() - corpse->GetPositionY(), self.p->GetPositionX() - corpse->GetPositionX());
+    for (float dist : { 23.0f, 16.0f, 9.0f })
+        for (float turn : { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f })
+        {
+            float const x = corpse->GetPositionX() + dist * std::cos(base + turn), y = corpse->GetPositionY() + dist * std::sin(base + turn);
+            float z = 0.0f;
+            if ((!circles.empty() && InsideAny(circles, x, y, 1.0f)) || !Usable(self.p, x, y, corpse->GetPositionZ(), z, /*urgent*/ true))
+                continue;
+            SetMove(out, x, y, z, "dead tank");
+            return true;
+        }
+    return false;
+}
+
 // ---------------------------------------------------------------------------
 // Members and enemies
 // ---------------------------------------------------------------------------
@@ -4460,6 +4539,10 @@ void DecideMove(Plan const& plan, Member const& self, uint32_t now, std::vector<
                     bot->GetName(), off, rule.enemy, tx, ty, bot->GetPositionX(), bot->GetPositionY(), kUsableWhyName[g_usableWhy]);
     }
 
+    // 3b2. A druid with Rebirth ready goes to a dead tank out of its reach.
+    if (!plan.deadTanks.empty() && RebirthWalk(plan, self, circles, now, out))
+        return;
+
     // 3c. Stand behind (Magmadar): matching bots stand in the sector behind the enemy, wherever the tank has turned it.
     // At most one step per bot every 4 s, so a boss that turns a little does not make the raid hop.
     // Who::OffTank: the tank that does not hold the enemy (ConeFor), so it hits him, stays in the fight and is in reach for its taunt.
@@ -8089,8 +8172,16 @@ void Brain::Update(uint32_t now_ms)
         for (GroupReference const& ref : b.group->GetMembers())
         {
             Player* p = ref.GetSource();
-            if (!p || !p->IsAlive() || !p->IsInWorld() || p->IsBeingTeleported() || p->GetMap() != b.ref->GetMap())
+            if (!p || !p->IsInWorld() || p->IsBeingTeleported() || p->GetMap() != b.ref->GetMap())
                 continue;
+            if (!p->IsAlive())
+            {
+                auto const d = summaries.find(p->GetGUID().GetCounter());
+                if (d != summaries.end() && d->second->role == Role::Tank && !d->second->soulstone_ready && !p->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+                    !p->IsResurrectRequested())
+                    plan.deadTanks.push_back(p);
+                continue;
+            }
             Member m;
             m.p = p;
             m.bot = Services::Lifecycle().is_bot(p->GetGUID().GetCounter());

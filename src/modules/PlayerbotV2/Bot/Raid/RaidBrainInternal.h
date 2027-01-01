@@ -47,6 +47,7 @@ struct Plan
     uint64_t groupLow = 0;         // the PvE coordinator's bucket is (group, map) too
     RaidRules const* rules = nullptr;
     std::vector<Member> members;   // alive, on the raid map, sorted by guid
+    std::vector<Player*> deadTanks;   // dead on the raid map, not released, nobody's rezz offered yet
     Player* mainTank = nullptr;
     std::vector<Unit*> enemies;    // alive creatures in combat with the group, sorted by guid
     bool emergency = false;        // somebody under 45% health: healers keep healing

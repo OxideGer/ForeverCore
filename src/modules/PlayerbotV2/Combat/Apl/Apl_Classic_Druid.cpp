@@ -807,6 +807,17 @@ void DoRebirth(ApPredicateContext const& ctx, BotIntentEmitter& e)
         e.cast(REBIRTH, t);
 }
 
+// A dead tank in a raid's boss fight goes before the heals: under steady raid damage somebody is always low, and the Rebirth never came.
+bool ShouldRebirthTank(ApPredicateContext const& ctx)
+{
+    if (!ctx.bot.is_in_raid() || !ctx.bot.is_encounter_in_progress() || !ShouldRebirth(ctx)) return false;
+    ObjectGuid const t = ClassicHeal::RebirthTarget(ctx.bot, ctx.group);
+    if (auto const* members = ctx.group.members())
+        for (GroupMemberSummary const& m : *members)
+            if (m.guid == t) return m.role == Role::Tank;
+    return false;
+}
+
 bool ShouldFastHeal(ApPredicateContext const& ctx)
 {
     return CasterReady(ctx, FastHeal(ctx)) && LowestFriendOrSelf(ctx).hp_pct <= 45;
@@ -961,6 +972,7 @@ bool ShouldHealerCrowdControl(ApPredicateContext const& ctx)
 
 ApRule const kHealerRules[] = {
     { ShouldHealerLeaveForm,      DoHealerLeaveForm,   "classic_resto:leave_form" },
+    { ShouldRebirthTank,          DoRebirth,           "classic_resto:rebirth_tank" },
     { ShouldNaturesSwiftnessHeal, DoSwiftHealingTouch, "classic_resto:natures_swiftness_touch" },
     { ShouldNaturesSwiftness,     DoNaturesSwiftness,  "classic_resto:natures_swiftness" },
     { ShouldSwiftmend,            DoSwiftmend,         "classic_resto:swiftmend" },
