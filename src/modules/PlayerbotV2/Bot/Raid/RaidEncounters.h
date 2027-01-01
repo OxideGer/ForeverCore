@@ -296,6 +296,10 @@ struct OnlyAttackers { uint32_t enemy; Who who; };
 // next plan.
 struct HoldByAura { uint32_t aura; Who who; bool still = false; };
 
+// While <enemy> carries <aura> nothing hurts it (the Wild King casts Wild Form for 15 s under Kingly Conviction): the damage dealers leave it
+// alone, kill what else the rules name and save mana, rage, energy and cooldowns for what comes next. Tanks and healers go on.
+struct ImmunePause { uint32_t enemy; uint32_t aura; };
+
 // While <enemy> is in the fight, matching bots remove <aura> from themselves at once (Nefarian's paladin call: Blessing of
 // Protection stops a tank or a melee from attacking).
 struct CancelAura { uint32_t enemy; uint32_t aura; Who who; };
@@ -501,6 +505,7 @@ struct RaidRules
     std::vector<PeelHealers> peelHealers;
     std::vector<SplitHeld> splitHeld;
     std::vector<IdleTankAdd> idleTankAdds;
+    std::vector<ImmunePause> immunePause;
     std::vector<SplitTanks> splitTanks;
     std::vector<StandBehind> standBehind;
     std::vector<TankGap> tankGap;
