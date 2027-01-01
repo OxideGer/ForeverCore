@@ -228,3 +228,11 @@ TEST_CASE("A vanilla table coefficient wins over the client's, which is taken wh
     CHECK(BonusCoefficientOr(&noCoefficient, 0.386f) == Catch::Approx(0.386f));
     CHECK(BonusCoefficientOr(nullptr, 0.386f) == Catch::Approx(0.386f));
 }
+
+TEST_CASE("A creature's big shield absorbs its base points, a small one is a percentage", "[ClassicSpellValue]")
+{
+    CHECK(IsFlatShieldAmount(100000.0f));   // Prismatic Aegis 1291149
+    CHECK(IsFlatShieldAmount(4000.0f));     // 1220538
+    CHECK_FALSE(IsFlatShieldAmount(50.0f)); // 1249073
+    CHECK_FALSE(IsFlatShieldAmount(67.5f)); // 1295780
+}

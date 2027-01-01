@@ -4665,6 +4665,25 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AuraInterruptFlags &= ~SpellAuraInterruptFlags::EnteringCombat;
     });
 
+    // Hyjal Summit, Council of Thorns: each of the four puts Emerald Communion on the other three, so that all damage reaches all four.
+    // Without this the aura of one member replaced that of the others and the damage was copied to a single member only.
+    // INFERRED: the copied damage makes no threat. The World First video (youtube x1_Rr0X6v10, 3:02:14 and 3:11:34) shows Elder
+    // Sendariel's threat list: neither the tanks of Mave and Baelin nor the two druids who lead the damage meter are among its first
+    // seven. With threat from the copies each tank pulled the others' bosses.
+    ApplySpellFix({ 1289122 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx |= SPELL_ATTR1_NO_THREAT;
+        spellInfo->AttributesEx3 |= SPELL_ATTR3_DOT_STACKING_RULE;
+    });
+
+    // Hyjal Summit, Anara Chillwind: Singularity looks for a marker creature our data does not have; it takes the spot from
+    // spell_target_position instead (the middle of her platform)
+    ApplySpellFix({ 1293989 }, [](SpellInfo* spellInfo)
+    {
+        ApplySpellEffectFix(spellInfo, EFFECT_0, [](SpellEffectInfo* spellEffectInfo) { spellEffectInfo->TargetA = SpellImplicitTargetInfo(TARGET_DEST_NEARBY_ENTRY_OR_DB); });
+        ApplySpellEffectFix(spellInfo, EFFECT_1, [](SpellEffectInfo* spellEffectInfo) { spellEffectInfo->TargetA = SpellImplicitTargetInfo(TARGET_DEST_NEARBY_ENTRY_OR_DB); });
+    });
+
     // Classic 1.60 world buffs: the client's spells are dummy auras that only carry the numbers; live puts the effect on a hidden copy
     // (Rallying Cry 1304452, Warchief's Blessing 1304594, Slip'kik's Savvy 1304751). Each dummy effect becomes the aura the copy has.
     // Rallying Cry of the Dragonslayer: crit chance of all spells and attacks, attack power, ranged attack power, spell damage, healing

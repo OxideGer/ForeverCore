@@ -63,6 +63,14 @@ public:
         return it == coordFocus_.end() ? ObjectGuid::Empty : it->second;
     }
 
+    // The boss of a self-played fight (SelfPlay.h) while the raid is still to kill his adds: the leader's skull or cross on him is no kill
+    // call then. Empty in the burn phase and in every other fight. Read by the group snapshot builder and the PvE coordinator.
+    ObjectGuid HeldKillMark(uint64_t group_low, uint32_t map_id) const
+    {
+        auto it = heldMark_.find(FocusKey(group_low, map_id));
+        return it == heldMark_.end() ? ObjectGuid::Empty : it->second;
+    }
+
     static uint64_t FocusKey(uint64_t group_low, uint32_t map_id) { return (group_low << 16) ^ uint64_t(map_id); }
 
     // Spell schools per engaged enemy, read live from the creature (SpellSchoolMask bits: 1 physical, 2 holy, 4 fire,
@@ -117,6 +125,8 @@ private:
     std::unordered_map<uint64_t, ObjectGuid> coordFocus_;   // FocusKey -> the coordinator's current kill focus (NoteKillFocus)
     std::unordered_map<uint64_t, std::vector<EnemySchools>> schools_;   // FocusKey -> enemies with school hints
     std::unordered_map<uint64_t, MoveContext> move_ctx_;                // bot guid low -> movement context
+    std::unordered_map<uint64_t, ObjectGuid> heldMark_;   // FocusKey -> HeldKillMark
+    std::unordered_map<uint64_t, ObjectGuid> burning_;    // FocusKey -> the self-played boss the raid burns
     uint32_t last_plan_ms_ = 0;
     std::string last_dump_;
 };

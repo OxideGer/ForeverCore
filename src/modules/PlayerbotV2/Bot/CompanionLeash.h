@@ -43,8 +43,13 @@ inline bool StandPointNearLeader(float point_to_leader)
 }
 
 // The mob is on a group member who stands within reach of the player, and the mob is fighting him there. 2D yards.
-inline bool OnMemberNearLeader(float member_to_leader, float mob_to_member)
+// A raid boss on a member is the raid's fight wherever the player stands: a leader who watches from 78 y had his rogue and warrior walk back to
+// him in the middle of the fight as soon as the second tank took the boss from the tank he had sent (Tracker Stillwind, 30 Dec 2026).
+// The boss' adds count as the boss does: two rogues and a tank left the Council of Thorns' Treants on the healers (31 Dec 2026).
+inline bool OnMemberNearLeader(float member_to_leader, float mob_to_member, bool raid_boss = false)
 {
+    if (raid_boss)
+        member_to_leader = 0.0f;
     return member_to_leader >= 0.0f && member_to_leader <= kGroupFightYd && mob_to_member >= 0.0f && mob_to_member <= kGroupFightYd;
 }
 

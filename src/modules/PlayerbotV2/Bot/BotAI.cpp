@@ -1000,6 +1000,8 @@ void BotAI::dispatch_primary(BotSnapshotView s, GroupSnapshotView g,
 
 void BotAI::dispatch_state(BotSnapshotView s, GroupSnapshotView g, BotIntentEmitter& em)
 {
+    if (States::ReadyCheckTick(*this, s, g, em) && state_ != BotState::Dead && state_ != BotState::Resurrecting)
+        return;
     switch (state_)
     {
         case BotState::LoggingIn:    States::DispatchLoggingIn(*this, s, g, em);    break;

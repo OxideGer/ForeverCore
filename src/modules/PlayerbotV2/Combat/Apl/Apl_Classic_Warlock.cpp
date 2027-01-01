@@ -33,6 +33,8 @@
 #include "ApCrowdControl.h"
 #include "ApSchoolHint.h"
 #include "ApInterrupt.h"
+#include "ApPoolDots.h"
+#include "Bot/ClassicUpkeep.h"
 #include "Bot/ThreatDiscipline.h"
 #include "Bot/BotIntentEmitter.h"
 #include "Bot/BotSnapshotView.h"
@@ -88,7 +90,8 @@ bool VictimIsBossLike(ApPredicateContext const& ctx)
 // when it holds no wand.
 int32 NukeManaFloor(ApPredicateContext const& ctx)
 {
-    return ctx.bot.raw().consumables.wand_school_mask != 0 && !VictimIsBossLike(ctx) ? 35 : 8;
+    // The adds of a boss fight are the boss fight: under 35% the casters shot wands at the Council of Thorns' Treants (cou16, 31 Dec 2026).
+    return ctx.bot.raw().consumables.wand_school_mask != 0 && !VictimIsBossLike(ctx) && !Classic::BossFight(ctx.bot) ? 35 : 8;
 }
 
 int32 VictimHpPct(ApPredicateContext const& ctx)
@@ -101,6 +104,10 @@ int32 VictimHpPct(ApPredicateContext const& ctx)
 // Do not sink dots into a mob that is about to die (bosses always get them).
 bool DotWorthwhile(ApPredicateContext const& ctx)
 {
+    // A raid burns an ordinary add down in seconds, a dot of 15 to 24 s on it is a lost global: one warlock got three Shadow Bolts off in
+    // 270 s of the Council of Thorns, its time went into dots on Treants of 11,000 health (cou17, 31 Dec 2026).
+    if (NearbyUnit const* v = ctx.bot.victim_info(); v && ctx.bot.is_in_raid() && !VictimIsBossLike(ctx) && v->max_hp < 30'000)
+        return false;
     return HasLiveTarget(ctx) && ManaPct(ctx) >= 10 && (VictimIsBossLike(ctx) || VictimHpPct(ctx) >= 35);
 }
 
@@ -285,6 +292,10 @@ bool ShouldCorruption(ApPredicateContext const& ctx)
 }
 void DoCorruption(ApPredicateContext const& ctx, BotIntentEmitter& e) { e.cast(CORRUPTION, ctx.bot.victim()); }
 
+// Corruption on the other bosses of one health pool (the bane cannot follow: one per warlock).
+bool ShouldPoolCorruption(ApPredicateContext const& ctx) { return ManaPct(ctx) >= 25 && Ready(ctx, CORRUPTION) && ::Playerbot::Combat::PoolDots::Target(ctx.bot, CORRUPTION); }
+void DoPoolCorruption(ApPredicateContext const& ctx, BotIntentEmitter& e) { ::Playerbot::Combat::PoolDots::Cast(ctx.bot, e, CORRUPTION, 18000u); }
+
 bool ShouldCurseOfAgony(ApPredicateContext const& ctx)
 {
     // Forever's spell 980 is Bane of Agony ("Only one Bane per Warlock"): a bane, not a curse, so it stands beside the plan's curse in a raid
@@ -440,6 +451,7 @@ ApRule const kWarlockRules[] = {
     { ShouldSchoolNuke,     DoSchoolNuke,     "classic_warlock:school_nuke" },
     { ShouldCorruption,     DoCorruption,     "classic_warlock:corruption" },
     { ShouldCurseOfAgony,   DoCurseOfAgony,   "classic_warlock:curse_of_agony" },
+    { ShouldPoolCorruption, DoPoolCorruption, "classic_warlock:corruption_pool" },
     { ShouldSiphonLife,     DoSiphonLife,     "classic_warlock:siphon_life" },
     { ShouldImmolate,       DoImmolate,       "classic_warlock:immolate" },
     { ShouldConflagrate,    DoConflagrate,    "classic_warlock:conflagrate" },

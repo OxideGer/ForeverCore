@@ -229,8 +229,13 @@ void PveGroupCoordinator::Update(uint32 now_ms)
         // a 10-man, I wouldn't classify that as a raid ... anything above 20-man, you should start falling into your raid tactics").
         const bool raid_rules = gs->is_raid && ((ref->instance_ctx.is_in_raid && (ref->instance_ctx.max_players == 0 ||
                                     ref->instance_ctx.max_players >= BotSnapshotView::kRaidTacticsMinPlayers)) || !ref->instance_ctx.is_in_instance);
-        DungeonAdvice const advice =
+        DungeonAdvice advice =
             Services::Dungeons().GetAdvice(BotSnapshotView(*ref));
+        // A raid with encounter rules but no dungeon script (Hyjal Summit, map 2981) takes its kill order from the rules: without it the
+        // generic pick below sent every DPS to the next loose add while the rules sent them to the Huntresses (Elder Minderel, 30 Dec 2026:
+        // 51 focus changes in 250 s). Only the kill order: a script's boss list also decides where the bots walk on their own.
+        if (raid_rules && advice.high_priority_kill_entries.empty())
+            advice.high_priority_kill_entries = Raid::KillOrder(b.map_id);
 
         // -- Census ----------------------------------------------------------
         // Humans first, then bots, each tier ordered by guid: a human tank
@@ -473,12 +478,23 @@ void PveGroupCoordinator::Update(uint32 now_ms)
             for (auto const& e : mem)
                 if (e.tank && e.alive && (!e.is_bot || e.src->is_main_tank))
                     next.push_back(e.guid_low);
-            for (uint64 low : roster)
-                if (live_tank(low) && !on_next(low) && (!engaged.empty() || next.size() < want))
-                    next.push_back(low);
-            for (auto const& e : mem)
-                if (next.size() < want && e.tank && e.alive && !on_next(e.guid_low))
-                    next.push_back(e.guid_low);
+            // Where enemies change tanks at a debuff (RaidRules::tankSwap) a tank without a taunt can take none over: a paladin gets a place
+            // only when too few others are there. hy_wildking on the beta, 1 Jan 2027: of four tanks the paladin had the third place and
+            // stood 370 s waiting for a turn that cannot come, and the third warrior played DPS in tank gear.
+            bool const swaps = [&] { Raid::RaidRules const* rules = Raid::RulesForMap(b.map_id); return rules && !rules->tankSwap.empty(); }();
+            auto const taunts = [&](uint64 low)
+            {
+                return !swaps || std::any_of(mem.begin(), mem.end(), [&](Member const& e) { return e.guid_low == low && e.cls != CLASS_PALADIN; });
+            };
+            for (bool const taunter : { true, false })
+            {
+                for (uint64 low : roster)
+                    if (live_tank(low) && !on_next(low) && (!engaged.empty() || (next.size() < want && taunts(low) == taunter)))
+                        next.push_back(low);
+                for (auto const& e : mem)
+                    if (next.size() < want && e.tank && e.alive && !on_next(e.guid_low) && taunts(e.guid_low) == taunter)
+                        next.push_back(e.guid_low);
+            }
             if (next != roster)
             {
                 std::string names;
@@ -821,7 +837,7 @@ void PveGroupCoordinator::Update(uint32 now_ms)
                 for (uint8 icon : { uint8(7), uint8(6) })   // skull, cross
                 {
                     ObjectGuid const mark = kg->GetTargetIcon(icon);
-                    if (mark.IsEmpty())
+                    if (mark.IsEmpty() || mark == Raid::GetBrain().HeldKillMark(b.group_low, b.map_id))
                         continue;
                     bool fought = false;
                     for (auto const& u : ref->combat.nearby_enemies)
@@ -837,6 +853,9 @@ void PveGroupCoordinator::Update(uint32 now_ms)
             last_kill_focus_.erase(bkey);
         else
         {
+            if (raid_rules)
+                if (auto const was = last_kill_focus_.find(bkey); was == last_kill_focus_.end() || was->second != kill_focus)
+                    TC_LOG_INFO("playerbot.v2", "[raid_threat] group={} map={} kill order focus -> {}", b.group_low, b.map_id, kill_focus.GetCounter());
             last_kill_focus_[bkey] = kill_focus;
             for (auto const& e : mem)
             {
@@ -1018,6 +1037,8 @@ void PveGroupCoordinator::Update(uint32 now_ms)
         it = buckets.count(it->first) ? std::next(it) : last_raid_focus_.erase(it);
     for (auto it = tranq_ranks_.begin(); it != tranq_ranks_.end();)
         it = buckets.count(it->first) ? std::next(it) : tranq_ranks_.erase(it);
+    for (auto it = tranq_seen_.begin(); it != tranq_seen_.end();)
+        it = buckets.count(*it) ? std::next(it) : tranq_seen_.erase(it);
     for (auto it = last_curse_.begin(); it != last_curse_.end();)
         it = buckets.count(it->first) ? std::next(it) : last_curse_.erase(it);
     for (auto it = last_fear_ward_.begin(); it != last_fear_ward_.end();)
@@ -1089,6 +1110,7 @@ void PveGroupCoordinator::PlanInterrupts(uint64 bkey, std::vector<Member> const&
         bool          busy = false;   // mid own cast: cannot kick before it finishes (a pet's Spell Lock does not wait for its master)
         float         x = 0.f, y = 0.f, z = 0.f;
         ObjectGuid    victim;
+        BotSnapshot const* snap = nullptr;
         PveOrder*     o = nullptr;
     };
     std::vector<Kicker> kickers;
@@ -1107,7 +1129,10 @@ void PveGroupCoordinator::PlanInterrupts(uint64 bkey, std::vector<Member> const&
         k.low = e.guid_low;
         k.name = e.src ? e.src->name : std::to_string(e.guid_low);
         k.a = a;
-        k.ready = Kick::Ready(v, a);
+        // The global cooldown does not count: the plan changed the kicker every half second because each had just used something, and ten
+        // seconds of Tranquility ran out (Council of Thorns, 31 Dec 2026). The chosen one waits it out (Kick::CastElected).
+        k.ready = Kick::Ready(v, a, true);
+        k.snap = it->second;
         k.busy = !a.pet && it->second->cast.is_casting && it->second->cast.current_cast_remaining.count() > 0;
         k.x = it->second->position.x; k.y = it->second->position.y; k.z = it->second->position.z;
         k.victim = v.victim();
@@ -1153,10 +1178,17 @@ void PveGroupCoordinator::PlanInterrupts(uint64 bkey, std::vector<Member> const&
             if (!Kick::Affects(k.a, *c.u)) continue;   // a bear's Bash on a stun-immune mob
             const float dx = c.x - k.x, dy = c.y - k.y, dz = c.z - k.z;
             const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const bool reach = (k.a.melee && k.victim == c.guid) || d <= k.a.range + (k.a.melee ? 2.5f : 0.f);
+            // The reach the kick itself is checked with (Kick::InRange), so nobody is chosen who then stands a step short.
+            const bool reach = k.a.pet ? d <= k.a.range : BotSnapshotView(*k.snap).in_spell_range(k.a.spell, *c.u);
             if (reach) cand.emplace_back(Raid::Kicks::Kicker{ k.busy, d, k.low }, &k);
         }
         std::sort(cand.begin(), cand.end(), [](auto const& a, auto const& b) { return Raid::Kicks::KickerBefore(a.first, b.first); });
+        // Whoever had this kick in the last plan and still can keeps it.
+        std::stable_partition(cand.begin(), cand.end(), [&](auto const& p)
+        {
+            auto const was = orders_.find(p.second->low);
+            return !p.first.busy && was != orders_.end() && was->second.interrupt_target == c.guid && was->second.interrupt_target_rank == 0;
+        });
         // A listed cast (the Healers' Dark Mending) is logged once per cast with who takes it, or that nobody can: the kick
         // rotation is the Majordomo fight's key, and only a log line says whether it happened.
         if (c.order != Raid::kNotInterruptFirst)
@@ -1278,6 +1310,16 @@ void PveGroupCoordinator::PlanTranq(uint64 bkey, std::vector<Member> const& mem,
             }
         if (enraged) break;
     }
+    if (enraged)
+        tranq_seen_.insert(bkey);
+    else if (tranq_seen_.count(bkey) && std::none_of(snaps.begin(), snaps.end(),
+        [](std::shared_ptr<BotSnapshot const> const& sp) { return BotSnapshotView(*sp).in_combat(); }))
+        tranq_seen_.erase(bkey);
+    if (tranq_seen_.count(bkey))
+        for (auto const& e : mem)
+            if (e.is_bot && e.cls == CLASS_HUNTER)
+                if (auto it = plan.find(e.guid_low); it != plan.end())
+                    it->second.tranq_reserve = true;
     auto& ranks = tranq_ranks_[bkey];
     if (!enraged)
     {
@@ -3633,7 +3675,8 @@ void PveGroupCoordinator::PlanFearAndResist(uint64 bkey, uint64 group_low, uint3
                             auto const mit = by_low.find(low);
                             if (o.resist_potion || mit == by_low.end())
                                 continue;
-                            if (rp.who == Raid::Who::Anyone || (rp.who == Raid::Who::Tank && mit->second->tank))
+                            if (rp.who == Raid::Who::Anyone || (rp.who == Raid::Who::Tank && mit->second->tank) ||
+                                (rp.who == Raid::Who::NonTank && !mit->second->tank) || (rp.who == Raid::Who::NonHealer && !mit->second->healer))
                                 o.resist_potion = rp.item;
                         }
 }

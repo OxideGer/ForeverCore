@@ -24,6 +24,18 @@ inline float Of(float victim_combat_reach)
     return std::max(kNominalYd, kPlayerCombatReachYd + std::max(0.0f, victim_combat_reach) + 4.0f / 3.0f - kMarginYd);
 }
 
+// Bosses the raid's melee and tank fight from the very edge of their reach (RaidEncounterData: StandBehind and TankGap past Of()). With the usual
+// margin the gap-close pulled every bot back in right after the raid rule had sent it out: 5 y instead of 6.5 (hy_wildking wk5, 31 Dec 2026).
+inline bool FoughtFromTheEdge(unsigned int entry)
+{
+    return entry == 250079;   // the Wild King: tank and melee stand more than one Chain Lightning jump apart
+}
+
+inline float Of(float victim_combat_reach, unsigned int entry)
+{
+    return FoughtFromTheEdge(entry) ? Of(victim_combat_reach) + kMarginYd - 0.02f : Of(victim_combat_reach);
+}
+
 inline bool InReach(float dist2, float victim_combat_reach)
 {
     float const r = Of(victim_combat_reach);

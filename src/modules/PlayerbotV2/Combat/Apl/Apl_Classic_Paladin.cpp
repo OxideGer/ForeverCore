@@ -171,11 +171,27 @@ uint32 RaidJudgementSeal(ApPredicateContext const& ctx)
     return wanted;
 }
 
+// Bosses with one health pool (Council of Thorns) are a long fight of a dozen melee in one pile: there a Retribution paladin judges Light once on
+// a target that does not carry it, its own swings keep it up, and it goes back to its damage seal. Every melee swing then heals its owner, which
+// is healing nobody pays mana for (hy_council cou34, 31 Dec 2026: lost at 2% with five empty healers).
+bool PoolBossWantsLight(ApPredicateContext const& ctx)
+{
+    NearbyUnit const* const v = ctx.bot.victim_info();
+    if (!v || ctx.bot.spec() != SPEC_RET || !ctx.bot.is_in_raid() || !Raid::SharesPool(ctx.bot.map_id(), v->entry) || !ctx.bot.knows_spell(SEAL_OF_LIGHT))
+        return false;
+    for (AuraEntry const& a : ctx.bot.raw().auras.victim_auras)
+        if (a.spell_id == 20185 || a.spell_id == 20344 || a.spell_id == 20345 || a.spell_id == 20346)   // Judgement of Light, ranks 1 to 4
+            return false;
+    return true;
+}
+
 // Seal of Command (talent) when known, else Righteousness (level 1); in a raid the judgement plan above comes first.
 uint32 DpsSeal(ApPredicateContext const& ctx)
 {
     if (uint32 const planned = RaidJudgementSeal(ctx))
         return planned;
+    if (PoolBossWantsLight(ctx))
+        return SEAL_OF_LIGHT;
     return ctx.bot.knows_spell(SEAL_COMMAND) ? SEAL_COMMAND : SEAL_RIGHTEOUSNESS;
 }
 
@@ -365,12 +381,17 @@ bool ShouldFlashCritical(ApPredicateContext const& ctx)
 // on everyone but a tank under half health, which gets Holy Light
 // (ClassicHeal::PlanHeal: top rank under pressure). Outside raids the
 // rotation's own pick stands.
+constexpr int64 kHolyLightDeficit = 1800;
 uint32 RaidPaladinHeal(ApPredicateContext const& ctx, ClassicHeal::Patient const& p, uint32 pick)
 {
     if (!ClassicHeal::RaidHealing(ctx.bot))
         return pick;
     bool const tank_big = p.tank && p.actual_pct < ClassicHeal::kRaidTankBigHealPct;
     if (tank_big && ctx.bot.knows_spell(HOLY_LIGHT))
+        return HOLY_LIGHT;
+    // With mana to spare a badly hurt member gets Holy Light: twice the healing per second. On Flash of Light alone the paladins ended a
+    // lost fight at 55 to 90% mana while the priests had been empty for 80 s (hy_council cou14, 31 Dec 2026).
+    if (!p.tank && ManaPct(ctx) >= 50 && p.actual_pct >= 35 && p.max_hp - p.hp - p.inflight >= kHolyLightDeficit && ctx.bot.knows_spell(HOLY_LIGHT))
         return HOLY_LIGHT;
     if (!p.tank && ctx.bot.knows_spell(FLASH_OF_LIGHT))
         return FLASH_OF_LIGHT;

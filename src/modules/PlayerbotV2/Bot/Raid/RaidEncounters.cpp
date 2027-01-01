@@ -144,6 +144,12 @@ bool NoTank(uint32_t mapId, uint32_t entry)
     return rules && std::find(rules->noTank.begin(), rules->noTank.end(), entry) != rules->noTank.end();
 }
 
+bool SharesPool(uint32_t mapId, uint32_t entry)
+{
+    RaidRules const* rules = RulesForMap(mapId);
+    return rules && std::find(rules->sharedPool.begin(), rules->sharedPool.end(), entry) != rules->sharedPool.end();
+}
+
 uint32_t TankOrder(uint32_t mapId, uint32_t entry)
 {
     RaidRules const* rules = RulesForMap(mapId);

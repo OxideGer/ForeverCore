@@ -361,7 +361,8 @@ bool PartyHealersNeedManaTide(BotSnapshotView const& s, GroupSnapshotView const&
         pct_sum += int64(m.mana) * 100 / m.max_mana;
         ++n;
     }
-    return n > 0 && pct_sum < int64(n) * 40;
+    // Two of them in one party: the second waits for 20%, so that the tides come one after the other.
+    return n > 0 && pct_sum < int64(n) * (ShamanIndexInParty(s, g) == 0 ? 40 : 20);
 }
 
 // The totem at `index` of `wanted` (0 entries skipped), walking on past the
@@ -400,6 +401,58 @@ bool FearBossEngaged(BotSnapshotView const& s)
         if (FightingTheGroup(u) && BossFears(s.map_id(), u.entry))
             return true;
     return false;
+}
+
+bool SubgroupHasTank(BotSnapshotView const& s, GroupSnapshotView const& g);
+
+// The Wild King (Hyjal Summit): his Chain Lightning starts at his tank, and a Grounding Totem in the tank's party takes it (mobalytics.gg:
+// two shamans in the tank group). True while he fights the group and a tank is in this shaman's party.
+bool GroundingBossEngaged(BotSnapshotView const& s, GroupSnapshotView const& g)
+{
+    for (NearbyUnit const& u : s.raw().combat.nearby_enemies)
+        if (u.entry == 250079 && FightingTheGroup(u))
+            return SubgroupHasTank(s, g);
+    return false;
+}
+
+// Grounding Totem stands 45 s and is ready again after 60: two shamans of a party that put it down together leave it without one for a while
+// (hy_wildking, 1 Jan 2027: the chain killed six to ten melee in such a gap, twice in the tests and once on the beta). One stands at a time, the
+// next goes down shortly before it runs out. Whether this shaman keeps or places its own now; the party's others wait for it.
+bool GroundingTurn(BotSnapshotView const& s, GroupSnapshotView const& g)
+{
+    constexpr uint32 kRelieveMs = 40000, kStaleMs = 2000, kClaimMs = 3000;
+    struct Standing { uint32 since = 0, seen = 0, claimed = 0; };
+    static std::mutex mutex;
+    static std::unordered_map<ObjectGuid, Standing> standing;   // by shaman
+    uint32 const now = s.published_at_ms();
+    std::lock_guard<std::mutex> lock(mutex);
+    Standing& own = standing[s.guid()];
+    if (s.totem_from(GROUNDING_TOTEM))
+    {
+        if (!own.seen || now - own.seen > kStaleMs)
+            own.since = now;
+        own.seen = now;
+        return true;
+    }
+    if (!CanCast(s, GROUNDING_TOTEM))
+        return true;   // nothing else in the air slot until it is ready
+    if (auto const* members = g.members())
+    {
+        uint8 const sg = SelfSubgroup(s, g);
+        for (GroupMemberSummary const& m : *members)
+        {
+            if (m.cls != CLASS_SHAMAN || !m.is_bot || !m.online || !m.is_alive || m.subgroup != sg || m.guid == s.guid())
+                continue;
+            auto const it = standing.find(m.guid);
+            if (it == standing.end())
+                continue;
+            Standing const& o = it->second;
+            if ((o.seen && now - o.seen <= kStaleMs && now - o.since < kRelieveMs) || (o.claimed && now - o.claimed <= kClaimMs && own.claimed != now))
+                return false;
+        }
+    }
+    own.claimed = now;
+    return true;
 }
 
 // Molten Core: one of the bosses whose fire needs resistance (Magmadar, Baron Geddon, Ragnaros) is in combat with the group.
@@ -483,6 +536,9 @@ uint32 DesiredTotem(BotSnapshotView const& s, GroupSnapshotView const& g, Elemen
             return TotemAt(s, { resist == Resist::Fire ? FIRE_RESISTANCE_TOTEM : 0u, MANA_SPRING_TOTEM, HEALING_STREAM_TOTEM }, index);
         case AIR:
         {
+            // Used up by a hit it is on cooldown for 15 s: no other air totem in between, the swap back would cost a cast each time.
+            if (s.knows_spell(GROUNDING_TOTEM) && GroundingBossEngaged(s, g))
+                return GroundingTurn(s, g) ? GROUNDING_TOTEM : 0;
             if (resist == Resist::Nature && index == 0 && s.knows_spell(NATURE_RESISTANCE_TOTEM))
                 return NATURE_RESISTANCE_TOTEM;
             // Tranquil Air: Horde raids have no Blessing of Salvation, so the
@@ -847,7 +903,7 @@ uint32 PickTotem(BotSnapshotView const& s, GroupSnapshotView const& g)
         uint32 const want = DesiredTotem(s, g, e);
         if (!want || !CanCast(s, want)) continue;
         bool const reactive = want == TREMOR_TOTEM || want == POISON_CLEANSING_TOTEM || want == DISEASE_CLEANSING_TOTEM
-                           || want == MANA_TIDE_TOTEM;
+                           || want == MANA_TIDE_TOTEM || want == GROUNDING_TOTEM;
         if (!mana_ok && !reactive) continue;
         LiveTotem const cur = CurrentTotem(s, e);
         bool const near_me = cur.totem && Dist2(cur.totem->x, cur.totem->y, cur.totem->z, bx, by, bz) <= 25.f * 25.f;
@@ -1289,11 +1345,18 @@ void ItemBuffSpells(uint32 entry, std::vector<uint32>& out)
     }
 }
 
-// Any own aura named "Well Fed": every stat food's buff, whichever food it came from.
+// The spell group of every "Well Fed" buff (world.spell_group, exclusive: a second food replaces the first).
+constexpr SpellGroup kWellFedSpellGroup = SpellGroup(1001);
+
+// Any own aura named "Well Fed": every stat food's buff, whichever food it came from. By the spell group first: a server that runs on client data
+// of another language has no English names, so no bot ever knew it was fed and all of them ate stat food without end (beta, German data,
+// 30 Dec 2026: 49 meals a bot in an hour).
 bool WellFed(BotSnapshotView const& s)
 {
     for (AuraEntry const& a : s.raw().auras.own_auras)
     {
+        if (sSpellMgr->IsSpellMemberOfSpellGroup(a.spell_id, kWellFedSpellGroup))
+            return true;
         SpellInfo const* si = sSpellMgr->GetSpellInfo(a.spell_id, DIFFICULTY_NONE);
         if (si && si->SpellName && std::string_view((*si->SpellName)[LOCALE_enUS]) == "Well Fed")
             return true;
@@ -1303,8 +1366,9 @@ bool WellFed(BotSnapshotView const& s)
 
 bool RaidConsumableBuffUp(BotSnapshotView const& s, RaidConsumable const& c)
 {
-    if (c.food)
-        return WellFed(s);
+    if (c.food && WellFed(s))
+        return true;
+    // A food whose buff has another name (Nightfin Soup: Mana Regeneration) shows by the spell the food triggers.
     thread_local std::vector<uint32> spells;
     ItemBuffSpells(c.item, spells);
     for (AuraEntry const& a : s.raw().auras.own_auras)
@@ -1390,7 +1454,13 @@ uint32 PickRaidConsumableStock(BotSnapshotView const& s, GroupSnapshotView const
     {
         for (Resist r : { Resist::Fire, Resist::Frost, Resist::Nature, Resist::Shadow })
             if (c.item == ResistPotionItem(r))
-                return InstanceDealsSchool(map_id, r);
+            {
+                if (InstanceDealsSchool(map_id, r))
+                    return true;
+                // One boss of the map that orders this potion is enough (Tracker Stillwind's frost in Hyjal Summit); the map's auras and totems stay.
+                Raid::RaidRules const* rules = Raid::RulesForMap(map_id);
+                return rules && std::any_of(rules->resistPotion.begin(), rules->resistPotion.end(), [&](Raid::ResistPotion const& p) { return p.item == c.item; });
+            }
         return true;
     };
     RaidConsumable const* next = NextRaidConsumableToStock(RaidConsumableRoleOf(s, g),
@@ -2140,6 +2210,7 @@ bool BossFears(uint32 map_id, uint32 creature_entry)
         { 409, 11982 },   // Molten Core: Magmadar (Panic)
         { 469, 11583 },   // Blackwing Lair: Nefarian (Bellowing Roar)
         { 249, 10184 },   // Onyxia's Lair: Onyxia (Bellowing Roar)
+        { 2981, 250079 }, // Hyjal Summit: the Wild King (Dreadful Screech)
         { 533, 15932 },   // Naxxramas: Gluth (Terrifying Roar every 20 s, 20 y round him)
     };
     for (FearBoss const& b : kFearBosses)
@@ -3282,6 +3353,13 @@ std::string_view SpellEnglishName(SpellInfo const* si)
     return si && si->SpellName ? std::string_view((*si->SpellName)[LOCALE_enUS]) : std::string_view();
 }
 
+// The row's English name against the one in the data. Client data of another language has no English names: there the id counts alone. Every row was
+// skipped on a server with German data, so its raid bots fought without flask, elixirs and world buffs (30 Dec 2026).
+bool RowNameFits(std::string_view english, std::string_view row)
+{
+    return english.empty() || english.find(row) != std::string_view::npos;
+}
+
 // The eating or drinking aura of a food or drink (Food 1129 / 1131): put on as an always-on aura it sits the bot down, and it ends when
 // the bot stands, so it is never kept on. Stat food carries it as one of the spells its on-use spell triggers, next to Well Fed.
 bool IsSitDownAura(SpellInfo const* si)
@@ -3299,14 +3377,15 @@ void ResolveAlwaysAura(AlwaysAura const& row, std::vector<uint32>& out)
     if (row.kind == AlwaysKind::Spell)
     {
         SpellInfo const* si = sSpellMgr->GetSpellInfo(row.id, DIFFICULTY_NONE);
-        if (SpellEnglishName(si).find(row.name) != std::string_view::npos)
+        if (si && RowNameFits(SpellEnglishName(si), row.name))
             out.push_back(row.id);
         else
             TC_LOG_ERROR("playerbot.v2", "[always_buff] spell {} is not '{}', skipped", row.id, row.name);
         return;
     }
     ItemTemplate const* tmpl = sObjectMgr->GetItemTemplate(row.id);
-    if (!tmpl || std::string_view(tmpl->GetName(LOCALE_enUS)).find(row.name) == std::string_view::npos)
+    // Not GetName(): without an English name it gives the one in the default language.
+    if (!tmpl || !RowNameFits(tmpl->ExtendedData->Display[LOCALE_enUS], row.name))
     {
         TC_LOG_ERROR("playerbot.v2", "[always_buff] item {} is not '{}', skipped", row.id, row.name);
         return;
