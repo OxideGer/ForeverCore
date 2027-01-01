@@ -74,5 +74,13 @@ ProgressTogether.DropTrashWhenFull = 0
 
 ProgressTogether.ShareTradableItems = 0
 
+#    ProgressTogether.GMBossCredit
+#        Description: Bosses killed in an instance count for the boss quests of a player in GM mode
+#                     who is in that instance, also when the quest is taken after the kill. The
+#                     core itself counts no boss for a game master.
+#        Default:     0
+
+ProgressTogether.GMBossCredit = 0
+
 #
 ###################################################################################################
