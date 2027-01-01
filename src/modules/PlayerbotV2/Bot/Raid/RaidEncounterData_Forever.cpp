@@ -291,6 +291,9 @@ namespace Playerbot::Raid {
         r.avoidEnemyAura.push_back({ 250079, 1269904, 15.0f, Who::NonTank, false, true });
         r.avoidEnemyAura.push_back({ 250079, 1269904, 15.0f, Who::Tank, false, true });
         r.dispel.push_back({ 1269624, DispelKind::Poison });
+        // At 45 percent he casts Wild Form for 15 s, immune under Kingly Conviction 1294510: on the beta the raid hit him all the same and
+        // the healers ended the fight at 0 percent mana (1 Jan 2027).
+        r.immunePause.push_back({ 250079, 1294510 });
     }
 
     void RegisterBarrowDeeps(RaidRules& r)

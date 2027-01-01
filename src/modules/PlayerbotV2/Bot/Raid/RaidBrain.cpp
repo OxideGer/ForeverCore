@@ -5519,6 +5519,40 @@ void PublishAuraReactions(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& o
     }
 }
 
+// ImmunePause: after every other target rule, so that no focus or fallback points at the immune enemy.
+void PublishImmunePause(Plan& plan, std::unordered_map<uint64_t, RaidOrder>& orders, uint32_t now)
+{
+    for (ImmunePause const& rule : plan.rules->immunePause)
+        for (Unit* enemy : plan.enemies)
+        {
+            if (enemy->GetEntry() != rule.enemy || !enemy->IsAlive() || !enemy->HasAura(rule.aura))
+                continue;
+            ObjectGuid const guid = enemy->GetGUID();
+            uint32_t waiting = 0;
+            for (Member const& m : plan.members)
+            {
+                auto it = orders.find(m.p->GetGUID().GetCounter());
+                if (!m.bot || m.tank || m.healer || it == orders.end())
+                    continue;
+                RaidOrder& o = it->second;
+                o.forbidden_targets.push_back(guid);
+                if (o.fallback_target == guid)
+                    o.fallback_target.Clear();
+                if (o.attack_target == guid)
+                    o.attack_target.Clear();
+                ++waiting;
+            }
+            static std::unordered_map<uint32_t, uint32_t> s_last;
+            uint32_t& at = s_last[plan.groupLow];
+            if (!at || now - at >= 5000u)
+            {
+                at = now;
+                TC_LOG_INFO("playerbot.v2.raid", "[raid_pause] group={} {} is immune ({}): {} damage dealers wait", plan.groupLow, enemy->GetName(),
+                            rule.aura, waiting);
+            }
+        }
+}
+
 void ElectDispels(Election& e)
 {
     Plan& plan = e.plan;
@@ -8471,6 +8505,7 @@ void Brain::Update(uint32_t now_ms)
         ApplyFightScript(plan, next, now_ms, dump);
         PublishMeleeSoak(plan, next);
         PublishAuraReactions(plan, next);
+        PublishImmunePause(plan, next, now_ms);
 
         // The raid leader's eye (RaidBanter): the humans' hazard circles too (the bots' were noted by the movement pass), then the
         // mishaps of this pass. Last in the pass, so the hazard pass's per-member scratch state is no longer read by anything.
