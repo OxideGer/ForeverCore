@@ -33,6 +33,7 @@
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -4337,8 +4338,22 @@ struct classic_at_raid_way_in : AreaTriggerAI
     }
 };
 
+// The way back from the Wild King's room, see 2027_02_08_11_world_forever_hyjal_summit_wild_king_way_back.sql. INFERRED, no source shows one.
+struct classic_go_hyjal_wild_king_way_back : public GameObjectAI
+{
+    classic_go_hyjal_wild_king_way_back(GameObject* go) : GameObjectAI(go) { }
+
+    bool OnGossipHello(Player* player) override
+    {
+        if (!player->IsInCombat())
+            player->NearTeleportTo(-5053.0f, 4883.0f, 1087.0f, 3.9f);   // at the lower Jereman, who takes the quest
+        return true;
+    }
+};
+
 void AddSC_classic_instance_forever_raids()
 {
+    RegisterGameObjectAI(classic_go_hyjal_wild_king_way_back);
     new classic_instance_hyjal_summit();
     new classic_instance_barrow_deeps();
     RegisterSpellScript(classic_spell_ancient_of_decay_putrefaction);
