@@ -2831,6 +2831,14 @@ Rate.XP.Quest   = 1
 Rate.XP.Explore = 1
 
 #
+#    Camping.VioletDust
+#        Restore the retired Launch Celebration toy Pouch of Violet Dust (289439) after a restart.
+#        Grant the item separately. Violet fires last 15 minutes and give two-hour camp benefits.
+#        Default: 0 (disabled)
+
+Camping.VioletDust = 0
+
+#
 #    Rate.Talent
 #        Description: Classic 1.60: talent points per level. Talent points are the class talent currency (one point at
 #                     each level from 10 to 60); its level rows and its cap are multiplied by this and sent to the

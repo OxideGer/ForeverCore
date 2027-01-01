@@ -24,8 +24,10 @@
 #include "AreaTriggerAI.h"
 #include "Battleground.h"
 #include "CellImpl.h"
+#include "DB2Stores.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -36,6 +38,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "UpdateFields.h"
 #include <array>
 #include <list>
@@ -172,10 +175,22 @@ static int32 CampTierValue(uint8 level, std::initializer_list<CampTier> tiers)
     return -1;
 }
 
-static void CastCampBuff(Unit* target, uint32 buff)
+static int32 CampBuffDuration(Unit* target, uint32 buff, bool violet)
+{
+    // Rest repeats every minute. A normal refresh must not shorten a previous violet rest.
+    int32 duration = violet ? 2 * HOUR * IN_MILLISECONDS : 0;
+    if (Aura* aura = target->GetAura(buff, target->GetGUID()))
+        if (aura->GetDuration() > HOUR * IN_MILLISECONDS)
+            duration = std::max(duration, aura->GetDuration());
+    return duration;
+}
+
+static void CastCampBuff(Unit* target, uint32 buff, int32 duration)
 {
     uint8 level = target->GetLevel();
     CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+    if (duration > 0)
+        args.AddSpellMod(SPELLVALUE_DURATION, duration);
     auto setValue = [&](uint8 effIndex, int32 value)
     {
         if (value >= 0)
@@ -290,6 +305,87 @@ static GameObject* FindCampfire(Unit* unit)
     return fire;
 }
 
+static constexpr uint32 NPC_VIOLET_FLAMES = 278978;
+static constexpr uint32 SPELL_SUMMON_VIOLET_FLAMES = 1328362;
+static constexpr uint32 SPELL_VIOLET_FLAMES_VISUAL = 1328371;
+
+static bool HasVioletFlames(GameObject* fire)
+{
+    std::list<Creature*> flames;
+    fire->GetCreatureListWithEntryInGrid(flames, NPC_VIOLET_FLAMES, 1.0f);
+    return std::ranges::any_of(flames, [fire](Creature const* flame)
+    {
+        TempSummon const* summon = flame->ToTempSummon();
+        return summon && summon->GetSummonerGUID() == fire->GetGUID() && flame->IsAlive();
+    });
+}
+
+// Throw Violet Dust (1328348). The fire owns the visual, so everyone resting at that fire benefits.
+class classic_spell_throw_violet_dust : public SpellScript
+{
+    ObjectGuid _fire;
+
+    bool Validate(SpellInfo const* /*info*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SUMMON_VIOLET_FLAMES, SPELL_VIOLET_FLAMES_VISUAL });
+    }
+
+    SpellCastResult CheckCast()
+    {
+        if (!sDB2Manager.IsVioletDustEnabled())
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        GameObject* fire = FindCampfire(GetCaster());
+        if (!fire || !GetCaster()->IsWithinDistInMap(fire, 10.0f))
+            return SPELL_FAILED_NOT_HERE;
+        if (!GetCaster()->IsWithinLOSInMap(fire))
+            return SPELL_FAILED_LINE_OF_SIGHT;
+        if (HasVioletFlames(fire))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        _fire = fire->GetGUID();
+        return SPELL_CAST_OK;
+    }
+
+    void SetDest(SpellDestination& dest)
+    {
+        if (GameObject* fire = ObjectAccessor::GetGameObject(*GetCaster(), _fire))
+            dest.Relocate(fire->GetPosition());
+    }
+
+    void HandleMissile(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        GameObject* fire = ObjectAccessor::GetGameObject(*GetCaster(), _fire);
+        if (!sDB2Manager.IsVioletDustEnabled() || !fire || !fire->isSpawned() || HasVioletFlames(fire))
+            return;
+
+        SpellInfo const* summon = sSpellMgr->GetSpellInfo(SPELL_SUMMON_VIOLET_FLAMES, DIFFICULTY_NONE);
+        Milliseconds duration(summon->GetDuration());
+        if (!fire->isSpawnedByDefault() && fire->GetRespawnTime())
+            duration = std::min(duration, Milliseconds(Seconds(fire->GetRespawnTime() - GameTime::GetGameTime())));
+        if (duration <= 0ms)
+            return;
+
+        if (TempSummon* flames = fire->SummonCreature(NPC_VIOLET_FLAMES, *fire, TEMPSUMMON_TIMED_DESPAWN, duration))
+        {
+            flames->SetFaction(35);
+            flames->SetReactState(REACT_PASSIVE);
+            flames->SetImmuneToAll(true);
+            flames->SetUninteractible(true);
+            flames->CastSpell(flames, SPELL_VIOLET_FLAMES_VISUAL, true);
+        }
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(classic_spell_throw_violet_dust::CheckCast);
+        if (sDB2Manager.IsVioletDustEnabled())
+            OnDestinationTargetSelect += SpellDestinationTargetSelectFn(classic_spell_throw_violet_dust::SetDest, EFFECT_0, TARGET_DEST_CASTER);
+        OnEffectHit += SpellEffectFn(classic_spell_throw_violet_dust::HandleMissile, EFFECT_0, SPELL_EFFECT_TRIGGER_MISSILE);
+    }
+};
+
 class classic_spell_campfire_rest : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -317,8 +413,10 @@ class classic_spell_campfire_rest : public AuraScript
         }
         if (IsAtAdventurerCamp(target) && sSpellMgr->GetSpellInfo(SPELL_BOOSTED_REST, DIFFICULTY_NONE))
             buffs.insert(SPELL_BOOSTED_REST);
+        bool const enabled = sDB2Manager.IsVioletDustEnabled();
+        bool const violet = enabled && HasVioletFlames(fire);
         for (uint32 buff : buffs)
-            CastCampBuff(target, buff);
+            CastCampBuff(target, buff, enabled ? CampBuffDuration(target, buff, violet) : 0);
         // the Boosted buffs are hidden auras (Attributes 0x80); the visible buff is Camp Benefits, whose tooltip lists every one of them
         // the player has (official beta sniff: both in the same aura updates). Its other effects are area dummies, so add the aura only.
         // Its tooltip (client AuraDescription) has a line for each feature buff but none for the tent's Boosted Rest, which shows as its
@@ -326,7 +424,14 @@ class classic_spell_campfire_rest : public AuraScript
         // Taurajo). So it comes only with at least one buff it lists.
         bool const hasListedBuff = std::ranges::any_of(buffs, [](uint32 buff) { return buff != SPELL_BOOSTED_REST; });
         if (hasListedBuff && sSpellMgr->GetSpellInfo(SPELL_CAMP_BENEFITS, DIFFICULTY_NONE))
-            target->AddAura(SPELL_CAMP_BENEFITS, target);
+        {
+            int32 duration = enabled ? CampBuffDuration(target, SPELL_CAMP_BENEFITS, violet) : 0;
+            if (Aura* summary = target->AddAura(SPELL_CAMP_BENEFITS, target); summary && duration)
+            {
+                summary->SetMaxDuration(duration);
+                summary->SetDuration(duration);
+            }
+        }
 
         if (target->IsSitState())
             target->CastSpell(target, SPELL_CAMPFIRE_REST, true);
@@ -786,6 +891,7 @@ void AddSC_classic_go_scripts()
     RegisterAreaTriggerAI(classic_at_secluded_house);
     RegisterGameObjectAI(classic_go_field_repair_bot_74A);
     RegisterSpellScript(classic_spell_campfire_rest);
+    RegisterSpellScript(classic_spell_throw_violet_dust);
     RegisterSpellScript(classic_spell_boosted_rest);
     RegisterSpellScript(classic_spell_camp_buff);
     RegisterSpellScript(classic_spell_camp_buff_similar);

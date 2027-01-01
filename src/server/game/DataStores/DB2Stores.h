@@ -565,6 +565,7 @@ public:
     TaxiPathEntry const* GetTaxiPath(uint32 from, uint32 to) const;
     static bool IsTotemCategoryCompatibleWith(uint32 itemTotemCategoryId, uint32 requiredTotemCategoryId, bool requireAllTotems = true);
     bool IsToyItem(uint32 toy) const;
+    bool IsVioletDustEnabled() const { return _violetDustEnabled; }
     static bool GetUiMapPosition(float x, float y, float z, int32 mapId, int32 areaId, int32 wmoDoodadPlacementId, int32 wmoGroupId, UiMapSystem system, bool local,
         uint32* uiMapId = nullptr, DBCPosition2D* newPos = nullptr);
     bool Zone2MapCoordinates(uint32 areaId, float& x, float& y) const;
@@ -577,6 +578,7 @@ private:
     friend class DB2HotfixGeneratorBase;
     void InsertNewHotfix(uint32 tableHash, uint32 recordId, uint32 availableLocalesMask = 0xDFF);
     int32 _maxHotfixId = 0;
+    bool _violetDustEnabled = false;
 };
 
 #define sDB2Manager DB2Manager::Instance()

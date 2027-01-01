@@ -18,7 +18,9 @@
 #include "DB2Stores.h"
 #include "ByteBuffer.h"
 #include "ClassicOpcodes.h"
+#include "Config.h"
 #include "Containers.h"
+#include "DB2HotfixGenerator.h"
 #include "DB2LegacyLayout.h"
 #include "DB2LoadInfo.h"
 #include "DatabaseEnv.h"
@@ -1640,6 +1642,34 @@ void DB2Manager::IndexLoadedStores()
     // fill data
     for (TaxiPathNodeEntry const* entry : sTaxiPathNodeStore)
         sTaxiPathNodesByPath[entry->PathID][entry->NodeIndex] = entry;
+
+    // Live push 114785 retired Pouch of Violet Dust by redirecting Toy 1792 to 5263.
+    // Apply after loading the push IDs and before building SpellInfo.
+    if (sConfigMgr->GetBoolDefault("Camping.VioletDust", false))
+    {
+        ToyEntry const* toy = sToyStore.LookupEntry(1792);
+        SpellAuraRestrictionsEntry const* restriction = sSpellAuraRestrictionsStore.LookupEntry(25335);
+        SpellEffectEntry const* effect = sSpellEffectStore.LookupEntry(1367324);
+        if (toy && (toy->ItemID == 5263 || toy->ItemID == 289439) && restriction && restriction->SpellID == 1328348
+            && effect && effect->SpellID == 1328348 && effect->EffectTriggerSpell == 1328362)
+        {
+            DB2HotfixGenerator(sToyStore).ApplyHotfix(1792, [](ToyEntry* row) { row->ItemID = 289439; }, true);
+
+            // Check the actual fire instead of the proximity aura (also present on unrelated NPCs).
+            DB2HotfixGenerator(sSpellAuraRestrictionsStore).ApplyHotfix(25335, [](SpellAuraRestrictionsEntry* row)
+            {
+                row->CasterAuraSpell = 0;
+            }, true);
+            // TARGET_DEST_NEARBY_ENTRY has no entry conditions. The script supplies the campfire destination.
+            DB2HotfixGenerator(sSpellEffectStore).ApplyHotfix(1367324, [](SpellEffectEntry* row)
+            {
+                row->ImplicitTarget[0] = TARGET_DEST_CASTER;
+            }, true);
+            _violetDustEnabled = true;
+        }
+        else
+            TC_LOG_ERROR("server.loading", "Camping.VioletDust disabled: incompatible Toy or Throw Violet Dust records.");
+    }
 
     for (ToyEntry const* toy : sToyStore)
         _toys.insert(toy->ItemID);
