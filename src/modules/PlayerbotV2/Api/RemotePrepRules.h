@@ -45,6 +45,37 @@ constexpr std::array<Want, kKinds> kWants{ { { 10, 20 }, { 10, 20 }, { 3, 5 }, {
 constexpr std::uint8_t kMinDurabilityPct = 50;   // below this the gear needs a repair (the panel's Repair)
 constexpr std::uint32_t kMinFreeSlots = 4;       // room for loot on the way
 
+// ---- the enchanter's rod -------------------------------------------------------------------------------------------------
+// The runed rods with the Enchanting skill that makes each, best first. A better rod serves for every lesser one.
+struct Rod { std::uint32_t skill; std::uint32_t item; };
+constexpr std::array<Rod, 5> kRods{ { { 290, 16207 },     // Runed Arcanite Rod
+                                      { 200, 11145 },     // Runed Truesilver Rod
+                                      { 150, 11130 },     // Runed Golden Rod
+                                      { 100, 6339 },      // Runed Silver Rod
+                                      { 1, 6218 } } };    // Runed Copper Rod
+
+struct RodPick { std::uint32_t missing = 0, buy = 0; };   // items; 0 = none
+
+// The best rod its skill allows and it can get, unless it holds that one or a better one. With a lesser rod in the bag and nothing better to be
+// had, nothing is missing: it can work.
+template <typename Holds, typename CanGet>
+RodPick PickRod(std::uint32_t skill, Holds holds, CanGet can_get)
+{
+    std::uint32_t best = 0;
+    for (Rod const& r : kRods)
+    {
+        if (r.skill > skill)
+            continue;
+        if (holds(r.item))
+            return {};
+        if (can_get(r.item))
+            return { r.item, r.item };
+        if (!best)
+            best = r.item;
+    }
+    return { best, 0 };
+}
+
 // ---- one bot --------------------------------------------------------------------------------------------------------------
 struct Facts
 {

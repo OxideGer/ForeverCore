@@ -320,6 +320,21 @@ BotRead Read(Player* bot, RemoteCamp::Summary const& camp)
             if (Buy b = FindTool(bot, t.item, cfg.remote_prep_potion_delivery()); b.item)
                 r.tool_buys.push_back(std::move(b));
         }
+    if (uint32 const skill = bot->GetSkillValue(SKILL_ENCHANTING))
+    {
+        auto holds = [&](uint32 item)
+        {
+            ItemTemplate const* t = sObjectMgr->GetItemTemplate(item);
+            return t && (t->GetTotemCategory() ? bot->HasItemTotemCategory(t->GetTotemCategory()) : bot->HasItemCount(item, 1, false));
+        };
+        Buy rod;
+        auto can_get = [&](uint32 item) { rod = FindTool(bot, item, cfg.remote_prep_potion_delivery()); return rod.item != 0; };
+        RodPick const pick = PickRod(skill, holds, can_get);
+        if (pick.missing)
+            r.tools_missing.push_back({ SKILL_ENCHANTING, pick.missing });
+        if (pick.buy)
+            r.tool_buys.push_back(std::move(rod));
+    }
     f.tools_missing = uint32(r.tools_missing.size());
     f.tools_sold = uint32(r.tool_buys.size());
     auto m = camp.missing_by_bot.find(bot->GetGUID().GetCounter());
