@@ -23,7 +23,8 @@ local function After(sec, fn) if C_Timer and C_Timer.After then C_Timer.After(se
 for _, m in ipairs({ "INV_RESP", "INV_ACT_RESP", "EQUIP_RESP", "EQUIP_CMP_RESP", "PROF_RESP", "MAT_RESP", "CRAFT_PLAN_RESP",
                      "CRAFT_ORDER_RESP", "CAMP_RESP", "CAMP_ACT_RESP", "SUPPLY_RESP", "SUPPLY_RUN_RESP", "SUPPLY_CANCEL_RESP",
                      "PREP_RESP", "PREP_RUN_RESP", "PREP_CANCEL_RESP", "GROUP_CAPS_RESP", "GROUP_INV_RESP", "GROUP_PLAN_RESP",
-                     "GROUP_RUN_RESP", "GROUP_STATUS_RESP", "GROUP_CANCEL_RESP", "GROUP_LOOT_RESP" }) do
+                     "GROUP_RUN_RESP", "GROUP_STATUS_RESP", "GROUP_CANCEL_RESP", "GROUP_LOOT_RESP",
+                     "GROUP_FISH_RESP" }) do
     ns.Net.ANSWERS[m] = true
 end
 

@@ -1,6 +1,9 @@
 ForeverBots Panel — Changelog
 =============================
 
+v2.12.0-beta17
+  * Fixed: Fish Here said "No answer from the server" although the bots were fishing. The panel now shows the real answer of the server.
+
 v2.12.0-beta16
   * "Delete" in Raid Inventory and on My Bots' Inventory page: gets rid of items no vendor buys, without logging in as the bot. Deleted
     items are gone for good, so there is always a question first; for rare and better items you type the game's own word.

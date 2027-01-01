@@ -1,6 +1,6 @@
 ForeverBots Panel — 읽어보기
 ============================
-버전 2.12.0-beta16 · WoW Forever / PlayerbotV2
+버전 2.12.0-beta17 · WoW Forever / PlayerbotV2
 제작: Tempritscher · Discord: https://discord.gg/QJBM6tR3E4
 
 애드온 기능

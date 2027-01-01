@@ -1,3 +1,7 @@
+# 🎒 ForeverBots Panel 2.12.0-beta17
+
+🎣 **Fixed**: Fish Here said "No answer from the server" although the bots were fishing. Now you see the real answer.
+
 # 🎒 ForeverBots Panel 2.12.0-beta16
 
 🗑️ **Delete items**: get rid of what no vendor buys, for one bot or for the whole raid. No more logging in as the bot.
